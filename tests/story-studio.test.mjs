@@ -82,7 +82,9 @@ test("prompts preserve YouTube Create limit and the local no-API option", () => 
   assert.match(workflow, /export function makeLocalPromptDrafts/);
   assert.match(studio, /prepareScenePrompt\(s[.]number,false\)/);
   assert.match(studio, /countStoryPromptCharacters\(draft\) > limit/);
-  assert.match(studio, /saveScenePrompt/);
+  assert.match(studio, /onClick=\{\(\) => void copyScenePrompt\(s[.]number, chosenPlatform, scenePromptText\)\}/);
+  assert.doesNotMatch(studio, />Salvar prompt<\/button>/);
+  assert.doesNotMatch(studio, /Baixar prompt [.]txt/);
 });
 
 test("error logging keeps secrets, user prompts and raw provider failures private", () => {
