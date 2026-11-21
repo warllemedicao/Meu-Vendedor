@@ -286,7 +286,9 @@ Deno.serve(async (request) => {
   if (!await authenticated(request)) return json({ error: "unauthorized" }, 401, origin);
   try {
     const bodyText = await request.text();
-    if (new TextEncoder().encode(bodyText).byteLength > MAX_REQUEST_BYTES) return json({ error: "payload_too_large" }, 413, origin);
+    const isImageAnalysis = bodyText.includes('"action":"analyze_character"');
+    if (new TextEncoder().encode(bodyText).byteLength > (isImageAnalysis ? 850_000 : MAX_REQUEST_BYTES))
+      return json({ error: "payload_too_large" }, 413, origin);
     const body: unknown = JSON.parse(bodyText);
     if (!record(body)) return json({ error: "invalid_request" }, 400, origin);
     if (body.action === "diagnose_topics") return json(await diagnoseModelConnection("topics"), 200, origin);
@@ -298,6 +300,58 @@ Deno.serve(async (request) => {
       if (!name || prompt.length < 15) return json({ error: "invalid_image_input" }, 400, origin);
       const result = await generateCharacterImage("Nome do personagem: " + name + ". " + prompt);
       return json(result, 200, origin);
+    }
+    if (body.action === "analyze_character") {
+      const name = clean(body.name, 100);
+      const mimeType = body.mimeType;
+      const imageData = body.data;
+      if (!name || mimeType !== "image/jpeg" || typeof imageData !== "string" ||
+        imageData.length < 100 || imageData.length > 800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(imageData))
+        return json({ error: "invalid_image_input" }, 400, origin);
+      const apiKey = Deno.env.get("HIST_ROTEIRO_GEMINI_API_KEY");
+      if (!apiKey) throw new Error("gemini_not_configured");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 35_000);
+      try {
+        const response = await fetch(
+          "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(SCRIPT_MODEL) + ":generateContent",
+          { method: "POST", redirect: "error", signal: controller.signal,
+            headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text:
+                "Analise SOMENTE a imagem enviada. Descreva fielmente o personagem visível em português brasileiro: forma, cores, rosto, roupas, acessórios, traços e estilo artístico. Não invente itens ocultos, profissão, nome ou fala; quando não souber, omita. O nome definido pelo usuário é definitivo. Devolva JSON com visual (descrição objetiva <= 1000 caracteres), imagePrompt (prompt de consistência visual <= 1100 caracteres) e role (uma função genérica curta, sem adivinhar profissão)." }] },
+              contents: [{ role: "user", parts: [
+                { text: "Nome autorizado: " + name + ". Identifique apenas características visíveis da referência." },
+                { inlineData: { mimeType, data: imageData } },
+              ] }],
+              generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 800,
+                responseSchema: { type: "object",
+                  properties: { visual: { type: "string" }, imagePrompt: { type: "string" }, role: { type: "string" } },
+                  required: ["visual","imagePrompt","role"] },
+              },
+            }),
+          });
+        if (!response.ok) {
+          const reason = response.status === 429 ? "gemini_quota_exceeded" :
+            response.status === 403 ? "gemini_permission_denied" :
+            response.status >= 500 ? "gemini_service_unavailable" : "image_analysis_failed";
+          console.error("story_character_analysis_failure", { status: response.status, reason });
+          throw new Error(reason);
+        }
+        const raw: unknown = await response.json();
+        const candidates = record(raw) && Array.isArray(raw.candidates) ? raw.candidates : [];
+        const content = record(candidates[0]) && record(candidates[0].content) ? candidates[0].content : null;
+        const parts = content && Array.isArray(content.parts) ? content.parts : [];
+        const resultText = parts.filter(record).map(p => typeof p.text === "string" ? p.text : "").join("");
+        const result: unknown = JSON.parse(resultText);
+        if (!record(result) || !clean(result.visual, 1100) || !clean(result.imagePrompt, 1200))
+          throw new Error("image_analysis_failed");
+        return json({ visual: clean(result.visual, 1100), imagePrompt: clean(result.imagePrompt, 1200),
+          role: clean(result.role, 180) || "Personagem da história" }, 200, origin);
+      } catch (error) {
+        if (controller.signal.aborted) throw new Error("gemini_timeout");
+        throw error;
+      } finally { clearTimeout(timeout); }
     }
     if (body.action === "topics") {
       const subject = clean(body.subject, 160), genre = clean(body.genre, 80) || "geral";
@@ -358,7 +412,8 @@ Deno.serve(async (request) => {
         "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas 12 cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
         "Este bloco contém somente cenas " + startScene + " a " + (startScene + 3) + " de 12. " +
           (startScene === 1 ? "Abra com conflito e pistas concretas." : startScene === 5 ? "Desenvolva as pistas anteriores e aumente o conflito." : "Conclua o mistério, atinja o clímax e resolva a história na cena 12."),
-        "Estilo visual obrigatório: " + styleRule,
+        "O estilo visual é uma orientação geral, MAS a imagem/ficha individual de cada personagem prevalece em caso de conflito de aparência, roupas, corpo ou acessórios. Nunca adapte a anatomia do personagem salvo só para combinar com o estilo.",
+        "Estilo visual de referência: " + styleRule,
       ].join(" ");
       const result = await gemini(instruction, {
         title, synopsis, genre, characterStyle: body.characterStyle, startScene,
@@ -407,7 +462,7 @@ Deno.serve(async (request) => {
         "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Mantenha os personagens, roupas, referências, ações e falas em português brasileiro. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
-        " Tipo visual a preservar nos clipes: " + styleRule + ". Para cada personagem com referenceImageAttached=true, mencione que a imagem correspondente deve ser anexada manualmente na plataforma e seguida como referência visual. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
+        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para cada personagem com referenceImageAttached=true, mencione que a imagem correspondente deve ser anexada manualmente na plataforma e seguida como referência visual. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: roster.filter(ch => scene.characters.includes(ch.name)) },
         platform === "youtube-create" ? 2800 : 3200, "script");
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
