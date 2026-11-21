@@ -620,6 +620,26 @@ export function StoriesStudio() {
       name: file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 100),
     }))]);
   }
+  async function imagePreviewForAnalysis(file: File): Promise<{ mimeType: string; data: string }> {
+    const bitmap = await createImageBitmap(file);
+    try {
+      const ratio = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+      canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Não foi possível preparar uma prévia da imagem.");
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const jpeg = canvas.toDataURL("image/jpeg", 0.65);
+      return { mimeType: "image/jpeg", data: jpeg.slice(jpeg.indexOf(",") + 1) };
+    } finally { bitmap.close(); }
+  }
+  async function recognizeUploadedCharacter(file: File, name: string) {
+    const preview = await imagePreviewForAnalysis(file);
+    return await invokeStory("analyze_character", { name, ...preview }) as {
+      visual: string; imagePrompt: string; role: string;
+    };
+  }
   async function savePreScriptCharacters() {
     if (!user || busy || !castUploadQueue.length) return;
     const uploadStyle = characterStyle || "nao_definido";
@@ -640,9 +660,21 @@ export function StoriesStudio() {
         const { error: uploadError } = await client.storage.from("mv-story-images")
           .upload(path, item.file, { contentType: item.file.type, upsert: false });
         if (uploadError) throw new Error("Falha ao enviar " + item.name + ".");
+        // Visual analysis is best effort: an API quota/timeout must not lose an uploaded image.
+        let recognition: { visual: string; imagePrompt: string; role: string } | null = null;
+        try {
+          setSceneProgress("Identificando " + item.name + " pela imagem...");
+          recognition = await recognizeUploadedCharacter(item.file, item.name);
+        } catch (analysisError) {
+          console.warn("story_character_image_analysis_unavailable", analysisError instanceof Error ? analysisError.message : "unknown");
+        }
+        const fallback = "Personagem " + item.name + " conforme imagem de referência privada salva. Não inventar roupas, cores ou acessórios não verificados.";
         const { data, error: dbError } = await client.from("mv_story_characters").insert({
-          user_id: user.id, name: item.name, description: "", voice: "",
-          image_prompt: "", storage_path: path,
+          user_id: user.id, name: item.name,
+          description: (recognition?.visual || fallback).slice(0, 1200),
+          voice: "",
+          image_prompt: (recognition?.imagePrompt || recognition?.visual || fallback).slice(0, 1600),
+          storage_path: path,
         }).select("id").single();
         if (dbError || !data) {
           await client.storage.from("mv-story-images").remove([path]);
@@ -653,11 +685,11 @@ export function StoriesStudio() {
         setSelectedCastIds(current => current.length < 4 ? [...current, data.id as string] : current);
       }
       await loadCharacterLibrary();
-      setMessage(saved + " imagem(ns) salva(s) na biblioteca.");
+      setMessage(saved + " imagem(ns) salva(s) na biblioteca. As descrições identificadas serão usadas nos roteiros e prompts; se o Gemini não analisar alguma foto, será usada a imagem de referência.");
     } catch(e) {
       await loadCharacterLibrary();
       setError(plainError(e) + " " + saved + " imagem(ns) já salva(s).");
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setSceneProgress(""); }
   }
   async function deleteLibraryCharacter(entry: LibraryCharacter) {
     if (!user || busy) return;
@@ -692,12 +724,11 @@ export function StoriesStudio() {
       (entry): entry is LibraryCharacter => Boolean(entry));
     if (chosen.length < 1 || chosen.length > 4)
       throw new Error("Selecione de 1 a 4 personagens salvos antes de gerar o roteiro.");
-    if (style !== "nao_definido" && chosen.some(entry => !entry.storage_path.includes("/library/" + style + "/") && !entry.storage_path.includes("/library/nao_definido/")))
-      throw new Error("Selecione personagens do mesmo tipo visual deste tema.");
+    // Saved character identity is independent of the selected story genre or visual style.
     if (new Set(chosen.map(entry => castDisplayName(entry.name).toLocaleLowerCase("pt-BR"))).size !== chosen.length)
       throw new Error("Os personagens selecionados precisam ter nomes diferentes.");
     return chosen.map(entry => ({
-      name: castDisplayName(entry.name), role: "Personagem da história",
+      name: castDisplayName(entry.name), role: entry.description.trim() ? "Personagem visual da história" : "Personagem da história",
       visual: (entry.image_prompt.trim() || entry.description.trim() || ("Personagem " + castDisplayName(entry.name) + " conforme imagem de referência salva")).slice(0, 1100),
       voice: entry.voice.trim() || "Voz expressiva em português brasileiro",
       referenceImagePath: entry.storage_path,
@@ -1206,7 +1237,7 @@ export function StoriesStudio() {
     <section className={panel} hidden={stage !== "temas"}>
       <h2 className="text-sm font-semibold">Personagens da história</h2>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Escolher personagens salvos para o roteiro">
-        {characterLibrary.filter(entry => !characterStyle || entry.storage_path.includes("/library/" + characterStyle + "/") || entry.storage_path.includes("/library/nao_definido/")).map(entry => {
+        {characterLibrary.map(entry => {
           const chosen = selectedCastIds.includes(entry.id);
           const thumb = libraryImageUrls[entry.storage_path];
           return <div key={entry.id} className={"w-[100px] rounded-lg border p-1.5 sm:w-28 " +
