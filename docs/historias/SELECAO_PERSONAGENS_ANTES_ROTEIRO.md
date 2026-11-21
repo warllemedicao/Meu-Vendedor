@@ -1,3 +1,7 @@
+## Correção de visibilidade do upload no celular — 21/11/2026
+
+O controle de seleção múltipla agora é um campo `type=file` visível e nativo, com o título **Upload de novos personagens**, sem `sr-only`. É possível escolher imagens mesmo antes de definir um estilo visual, usando `nao_definido` como categoria de armazenamento; essas imagens também aparecem na biblioteca quando outro estilo é selecionado. Depois da escolha, cada imagem recebe seu campo de nome antes do salvamento.
+
 ## Interface compacta e biblioteca — 21/11/2026
 
 - O painel **Personagens da história** não contém mais texto explicativo. Miniaturas reduzidas a 80 × 80 px, em cartões compactos, com seleção por clique.
