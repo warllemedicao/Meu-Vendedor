@@ -735,6 +735,39 @@ export function StoriesStudio() {
       referenceImagePrompt: (entry.image_prompt.trim() || entry.description.trim()).slice(0, 1200),
     }));
   }
+  async function resolveSelectedCast(style: StoryCharacterStyle): Promise<Character[]> {
+    const cast = selectedCastForStyle(style);
+    const client = getSupabase();
+    if (!client || !user) return cast;
+    // Repair legacy images whose database rows were created before image analysis existed.
+    for (let index = 0; index < selectedCastIds.length; index++) {
+      const entry = characterLibrary.find(ch => ch.id === selectedCastIds[index]);
+      if (!entry || (entry.image_prompt.trim() && entry.description.trim())) continue;
+      try {
+        const { data: imageBlob, error: downloadError } = await client.storage.from("mv-story-images").download(entry.storage_path);
+        if (downloadError || !imageBlob) continue;
+        const file = new File([imageBlob], entry.name + ".jpg", { type: imageBlob.type || "image/jpeg" });
+        setSceneProgress("Identificando a imagem de " + cast[index].name + "...");
+        const analysis = await recognizeUploadedCharacter(file, cast[index].name);
+        if (!analysis.visual.trim() || !analysis.imagePrompt.trim()) continue;
+        const { error: updateError } = await client.from("mv_story_characters")
+          .update({ description: analysis.visual.slice(0, 1200),
+            image_prompt: analysis.imagePrompt.slice(0, 1600), updated_at: new Date().toISOString() })
+          .eq("id", entry.id).eq("user_id", user.id);
+        if (updateError) continue;
+        cast[index] = { ...cast[index],
+          visual: analysis.imagePrompt.slice(0, 1100),
+          referenceImagePrompt: analysis.imagePrompt.slice(0, 1200) };
+        setCharacterLibrary(old => old.map(ch => ch.id === entry.id
+          ? { ...ch, description: analysis.visual, image_prompt: analysis.imagePrompt } : ch));
+      } catch (analysisError) {
+        console.warn("story_legacy_character_analysis_unavailable",
+          analysisError instanceof Error ? analysisError.message : "unknown");
+      }
+    }
+    setSceneProgress("");
+    return cast;
+  }
   function toggleCastMember(id: string) {
     setSelectedCastIds(current => current.includes(id)
       ? current.filter(value => value !== id)
@@ -747,7 +780,7 @@ export function StoriesStudio() {
     startingScriptRef.current = true;
     setBusy(true); setError(""); setMessage("");
     try {
-      const selectedCharacters = selectedCastForStyle(topic.character_style || "nao_definido");
+      const selectedCharacters = await resolveSelectedCast(topic.character_style || "nao_definido");
       if (!createNewVersion) {
         // Always query Supabase, not the first 100 projects cached by the browser.
         // Fail closed on read errors: never spend Gemini tokens if the lookup failed.
@@ -886,7 +919,7 @@ export function StoriesStudio() {
     setBusy(true); setError("");
     try {
       const scenes = makeEmptyStoryScenes();
-      const characters = selectedCastForStyle(topic?.character_style || characterStyle || "nao_definido");
+      const characters = await resolveSelectedCast(topic?.character_style || characterStyle || "nao_definido");
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
         genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
