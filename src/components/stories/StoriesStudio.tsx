@@ -622,7 +622,7 @@ export function StoriesStudio() {
   }
   async function savePreScriptCharacters() {
     if (!user || busy || !castUploadQueue.length) return;
-    if (!characterStyle) return setError("Escolha primeiro o tipo de personagem.");
+    const uploadStyle = characterStyle || "nao_definido";
     const names = castUploadQueue.map(item => item.name.trim());
     if (names.some(name => !name || name.length > 100) ||
       new Set(names.map(name => name.toLocaleLowerCase("pt-BR"))).size !== names.length)
@@ -636,7 +636,7 @@ export function StoriesStudio() {
       for (const item of castUploadQueue) {
         await checkImageNameAvailable(item.name);
         const ext = item.file.type === "image/png" ? "png" : item.file.type === "image/webp" ? "webp" : "jpg";
-        const path = user.id + "/library/" + characterStyle + "/" + crypto.randomUUID() + "." + ext;
+        const path = user.id + "/library/" + uploadStyle + "/" + crypto.randomUUID() + "." + ext;
         const { error: uploadError } = await client.storage.from("mv-story-images")
           .upload(path, item.file, { contentType: item.file.type, upsert: false });
         if (uploadError) throw new Error("Falha ao enviar " + item.name + ".");
@@ -692,7 +692,7 @@ export function StoriesStudio() {
       (entry): entry is LibraryCharacter => Boolean(entry));
     if (chosen.length < 1 || chosen.length > 4)
       throw new Error("Selecione de 1 a 4 personagens salvos antes de gerar o roteiro.");
-    if (style !== "nao_definido" && chosen.some(entry => !entry.storage_path.includes("/library/" + style + "/")))
+    if (style !== "nao_definido" && chosen.some(entry => !entry.storage_path.includes("/library/" + style + "/") && !entry.storage_path.includes("/library/nao_definido/")))
       throw new Error("Selecione personagens do mesmo tipo visual deste tema.");
     if (new Set(chosen.map(entry => castDisplayName(entry.name).toLocaleLowerCase("pt-BR"))).size !== chosen.length)
       throw new Error("Os personagens selecionados precisam ter nomes diferentes.");
@@ -1206,7 +1206,7 @@ export function StoriesStudio() {
     <section className={panel} hidden={stage !== "temas"}>
       <h2 className="text-sm font-semibold">Personagens da história</h2>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Escolher personagens salvos para o roteiro">
-        {characterLibrary.filter(entry => !characterStyle || entry.storage_path.includes("/library/" + characterStyle + "/")).map(entry => {
+        {characterLibrary.filter(entry => !characterStyle || entry.storage_path.includes("/library/" + characterStyle + "/") || entry.storage_path.includes("/library/nao_definido/")).map(entry => {
           const chosen = selectedCastIds.includes(entry.id);
           const thumb = libraryImageUrls[entry.storage_path];
           return <div key={entry.id} className={"w-[100px] rounded-lg border p-1.5 sm:w-28 " +
@@ -1238,13 +1238,15 @@ export function StoriesStudio() {
         })}
       </div>
       <p className="text-xs text-muted">{selectedCastIds.length}/4 selecionados</p>
-      <label className={button + " inline-flex cursor-pointer items-center gap-2"}>
-        <span>Enviar imagens</span>
-        <input type="file" multiple accept="image/png,image/jpeg,image/webp"
-          className="sr-only" disabled={busy || !characterStyle}
-          aria-label="Enviar uma ou várias imagens de personagens"
+      <div className="rounded-xl border border-dashed border-primary/70 p-3">
+        <label htmlFor="story-character-upload" className="mb-2 block text-sm font-semibold">
+          <span aria-hidden="true">＋ </span>Upload de novos personagens
+        </label>
+        <input id="story-character-upload" type="file" multiple accept="image/png,image/jpeg,image/webp"
+          className="block w-full cursor-pointer text-sm text-foreground file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-primary file:bg-primary file:px-3 file:py-2 file:font-semibold file:text-primary-foreground"
+          disabled={busy} aria-label="Upload de novos personagens: selecionar uma ou várias imagens"
           onChange={e => {queueCastImages(e.currentTarget.files);e.currentTarget.value="";}}/>
-      </label>
+      </div>
       {castUploadQueue.length > 0 && <div className="space-y-2">
         {castUploadQueue.map(item => <div key={item.id} className="flex items-center gap-2">
           <span className="min-w-0 flex-1 text-xs">
