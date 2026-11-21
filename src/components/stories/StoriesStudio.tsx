@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
-import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
+import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
 type Platform = "youtube-create" | "google-flow" | "dreamina";
@@ -132,6 +132,7 @@ export function StoriesStudio() {
   const [addingCharacterImageIndex, setAddingCharacterImageIndex] = useState<number | null>(null);
   const [selectedPlatformByScene, setSelectedPlatformByScene] = useState<Record<number,Platform>>({});
   const [youtubeVoiceoverByScene, setYoutubeVoiceoverByScene] = useState<Record<number,boolean>>({});
+  const [youtubeClipDrafts, setYoutubeClipDrafts] = useState<Record<number,string[]>>({});
   const [scenePromptDrafts, setScenePromptDrafts] = useState<Record<string,string>>({});
   const [sceneDialogueDrafts, setSceneDialogueDrafts] = useState<Record<string,string>>({});
   const [expandedScene, setExpandedScene] = useState(1);
@@ -327,21 +328,26 @@ export function StoriesStudio() {
           return;
         }
       }
+      const youtubeClips = !useGemini && provider === "youtube-create"
+        ? makeLocalYouTubeClipDrafts(project.characters, scene, project.character_style || "nao_definido",
+          { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })
+        : null;
       const draft = useGemini
         ? (await invokeStory("prompt_scene", {
           platform: provider, sceneNumber, scene, characterStyle: project.character_style || "nao_definido", characters: project.characters,
         }) as { prompt: Prompt }).prompt?.text
-        : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido",
-          { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })[0]?.text;
+        : youtubeClips ? youtubeClips[0]?.text
+        : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido")[0]?.text;
       if (!draft) throw new Error("O prompt não foi preparado.");
       const limit = PLATFORM_GUIDES[provider].absoluteChars;
       if (countStoryPromptCharacters(draft) > limit) throw new Error("A resposta excede " + limit +
         " caracteres de " + PLATFORM_GUIDES[provider].name + ". Revise o prompt antes de usar.");
       setScenePromptDrafts(old => ({ ...old, [key]: draft }));
+      if (provider === "youtube-create") setYoutubeClipDrafts(old => ({...old, [sceneNumber]: youtubeClips?.map(c => c.text) || [draft]}));
       await autoSaveScenePrompt(sceneNumber, provider, draft);
       setSceneWorkbenchStep("prompt");
-      const localNotice = !useGemini ? makeLocalPromptDrafts(provider, project.characters, [scene],
-        project.character_style || "nao_definido", { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })[0]?.notice : undefined;
+      const localNotice = !useGemini ? youtubeClips?.map(c => c.notice).filter(Boolean).join(" ") ||
+        makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido")[0]?.notice : undefined;
       setMessage((useGemini ? "Prompt gerado e salvo automaticamente; revise e copie." : "Prompt criado e salvo automaticamente; revise e copie.") +
         (localNotice ? " " + localNotice : ""));
     } catch(e) { setError(plainError(e)); }
@@ -1763,6 +1769,23 @@ export function StoriesStudio() {
                       Baixar imagem · {char.name}
                     </button>)}
                 </div>
+                {chosenPlatform === "youtube-create" && (youtubeClipDrafts[s.number]?.length || 0) > 1 &&
+                  <div className="space-y-3 rounded-lg border border-border p-3" aria-label="Clipes adicionais da cena">
+                    <p className="text-sm font-semibold">{youtubeClipDrafts[s.number].length} clipes para esta cena</p>
+                    <p className="text-xs text-muted">Cada clipe corresponde a uma fala. Crie-os separadamente no YouTube Create e junte-os na linha do tempo.</p>
+                    {youtubeClipDrafts[s.number].slice(1).map((clipText,clipIndex) =>
+                      <div key={clipIndex} className="space-y-2">
+                        <label className="block text-xs font-semibold">Clipe {clipIndex + 2} · {s.dialogue[clipIndex+1]?.speaker || "Personagem"}
+                          <textarea className={field + " mt-1 resize-y"} rows={4} value={clipText}
+                            onChange={e => setYoutubeClipDrafts(old => ({...old, [s.number]:
+                              (old[s.number] || []).map((t,i) => i === clipIndex + 1 ? e.target.value : t)}))}/>
+                        </label>
+                        <button type="button" className={button} disabled={!clipText.trim() || clipText.length > 900}
+                          onClick={() => void copyScenePrompt(s.number, "youtube-create", clipText)}>
+                          Copiar prompt · Clipe {clipIndex + 2}
+                        </button>
+                      </div>)}
+                  </div>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Agora crie o vídeo na plataforma escolhida; depois avance para a próxima cena usando o botão abaixo.</p>}
                 <div className="rounded-xl border border-border bg-surface-secondary/40 p-3 space-y-2">
                   <p className="text-xs font-semibold">Vídeo pronto na plataforma?</p>
@@ -1783,8 +1806,7 @@ export function StoriesStudio() {
                 </>}
                 <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
                   {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
-                    YouTube Create: máximo 900 caracteres. Uma microação por clipe. Escolha 9:16
-                    e anexe as referências disponíveis; mantenha falas explícitas em português brasileiro.
+                    YouTube Create: até 900 caracteres por clipe. Anexe as imagens de referência no editor; configure 9:16 no aplicativo. Uma fala por clipe, com a montagem realizada na linha do tempo.
                   </p>}
                   {chosenPlatform === "google-flow" && <div className="space-y-2">
                     <p className="text-xs text-muted">Flow: crie Elementos/Ingredientes com os mesmos nomes das menções @.</p>
