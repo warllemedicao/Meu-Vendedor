@@ -114,7 +114,10 @@ test("image generation uses its dedicated key only", () => {
 });
 
 test("selected saved cast is passed intact through every Gemini block", () => {
-  assert.match(studio, /const selectedCharacters = selectedCastForStyle\(topic[.]character_style/);
+  assert.match(studio, /const selectedCharacters = await resolveSelectedCast\(topic[.]character_style/);
+  assert.match(studio, /async function resolveSelectedCast\(style: StoryCharacterStyle\)/);
+  assert.match(studio, /from\("mv_story_characters"\)/);
+  assert.match(studio, /await recognizeUploadedCharacter\(file, cast\[index\][.]name\)/);
   assert.match(studio, /characters: selectedCharacters, scenes: makeEmptyStoryScenes\(\)/);
   assert.match(studio, /characters: working[.]characters,/);
   assert.match(studio, /referenceImagePath: entry[.]storage_path/);
