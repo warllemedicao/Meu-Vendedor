@@ -136,6 +136,9 @@ test("every completed scene supports separate video provider, prompt and downloa
   assert.match(code, /prepareScenePrompt\(s\.number,\s*false\)/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*true\)/);
   assert.match(code, /aria-label="Copiar prompt e baixar imagens dos personagens"/);
+  assert.match(code, /async function autoSaveScenePrompt/);
+  assert.match(code, /await autoSaveScenePrompt\(sceneNumber, provider, draft\)/);
+  assert.match(code, /onBlur=\{e => void autoSaveScenePrompt\(s[.]number, chosenPlatform/);
   assert.match(code, /Baixar imagem · \{char[.]name\}/);
   assert.doesNotMatch(code, />Salvar prompt<\/button>/);
   assert.doesNotMatch(code, /Baixar prompt [.]txt/);
