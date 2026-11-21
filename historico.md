@@ -1,3 +1,12 @@
+## 21/11/2026 — Galeria sem filtro, leitura visual no upload e identidade única entre roteiro e prompts
+
+- Corrigido o filtro indevido de personagens: a galeria **Personagens da história** agora exibe todas as imagens salvas independentemente do estilo visual selecionado. A escolha do tipo de história não retira imagens nem bloqueia a utilização de personagens existentes de outros estilos.
+- No cadastro por upload, cada foto recebe análise visual opcional pelo `gemini-3.5-flash-lite` via ação `analyze_character` da Edge Function `story-studio`, usando exclusivamente `HIST_ROTEIRO_GEMINI_API_KEY`; envia uma miniatura JPEG compactada, não a foto original e não usa o modelo de **geração paga** Nano Banana. A análise devolve `visual` e `imagePrompt` com cores, roupas, acessórios e estilo vistos na imagem; o nome informado pelo usuário prevalece.
+- Se a análise de imagem falhar por quota, modelo, rede ou timeout, **o upload ainda salva** a foto no Storage privado e registra ficha conservadora que se refere à imagem, sem inventar detalhes. O sucesso da análise depende de suporte multimodal e saldo do modelo Gemini; não foi validado com uma foto real nesta alteração.
+- Os prompts de vídeo (incluindo agente Google Flow e modelos YouTube Create) passam a priorizar `referenceImagePrompt` salvo no projeto; no backend, a ficha individual prevalece sobre instruções gerais do estilo. Nenhuma referência de Storage é tornada pública.
+- Ao clicar em **Roteiro** num tema com história anterior, o frontend compara os nomes, referências e descrições aprovados. Só reabre a história anterior se o elenco for igual; caso contrário inicia versão nova preservando o projeto antigo, evitando misturar personagens e falas de roteiros anteriores.
+- Arquivos: `src/components/stories/StoriesStudio.tsx`, `src/lib/stories/workflow.ts`, `supabase/functions/story-studio/index.ts` e testes relacionados. Não alterar robô Flow/Modal, imagem1/2/3 nem Produtos/Campanhas. Confirmar CI, Cloudflare e inferência visual autenticada antes de afirmar uso em produção.
+
 ## 21/11/2026 — Botão de envio sempre visível após escolher personagens
 
 - Identificado que o botão de salvar o lote estava condicionado à presença de arquivos em `castUploadQueue` e, quando a fila não aparecia no celular, o usuário não tinha nenhuma ação visível para concluir o upload.
