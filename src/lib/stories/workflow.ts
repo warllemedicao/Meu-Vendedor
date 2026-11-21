@@ -132,6 +132,79 @@ export function makeStoryFlowAgentInstructions(
   ].filter(Boolean).join("\n");
 }
 
+/** One YouTube Create clip per dialogue turn. Source language is kept when no translation AI is used. */
+export function makeLocalYouTubeClipDrafts(
+  characters: StoryCharacter[], scene: StoryScene,
+  _characterStyle: StoryCharacterStyle = "nao_definido",
+  options: { youtubeAudio?: "dialogue" | "voiceover" } = {},
+): LocalStoryPrompt[] {
+  const cast = characters.filter(ch => scene.characters.some(name =>
+    name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
+  const missing = scene.characters.filter(name => !cast.some(ch =>
+    name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
+  if (!cast.length || missing.length)
+    throw new Error("A cena " + scene.number + " contém personagens que não correspondem à ficha salva.");
+  if (!scene.setting.trim() || !scene.action.trim())
+    throw new Error("A cena " + scene.number + " precisa de ambiente e ação.");
+  if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
+    !cast.some(ch => ch.name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
+    throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
+
+  const cleanVisual = (value: string) => cleanStoryText(value)
+    .replace(/\([^)]*(?:reference|anex|imagem|attached)[^)]*\)/gi, "")
+    .replace(/reference image attached manually|attach reference image manually/gi, "")
+    .replace(/\.{3,}|…/g, "")
+    .trim();
+  const identity = (character: StoryCharacter, max: number) => {
+    const visual = cleanVisual(character.referenceImagePrompt || character.visual);
+    const fragments = visual.split(/[,;.] +|[,;.]/).map(x => x.trim()).filter(Boolean);
+    let result = "";
+    for (const part of fragments) {
+      const next = result ? result + ", " + part : part;
+      if (next.length > max) break;
+      result = next;
+      if (result.length >= 52) break;
+    }
+    return character.name + (result ? ", " + result : "");
+  };
+  const microAction = cleanStoryText(scene.action).split(
+    /(?<=[.!?;])\s+|,\s*(?:enquanto|quando|while)\s+|\s+(?:depois|em seguida|na sequência|logo após|then|next)\s+/i
+  )[0].trim();
+  const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const actions = microAction.replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const voiceover = options.youtubeAudio === "voiceover";
+  const turns = scene.dialogue.filter(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador");
+  const clips: (StoryDialogue | null)[] = turns.length && !voiceover ? turns : [null];
+  const sourceIsEnglish = /\b(?:the|with|inside|near|walks|follows|holding|industrial|corridor|factory)\b/i.test(setting + " " + actions) &&
+    !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
+  const singleShot = sourceIsEnglish ? "Steady medium shot" : "Plano médio com câmera estável";
+  return clips.map((turn, clipIndex) => {
+    const ordered = turn
+      ? [...cast].sort((a,b) => Number(b.name.toLocaleLowerCase("pt-BR") === turn.speaker.toLocaleLowerCase("pt-BR")) -
+          Number(a.name.toLocaleLowerCase("pt-BR") === turn.speaker.toLocaleLowerCase("pt-BR")))
+      : cast;
+    const frame = sourceIsEnglish
+      ? singleShot + " in " + setting + ". "
+      : singleShot + " em " + setting + ". ";
+    const speech = turn ? (sourceIsEnglish ? " " + turn.speaker + ' speaks: "' + turn.text + '"' :
+      " " + turn.speaker + ' diz: "' + turn.text + '"') : "";
+    const variants = [130, 95, 65, 40, 0].map(limit => {
+      const subjects = ordered.map(ch => identity(ch, limit)).join("; ");
+      const movement = sourceIsEnglish ? " " + actions + "." : " " + actions + ".";
+      const sentence = frame + subjects + "." + movement + speech;
+      return sentence.trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
+    });
+    const text = pickStoryCandidate("youtube-create", scene, variants);
+    return {
+      scene: scene.number, platform: "youtube-create" as const, text,
+      notice: "Clipe " + (clipIndex + 1) + "/" + clips.length + ". " +
+        "Anexe as imagens na ferramenta. As transições e as outras ações ficam no roteiro. " +
+        (voiceover ? "Grave a locução no editor; as falas originais permanecem no roteiro." :
+          "Este clipe contém apenas a fala indicada."),
+    };
+  });
+}
+
 /** One scene => one prompt. Essential dialogue remains verbatim. */
 export function makeLocalPromptDrafts(
   platform: StoryPlatform, characters: StoryCharacter[], scenes: StoryScene[],
@@ -168,34 +241,9 @@ export function makeLocalPromptDrafts(
     let text = "";
     let notice: string | undefined;
     if (platform === "youtube-create") {
-      // A single short action per generated clip, never silently mix successive scripted actions.
-      const segments = action.split(/(?<=[.!?;])\s+|,\s*(?:enquanto|quando)\s+|\s+(?:depois|em seguida|na sequência|logo após)\s+/i).filter(Boolean);
-      const oneAction = segments[0]?.trim() || action;
-      if (segments.length > 1) notice = "YouTube Create: usada só a primeira microação. As demais ações do roteiro não foram alteradas; gere-as em outros clipes.";
-      const voiceover = options.youtubeAudio === "voiceover";
-      const audio = voiceover
-        ? (scene.dialogue.length ? "Characters speak in the scripted order without generated dialogue. Add Portuguese (Brazil) voiceover in the editor." : "Ambient sound only.")
-        : (speech ? "Speech in Brazilian Portuguese (pt-BR), exact dialogue. One character speaks at a time. Never overlap voices:\n" +
-            scene.dialogue.map((line, i) => (i + 1) + ". " + line.speaker + ': "' + line.text + '"').join("\n")
-          : "Ambient sound only.");
-      // The editor has separate reference-image inputs. Never emit instructions about attaching images,
-      // timeline cuts, a next scene or alternate dialogue into the generated video prompt.
-      const variants = [230, 170, 120, 80, 50].map(limit => [
-        "Animated video, one continuous shot, vertical 9:16.",
-        style ? "Visual style: " + style : "Preserve each character's established visual identity.",
-        "Characters: " + identityLines(limit),
-        "Preserve the named characters exactly; their appearance overrides generic style.",
-        "Single action: " + oneAction,
-        "Environment: " + setting,
-        "Camera: steady medium shot.",
-        audio,
-      ].filter(Boolean).join("\n"));
-      text = pickStoryCandidate(platform, scene, variants);
-      notice = [notice, "YouTube Create: adicione as imagens no campo próprio de referências (até 3); não inclua cortes de cena no comando.",
-        voiceover ? "Falas preservadas no roteiro; faça a locução em português brasileiro no editor." : ""].filter(Boolean).join(" ");
-      if (countStoryPromptCharacters(text) > 850) {
-        notice = [notice, "O texto está próximo do limite de 900 caracteres; revise antes de colar no aplicativo."].filter(Boolean).join(" ");
-      }
+      const clips = makeLocalYouTubeClipDrafts(characters, scene, characterStyle, options);
+      text = clips[0].text;
+      notice = clips.map(clip => clip.notice).filter(Boolean).join(" ");
     } else if (platform === "google-flow") {
       const mentions = cast.map(ch => "@" + storyAssetName(ch.name)).join(" ");
       const subject = mentions || cast.map(ch => ch.name).join(", ");
