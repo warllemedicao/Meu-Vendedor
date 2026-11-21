@@ -120,7 +120,6 @@ function directedSpeech(scene: StoryScene): string {
   const turns = scene.dialogue.map((line, i) => (i + 1) + ". " + line.speaker + ': "' + line.text + '"').join("\n");
   return "Exact dialogue in Brazilian Portuguese, in this order. One character speaks at a time; all others stay silent with mouths closed. Never overlap voices:\n" + turns;
 }
-const PHYSICAL_DIRECTION = "Continuous, physically coherent action: stable obstacles, no intersecting solid objects, no teleportation. Follow the specified path around, above or below obstacles.";
 
 /** Global visual identity belongs in the Flow Agent/project configuration, not repeated scene by scene. */
 export function makeStoryFlowAgentInstructions(
