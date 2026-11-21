@@ -181,11 +181,6 @@ export function StoriesStudio() {
     }).catch(() => setImageConfigured(false));
   }, [user]);
   const promptKey = (sceneNumber: number, provider: Platform) => provider + ":" + sceneNumber;
-  function downloadTextFile(filename: string, contents: string) {
-    const url = URL.createObjectURL(new Blob([contents], { type: "text/plain;charset=utf-8" }));
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename;
-    anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 3000);
-  }
   async function downloadReference(storagePath: string, name: string) {
     const client = getSupabase(); if (!client) return;
     const { data, error: fetchError } = await client.storage.from("mv-story-images").download(storagePath);
@@ -341,13 +336,25 @@ export function StoriesStudio() {
       if (countStoryPromptCharacters(draft) > limit) throw new Error("A resposta excede " + limit +
         " caracteres de " + PLATFORM_GUIDES[provider].name + ". Revise o prompt antes de usar.");
       setScenePromptDrafts(old => ({ ...old, [key]: draft }));
+      await autoSaveScenePrompt(sceneNumber, provider, draft);
       setSceneWorkbenchStep("prompt");
       const localNotice = !useGemini ? makeLocalPromptDrafts(provider, project.characters, [scene],
         project.character_style || "nao_definido")[0]?.notice : undefined;
-      setMessage((useGemini ? "Prompt gerado; revise e copie para a plataforma." : "Rascunho criado sem usar API. Revise e copie.") +
+      setMessage((useGemini ? "Prompt gerado e salvo automaticamente; revise e copie." : "Prompt criado e salvo automaticamente; revise e copie.") +
         (localNotice ? " " + localNotice : ""));
     } catch(e) { setError(plainError(e)); }
     finally { setBusy(false); setSceneProgress(""); }
+  }
+  async function autoSaveScenePrompt(sceneNumber: number, provider: Platform, text: string) {
+    if (!project || !user || !text.trim()) return;
+    if (countStoryPromptCharacters(text) > PLATFORM_GUIDES[provider].absoluteChars) return;
+    const client = getSupabase();
+    if (!client) return;
+    const { error: saveError } = await client.from("mv_story_prompts").upsert({
+      user_id: user.id, project_id: project.id, scene_number: sceneNumber,
+      platform: provider, prompt: text.trim(),
+    }, { onConflict: "project_id,scene_number,platform" });
+    if (saveError) setError("Não foi possível salvar automaticamente a última edição do prompt.");
   }
   async function advanceToNextScene(sceneNumber: number) {
     if (!project || !user || busy || sceneNumber >= 12) return;
@@ -1725,7 +1732,8 @@ export function StoriesStudio() {
                     onChange={e => {
                       setScenePromptDrafts(old => ({ ...old, [promptKey(s.number, chosenPlatform)]: e.target.value }));
                       setCopiedScenePrompt(null);
-                    }} placeholder="O prompt desta cena aparecerá aqui para revisão e cópia."/>
+                    }} onBlur={e => void autoSaveScenePrompt(s.number, chosenPlatform, e.currentTarget.value)}
+                    placeholder="O prompt desta cena aparecerá aqui para revisão e cópia."/>
                 </label>
                 <p className={"text-xs font-semibold " + (countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars ? "text-red-600" : "text-muted")}>
                   {countStoryPromptCharacters(scenePromptText)}/{PLATFORM_GUIDES[chosenPlatform].absoluteChars} caracteres
