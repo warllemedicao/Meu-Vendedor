@@ -127,7 +127,9 @@ test("selected saved cast is passed intact through every Gemini block", () => {
 test("saved character picker and registration appear before scripts", () => {
   assert.match(studio, /Personagens da história/);
   assert.match(studio, /Escolher personagens salvos para o roteiro/);
-  assert.match(studio, /Enviar uma ou várias imagens de personagens/);
+  assert.match(studio, /Upload de novos personagens/);
+  assert.match(studio, /id="story-character-upload" type="file" multiple/);
+  assert.match(studio, /const uploadStyle = characterStyle \|\| "nao_definido"/);
   assert.match(studio, /async function savePreScriptCharacters/);
   assert.match(studio, /multiple accept="image\/png,image\/jpeg,image\/webp"/);
   assert.match(studio, /Nome do personagem de/);
