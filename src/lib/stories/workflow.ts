@@ -136,6 +136,7 @@ export function makeStoryFlowAgentInstructions(
 export function makeLocalPromptDrafts(
   platform: StoryPlatform, characters: StoryCharacter[], scenes: StoryScene[],
   characterStyle: StoryCharacterStyle = "nao_definido",
+  options: { youtubeAudio?: "dialogue" | "voiceover" } = {},
 ): LocalStoryPrompt[] {
   return scenes.map(scene => {
     // Resolve the cast by saved identity, not by array order or an old generic preset.
@@ -170,16 +171,26 @@ export function makeLocalPromptDrafts(
       const segments = action.split(/(?<=[.!?;])\s+|,\s*(?:enquanto|quando)\s+|\s+(?:depois|em seguida|na sequência|logo após)\s+/i).filter(Boolean);
       const oneAction = segments[0]?.trim() || action;
       if (segments.length > 1) notice = "YouTube Create: usada só a primeira microação. As demais ações do roteiro não foram alteradas; gere-as em outros clipes.";
-      const dialogue = speech ? speechDirection : "";
-      // Every fallback retains both the selected character type and each canonical identity.
-      const candidates = [260, 170, 100, 55].map(limit => [
-        styleLine,
-        "Personagens da cena: " + identityLines(limit),
-        "Ação do roteiro: " + oneAction,
-        "Ambiente do roteiro: " + setting,
-        dialogue,
+      const voiceover = options.youtubeAudio === "voiceover";
+      const audio = voiceover
+        ? (scene.dialogue.length ? "Characters speak in the scripted order without generated dialogue. Add Portuguese (Brazil) voiceover in the editor." : "Ambient sound only.")
+        : (speech ? "Speech in Brazilian Portuguese (pt-BR), exact dialogue. One character speaks at a time. Never overlap voices:\n" +
+            scene.dialogue.map((line, i) => (i + 1) + ". " + line.speaker + ': "' + line.text + '"').join("\n")
+          : "Ambient sound only.");
+      // The editor has separate reference-image inputs. Never emit instructions about attaching images,
+      // timeline cuts, a next scene or alternate dialogue into the generated video prompt.
+      const variants = [230, 170, 120, 80, 50].map(limit => [
+        "Animated video, one continuous shot, vertical 9:16.",
+        style ? "Visual style: " + style : "Preserve each character's established visual identity.",
+        "Characters: " + identityLines(limit),
+        "Single action: " + oneAction,
+        "Environment: " + setting,
+        "Camera: steady medium shot.",
+        audio,
       ].filter(Boolean).join("\n"));
-      text = pickStoryCandidate(platform, scene, candidates);
+      text = pickStoryCandidate(platform, scene, variants);
+      notice = [notice, "YouTube Create: adicione as imagens no campo próprio de referências (até 3); não inclua cortes de cena no comando.",
+        voiceover ? "Falas preservadas no roteiro; faça a locução em português brasileiro no editor." : ""].filter(Boolean).join(" ");
       if (countStoryPromptCharacters(text) > 850) {
         notice = [notice, "O texto está próximo do limite de 900 caracteres; revise antes de colar no aplicativo."].filter(Boolean).join(" ");
       }
@@ -202,14 +213,16 @@ export function makeLocalPromptDrafts(
       const labeledAction = cast.reduce((value, ch, i) =>
         value.replaceAll(ch.name, "Sujeito " + (i + 1)), action);
       const variants = [230, 140, 70].map(limit => [
-        styleLine,
-        "Identidade dos personagens: " + cast.map((ch,i) => "Sujeito " + (i + 1) + ": " +
+        "Sujeito preciso: " + cast.map((ch,i) => "Sujeito " + (i + 1) + ": " +
           ch.name + (ch.referenceImagePath ? " (@Imagem " + (i + 1) + ")" : "") + ", " +
           cleanStoryText(ch.referenceImagePrompt || ch.visual).slice(0, limit)).join("; "),
-        "Ação do roteiro: " + labeledAction,
-        "Ambiente do roteiro: " + setting,
-        "Vozes e falas: " + (speech || "sem fala"),
-        "Respeitar referências individuais acima de qualquer indicação visual geral.",
+        "Ação: " + labeledAction,
+        "Ambiente: " + setting,
+        "Iluminação e cor: seguir as referências visuais.",
+        "Câmera: plano médio contínuo.",
+        "Estilo visual: " + (style || "manter identidade da referência."),
+        "Qualidade/restrições: seguir referências individuais acima de regras visuais gerais.",
+        speech ? speechDirection : "",
       ].filter(Boolean).join("\n"));
       text = pickStoryCandidate(platform, scene, variants);
       notice = "Dreamina: confira se @Imagem 1, @Imagem 2 etc. correspondem às imagens realmente anexadas. Os rótulos não carregam arquivos automaticamente.";
