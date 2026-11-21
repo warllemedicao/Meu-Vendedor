@@ -139,13 +139,29 @@ export function makeLocalPromptDrafts(
   characterStyle: StoryCharacterStyle = "nao_definido",
 ): LocalStoryPrompt[] {
   return scenes.map(scene => {
-    const cast = characters.filter(ch => scene.characters.includes(ch.name));
+    // Resolve the cast by saved identity, not by array order or an old generic preset.
+    const characterNames = new Set(scene.characters.map(name => name.trim().toLocaleLowerCase("pt-BR")));
+    const cast = characters.filter(ch => characterNames.has(ch.name.trim().toLocaleLowerCase("pt-BR")));
+    const missing = scene.characters.filter(name => !characters.some(ch =>
+      ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR")));
+    if (missing.length || !cast.length)
+      throw new Error("A cena " + scene.number + " contém personagens que não correspondem à ficha salva. Revise o elenco antes de gerar o prompt.");
     const setting = cleanStoryText(scene.setting);
     const action = cleanStoryText(scene.action);
     const speech = scene.dialogue.map(line => line.speaker + ': "' + line.text + '"').join("\n");
     const speechDirection = directedSpeech(scene);
     const reviewNotes = reviewStoryScene(scene);
     const style = STORY_CHARACTER_STYLE_INSTRUCTIONS[characterStyle];
+    const styleLine = style ? "Tipo visual da história: " + style : "Tipo visual: seguir integralmente as imagens de referência.";
+    const identityLines = (limit: number) => cast.map(ch => {
+      const visual = cleanStoryText(ch.referenceImagePrompt || ch.visual);
+      const concise = visual.length > limit ? visual.slice(0, limit).replace(/\\s+\\S*$/, "").trim() + "…" : visual;
+      return ch.name + ": " + (concise || "seguir imagem de referência aprovada");
+    }).join("; ");
+    if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
+      !characterNames.has(line.speaker.trim().toLocaleLowerCase("pt-BR"))))
+      throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
+
     if (!setting || !action) throw new Error("A cena " + scene.number + " precisa de ambiente e ação.");
 
     let text = "";
@@ -155,18 +171,13 @@ export function makeLocalPromptDrafts(
       const segments = action.split(/(?<=[.!?;])\s+|,\s*(?:enquanto|quando)\s+|\s+(?:depois|em seguida|na sequência|logo após)\s+/i).filter(Boolean);
       const oneAction = segments[0]?.trim() || action;
       if (segments.length > 1) notice = "YouTube Create: usada só a primeira microação. As demais ações do roteiro não foram alteradas; gere-as em outros clipes.";
-      const subject = cast.map(ch => ch.name).join(", ") || "Scene subject";
       const dialogue = speech ? speechDirection : "";
-      const variants = [
-        cast.map(ch => ch.name + ": " + cleanStoryText(ch.referenceImagePrompt || ch.visual)).join("; "),
-        cast.map(ch => ch.name + ": " + cleanStoryText(ch.role)).join("; "),
-        subject,
-      ];
-      const candidates = variants.map(identity => [
-        "Subject: " + identity,
-        "Single action: " + oneAction,
-        "Environment: " + setting,
-        "Camera: steady medium shot, one continuous take. No intersecting solid objects.",
+      // Every fallback retains both the selected character type and each canonical identity.
+      const candidates = [260, 170, 100, 55].map(limit => [
+        styleLine,
+        "Personagens da cena: " + identityLines(limit),
+        "Ação do roteiro: " + oneAction,
+        "Ambiente do roteiro: " + setting,
         dialogue,
       ].filter(Boolean).join("\n"));
       text = pickStoryCandidate(platform, scene, candidates);
@@ -177,41 +188,31 @@ export function makeLocalPromptDrafts(
       const mentions = cast.map(ch => "@" + storyAssetName(ch.name)).join(" ");
       const subject = mentions || cast.map(ch => ch.name).join(", ");
       const dialogue = speech ? speechDirection : "";
-      // Each scene prompt explicitly carries the approved character identity; an old genre preset cannot override it.
-      const identities = cast.map(ch => ch.name + ": " + cleanStoryText(ch.referenceImagePrompt || ch.visual)).join("; ");
-      const variants = [
-        [subject, identities, action, "Environment: " + setting, "Camera: steady medium shot.", PHYSICAL_DIRECTION, dialogue].filter(Boolean).join("\n"),
-        [subject, cast.map(ch => ch.name + ": " + cleanStoryText(ch.visual)).join("; "),
-          action, "Camera: steady medium shot, no object collisions.", dialogue].filter(Boolean).join("\n"),
-      ];
+      const variants = [220, 130, 65].map(limit => [
+        styleLine,
+        subject,
+        "Identidades das imagens aprovadas: " + identityLines(limit),
+        "Ação do roteiro: " + action,
+        "Ambiente do roteiro: " + setting,
+        dialogue,
+      ].filter(Boolean).join("\n"));
       text = pickStoryCandidate(platform, scene, variants);
       notice = "No Flow, crie os personagens como Elementos/Ingredientes com os mesmos nomes das menções @. As menções não vinculam imagens automaticamente.";
       if (storyWords(text) > 30) notice += " O prompt excede a meta editorial de 30 palavras porque mantém a ação e as falas; revise se desejar encurtar.";
     } else {
-      const bindings = cast.map((ch,i) => {
-        const label = "Sujeito " + (i + 1);
-        const visual = cleanStoryText(ch.visual);
-        return label + ": " + ch.name + (ch.referenceImagePath ? " (@Imagem " + (i + 1) + ")" : "") +
-          (visual ? ", " + visual : "");
-      });
-      const subjectLabels = cast.map((_,i) => "Sujeito " + (i + 1)).join(" e ") || "Sujeito principal";
-      const labeledAction = cast.reduce((value, ch, i) => value.replaceAll(ch.name, "Sujeito " + (i + 1)), action);
-      const speechPart = speech ? speechDirection : "";
-      const variants = [
-        bindings.join("\n"),
-        cast.map((ch,i) => "Sujeito " + (i + 1) + ": " + ch.name +
-          (ch.referenceImagePath ? " (@Imagem " + (i + 1) + ")" : "")).join("\n"),
-      ];
-      text = pickStoryCandidate(platform, scene, variants.map(binding => [
-        "Sujeito preciso: " + (binding || subjectLabels),
-        "Ação: " + labeledAction,
-        "Ambiente: " + setting,
-        "Iluminação e cor: manter a referência visual.",
-        "Câmera: plano médio estável.",
-        "Estilo visual: " + (style || "manter a identidade da imagem."),
-        "Qualidade/restrições: movimentos fisicamente coerentes, sem atravessar objetos, sem sujeitos ou cortes extras.",
-        speechPart,
-      ].filter(Boolean).join("\n")));
+      const labeledAction = cast.reduce((value, ch, i) =>
+        value.replaceAll(ch.name, "Sujeito " + (i + 1)), action);
+      const variants = [230, 140, 70].map(limit => [
+        styleLine,
+        "Identidade dos personagens: " + cast.map((ch,i) => "Sujeito " + (i + 1) + ": " +
+          ch.name + (ch.referenceImagePath ? " (@Imagem " + (i + 1) + ")" : "") + ", " +
+          cleanStoryText(ch.referenceImagePrompt || ch.visual).slice(0, limit)).join("; "),
+        "Ação do roteiro: " + labeledAction,
+        "Ambiente do roteiro: " + setting,
+        "Vozes e falas: " + (speech || "sem fala"),
+        "Respeitar referências individuais acima de qualquer indicação visual geral.",
+      ].filter(Boolean).join("\n"));
+      text = pickStoryCandidate(platform, scene, variants);
       notice = "Dreamina: confira se @Imagem 1, @Imagem 2 etc. correspondem às imagens realmente anexadas. Os rótulos não carregam arquivos automaticamente.";
     }
     if (reviewNotes.length) notice = [notice, ...reviewNotes].filter(Boolean).join(" ");
