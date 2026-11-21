@@ -747,6 +747,7 @@ export function StoriesStudio() {
     startingScriptRef.current = true;
     setBusy(true); setError(""); setMessage("");
     try {
+      const selectedCharacters = selectedCastForStyle(topic.character_style || "nao_definido");
       if (!createNewVersion) {
         // Always query Supabase, not the first 100 projects cached by the browser.
         // Fail closed on read errors: never spend Gemini tokens if the lookup failed.
@@ -756,12 +757,20 @@ export function StoriesStudio() {
           .order("updated_at", { ascending: false }).limit(1).maybeSingle();
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
         if (existing) {
-          await openProject(existing as Project);
-          setMessage("Roteiro existente recuperado sem consumir tokens de IA. Para criar outra versão, use Mais → Nova versão.");
-          return;
+          const previousCast = (existing as Project).characters || [];
+          const castUnchanged = previousCast.length === selectedCharacters.length &&
+            selectedCharacters.every((ch, i) => previousCast[i]?.name === ch.name &&
+              previousCast[i]?.referenceImagePath === ch.referenceImagePath &&
+              previousCast[i]?.visual === ch.visual);
+          if (castUnchanged) {
+            await openProject(existing as Project);
+            setMessage("Roteiro com os mesmos personagens recuperado sem consumir tokens de IA.");
+            return;
+          }
+          // New casting never silently reopens an old story with incompatible identities.
+          setMessage("Elenco diferente identificado: será criada uma nova versão preservando o roteiro anterior.");
         }
       }
-      const selectedCharacters = selectedCastForStyle(topic.character_style || "nao_definido");
       // Persist the selected cast BEFORE inference so a provider failure keeps names and image references.
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
