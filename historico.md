@@ -1,3 +1,9 @@
+## 21/11/2026 — Botão de envio sempre visível após escolher personagens
+
+- Identificado que o botão de salvar o lote estava condicionado à presença de arquivos em `castUploadQueue` e, quando a fila não aparecia no celular, o usuário não tinha nenhuma ação visível para concluir o upload.
+- O painel **Adicionar novos personagens** agora sempre mostra o seletor de imagens, o status/contador de arquivos, os campos de nome por imagem após a escolha e o botão permanente **Enviar e salvar imagens**. Sem arquivos, o botão está visível porém desabilitado; com arquivos, fica habilitado e mostra a quantidade a enviar.
+- O upload segue privado, com suporte a múltiplos PNG/JPG/WebP, até 10 MB cada e salvamento parcial identificado. Não altera os módulos de Produtos, Campanhas ou o robô Flow. Alteração no GitHub requer publicação automática no Cloudflare para aparecer em produção.
+
 ## 21/11/2026 — Desbloqueio das validações GitHub Actions
 
 - Relato de execução `44915175828` cinza e sem progresso; consulta à API de jobs retornou lista vazia, não provando ainda a causa exata do bloqueio.
