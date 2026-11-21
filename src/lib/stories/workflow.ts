@@ -175,8 +175,10 @@ export function makeLocalYouTubeClipDrafts(
   const voiceover = options.youtubeAudio === "voiceover";
   const turns = scene.dialogue.filter(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador");
   const clips: (StoryDialogue | null)[] = turns.length && !voiceover ? turns : [null];
-  const sourceIsEnglish = /\b(?:the|with|inside|near|walks|follows|holding|industrial|corridor|factory)\b/i.test(setting + " " + actions) &&
+  const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
+  const visualStyle = _characterStyle === "infantil" ? (sourceIsEnglish ? "colorful animated" : "animação colorida") :
+    (sourceIsEnglish ? "3D animated" : "animação 3D");
   const singleShot = sourceIsEnglish ? "Steady medium shot" : "Plano médio com câmera estável";
   return clips.map((turn, clipIndex) => {
     const ordered = turn
@@ -184,13 +186,13 @@ export function makeLocalYouTubeClipDrafts(
           Number(a.name.toLocaleLowerCase("pt-BR") === turn.speaker.toLocaleLowerCase("pt-BR")))
       : cast;
     const frame = sourceIsEnglish
-      ? singleShot + " in " + setting + ". "
-      : singleShot + " em " + setting + ". ";
+      ? singleShot + " of a " + visualStyle + " scene in " + setting + ". "
+      : singleShot + " de " + visualStyle + " em " + setting + ". ";
     const speech = turn ? (sourceIsEnglish ? " " + turn.speaker + ' speaks: "' + turn.text + '"' :
       " " + turn.speaker + ' diz: "' + turn.text + '"') : "";
     const variants = [130, 95, 65, 40, 0].map(limit => {
       const subjects = ordered.map(ch => identity(ch, limit)).join("; ");
-      const movement = sourceIsEnglish ? " " + actions + "." : " " + actions + ".";
+      const movement = " " + actions + ".";
       const sentence = frame + subjects + "." + movement + speech;
       return sentence.trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
     });
