@@ -1772,7 +1772,7 @@ export function StoriesStudio() {
                 {chosenPlatform === "youtube-create" && (youtubeClipDrafts[s.number]?.length || 0) > 1 &&
                   <div className="space-y-3 rounded-lg border border-border p-3" aria-label="Clipes adicionais da cena">
                     <p className="text-sm font-semibold">{youtubeClipDrafts[s.number].length} clipes para esta cena</p>
-                    <p className="text-xs text-muted">Cada clipe corresponde a uma fala. Crie-os separadamente no YouTube Create e junte-os na linha do tempo.</p>
+                    <p className="text-xs text-muted">Cada clipe corresponde a uma fala. Copie os clipes adicionais antes de sair desta tela; eles podem ser gerados novamente sem IA. Crie-os separadamente e junte-os na linha do tempo do YouTube Create.</p>
                     {youtubeClipDrafts[s.number].slice(1).map((clipText,clipIndex) =>
                       <div key={clipIndex} className="space-y-2">
                         <label className="block text-xs font-semibold">Clipe {clipIndex + 2} · {s.dialogue[clipIndex+1]?.speaker || "Personagem"}
