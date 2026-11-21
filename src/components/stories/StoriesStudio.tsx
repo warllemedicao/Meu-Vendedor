@@ -344,24 +344,10 @@ export function StoriesStudio() {
       setSceneWorkbenchStep("prompt");
       const localNotice = !useGemini ? makeLocalPromptDrafts(provider, project.characters, [scene],
         project.character_style || "nao_definido")[0]?.notice : undefined;
-      setMessage((useGemini ? "Prompt gerado; revise e salve antes de baixar." : "Rascunho criado sem usar API. Revise e salve.") +
+      setMessage((useGemini ? "Prompt gerado; revise e copie para a plataforma." : "Rascunho criado sem usar API. Revise e copie.") +
         (localNotice ? " " + localNotice : ""));
     } catch(e) { setError(plainError(e)); }
     finally { setBusy(false); setSceneProgress(""); }
-  }
-  async function saveScenePrompt(sceneNumber: number) {
-    if (!project || !user) return;
-    const provider = selectedPlatformByScene[sceneNumber] || platform;
-    const text = scenePromptDrafts[promptKey(sceneNumber, provider)]?.trim() || "";
-    const maximum = platformOptions.find(p => p.value === provider)?.maximum || 900;
-    if (!text || countStoryPromptCharacters(text) > maximum) return setError("O prompt excede o teto de " + maximum + " caracteres. Use Gerar prompt sem IA para uma versão enxuta, ou revise antes de salvar.");
-    const client = getSupabase(); if (!client) return;
-    const { error: dbError } = await client.from("mv_story_prompts").upsert({
-      user_id: user.id, project_id: project.id, scene_number: sceneNumber,
-      platform: provider, prompt: text,
-    }, { onConflict: "project_id,scene_number,platform" });
-    if (dbError) return setError("Não foi possível salvar o prompt.");
-    setMessage("Prompt da cena " + sceneNumber + " salvo para " + provider + ".");
   }
   async function advanceToNextScene(sceneNumber: number) {
     if (!project || !user || busy || sceneNumber >= 12) return;
@@ -415,7 +401,7 @@ export function StoriesStudio() {
       await navigator.clipboard.writeText(prompt);
       setCopiedScenePrompt(promptKey(sceneNumber, provider));
       setMessage("Prompt da cena " + sceneNumber + " copiado. Para continuar a história, use o botão Gerar próxima cena dentro deste painel.");
-    } catch { setError("O navegador não conseguiu copiar o prompt. Use Baixar prompt .txt."); }
+    } catch { setError("O navegador não conseguiu copiar o prompt. Confira a permissão da área de transferência."); }
   }
   function selectWorkbenchScene(sceneNumber: number) {
     setExpandedScene(sceneNumber);
@@ -1473,7 +1459,7 @@ export function StoriesStudio() {
           {([
             ["roteiro", "1 · Revisar roteiro"],
             ["personagens", "2 · Personagens e imagens"],
-            ["prompt", "3 · Prompt e download"],
+            ["prompt", "3 · Preparar e copiar prompt"],
           ] as const).map(([step,label]) =>
             <button key={step} type="button" aria-pressed={sceneWorkbenchStep === step}
               className={"rounded-xl px-3 py-2 text-sm font-semibold transition-colors " +
@@ -1629,7 +1615,7 @@ export function StoriesStudio() {
         </details>
         <div className="flex justify-end border-t border-border pt-3">
           <button className={button + " !bg-primary !text-primary-foreground !border-primary"}
-            onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: prompt e downloads</button>
+            onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
         </div>
       </div>}
       {sceneWorkbenchStep !== "personagens" && <div className="space-y-2">
@@ -1702,6 +1688,9 @@ export function StoriesStudio() {
               </div>
               </>}
               {sceneWorkbenchStep === "prompt" && !filled && <p className="sm:col-span-2 text-sm text-muted">Preencha e salve a cena antes de preparar o prompt.</p>}
+              {sceneWorkbenchStep === "prompt" && !filled && <div className="sm:col-span-2">
+                <button type="button" className={button} onClick={() => setSceneWorkbenchStep("roteiro")}>Voltar para roteiro</button>
+              </div>}
               {filled && sceneWorkbenchStep === "prompt" && <div className="sm:col-span-2 rounded-xl border border-border p-3 space-y-3">
                 <div className="flex flex-wrap gap-2" aria-label="Personagens desta cena">
                   {project.characters.filter(char => s.characters.includes(char.name)).map(char => {
@@ -1736,20 +1725,21 @@ export function StoriesStudio() {
                     onChange={e => {
                       setScenePromptDrafts(old => ({ ...old, [promptKey(s.number, chosenPlatform)]: e.target.value }));
                       setCopiedScenePrompt(null);
-                    }} placeholder="O prompt desta cena aparecerá aqui para revisão e download."/>
+                    }} placeholder="O prompt desta cena aparecerá aqui para revisão e cópia."/>
                 </label>
                 <p className={"text-xs font-semibold " + (countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars ? "text-red-600" : "text-muted")}>
                   {countStoryPromptCharacters(scenePromptText)}/{PLATFORM_GUIDES[chosenPlatform].absoluteChars} caracteres
                   {countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars ? " — acima do limite; refaça a versão compacta antes de copiar." : " — dentro do limite."}
                 </p>
-                <div className="flex flex-wrap gap-2">
-                  <button className={button} disabled={!scenePromptText.trim() || busy || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars} onClick={() => void saveScenePrompt(s.number)}>Salvar prompt</button>
-                  <button className={button} disabled={!scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
-                    onClick={() => downloadTextFile("cena-" + s.number + "-" + chosenPlatform + ".txt", scenePromptText)}>
-                    Baixar prompt .txt
-                  </button>
-                  <button className={button} disabled={!scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
+                <div className="flex flex-wrap items-center gap-2" aria-label="Copiar prompt e baixar imagens dos personagens">
+                  <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+                    disabled={!scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
                     onClick={() => void copyScenePrompt(s.number, chosenPlatform, scenePromptText)}>Copiar prompt</button>
+                  {project.characters.filter(char => s.characters.includes(char.name) && char.referenceImagePath).map(char =>
+                    <button key={char.name} type="button" className={button + " !text-xs"} disabled={busy}
+                      onClick={() => void downloadReference(char.referenceImagePath!,char.name)}>
+                      Baixar imagem · {char.name}
+                    </button>)}
                 </div>
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Agora crie o vídeo na plataforma escolhida; depois avance para a próxima cena usando o botão abaixo.</p>}
                 <div className="rounded-xl border border-border bg-surface-secondary/40 p-3 space-y-2">
@@ -1769,36 +1759,38 @@ export function StoriesStudio() {
                   onClick={() => void advanceToNextScene(s.number)}>Concluir preparação · Ir para cena {s.number + 1}</button>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
-                <details className="rounded-lg border border-border p-2">
-                  <summary className="cursor-pointer text-xs font-semibold">Outras opções e imagens para baixar</summary>
-                  <div className="space-y-2 pt-2">
-                    {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
-                      YouTube Create: máximo 900 caracteres (contagem conservadora, sem normalização). Uma microação por clipe.
-                      Escolha 9:16 e a iluminação no aplicativo; anexe até 3 referências, se disponíveis.
-                      Vídeos aceitam prompts em vários idiomas; falas em pt-BR devem ficar explícitas.
-                    </p>}
-                    {chosenPlatform === "google-flow" && <>
-                      <p className="text-xs text-muted">Flow: crie Elementos/Ingredientes com os mesmos nomes das menções @.
-                        O texto de identidade visual abaixo pode ser colocado nas instruções do agente do projeto.</p>
-                      <textarea className={field + " text-xs"} readOnly rows={4}
-                        value={makeStoryFlowAgentInstructions(project.characters,project.character_style || "nao_definido")}/>
-                      <button type="button" className={button + " !text-xs"}
-                        onClick={() => void navigator.clipboard.writeText(makeStoryFlowAgentInstructions(project.characters,
-                          project.character_style || "nao_definido")).then(() => setMessage("Instruções do agente copiadas."))}>
-                        Copiar instruções do agente</button>
-                    </>}
-                    {chosenPlatform === "dreamina" && <p className="text-xs text-muted">
-                      Dreamina: associe @Imagem 1, @Imagem 2 etc. aos arquivos carregados na plataforma.
-                      Use Sujeito 1, Sujeito 2 sem alternar rótulos entre ações. Os vínculos não são automáticos.
-                    </p>}
-                    <button type="button" className={button + " mr-2 !text-xs"} onClick={() => setSceneWorkbenchStep("personagens")}>Voltar às imagens</button>
-                    <button type="button" className={button + " !text-xs"} onClick={() => setSceneWorkbenchStep("roteiro")}>Voltar ao roteiro</button>
-                    <p className="text-xs text-muted">{PLATFORM_GUIDES[chosenPlatform].workflow} Até {PLATFORM_GUIDES[chosenPlatform].absoluteChars} caracteres.</p>
-                    {project.characters.filter(char => s.characters.includes(char.name) && char.referenceImagePath).map(char =>
-                      <button key={char.name} className={button + " mr-2 !text-xs"}
-                        onClick={() => void downloadReference(char.referenceImagePath!,char.name)}>Baixar imagem de {char.name}</button>)}
-                  </div>
-                </details>
+                <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
+                  {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
+                    YouTube Create: máximo 900 caracteres. Uma microação por clipe. Escolha 9:16
+                    e anexe as referências disponíveis; mantenha falas explícitas em português brasileiro.
+                  </p>}
+                  {chosenPlatform === "google-flow" && <div className="space-y-2">
+                    <p className="text-xs text-muted">Flow: crie Elementos/Ingredientes com os mesmos nomes das menções @.</p>
+                    <label className="block text-xs font-semibold">Instruções visuais do agente
+                      <textarea className={field + " mt-1 text-xs"} readOnly rows={3}
+                        value={makeStoryFlowAgentInstructions(project.characters, project.character_style || "nao_definido")}/>
+                    </label>
+                    <button type="button" className={button + " !text-xs"}
+                      onClick={() => void navigator.clipboard.writeText(makeStoryFlowAgentInstructions(project.characters,
+                        project.character_style || "nao_definido")).then(() => setMessage("Instruções do agente copiadas."))
+                        .catch(() => setError("Não foi possível copiar as instruções do agente."))}>
+                      Copiar instruções do agente
+                    </button>
+                  </div>}
+                  {chosenPlatform === "dreamina" && <p className="text-xs text-muted">
+                    Dreamina: associe @Imagem 1, @Imagem 2 etc. aos arquivos anexados. Use Sujeito 1, Sujeito 2 sem trocar os rótulos.
+                  </p>}
+                  <p className="text-xs text-muted">{PLATFORM_GUIDES[chosenPlatform].workflow} Até {PLATFORM_GUIDES[chosenPlatform].absoluteChars} caracteres.</p>
+                </div>
+                <div className="flex flex-wrap gap-2 border-t border-border pt-3" aria-label="Voltar às etapas anteriores">
+                  <button type="button" className={button + " !text-xs"} onClick={() => setSceneWorkbenchStep("personagens")}>
+                    Voltar às imagens
+                  </button>
+                  <button type="button" className={button + " !text-xs"} onClick={() => setSceneWorkbenchStep("roteiro")}>
+                    Voltar para roteiro
+                  </button>
+                </div>
+
               </div>}
             </div>}
           </div>;
