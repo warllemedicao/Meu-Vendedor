@@ -1238,29 +1238,33 @@ export function StoriesStudio() {
         })}
       </div>
       <p className="text-xs text-muted">{selectedCastIds.length}/4 selecionados</p>
-      <div className="rounded-xl border border-dashed border-primary/70 p-3">
-        <label htmlFor="story-character-upload" className="mb-2 block text-sm font-semibold">
-          <span aria-hidden="true">＋ </span>Upload de novos personagens
+      <div className="space-y-3 rounded-xl border-2 border-primary/70 bg-primary/5 p-3" aria-label="Adicionar novos personagens">
+        <label htmlFor="story-character-upload" className="block text-sm font-semibold">
+          <span aria-hidden="true">＋ </span>Adicionar novos personagens
         </label>
         <input id="story-character-upload" type="file" multiple accept="image/png,image/jpeg,image/webp"
           className="block w-full cursor-pointer text-sm text-foreground file:mr-3 file:cursor-pointer file:rounded-lg file:border file:border-primary file:bg-primary file:px-3 file:py-2 file:font-semibold file:text-primary-foreground"
-          disabled={busy} aria-label="Upload de novos personagens: selecionar uma ou várias imagens"
-          onChange={e => {queueCastImages(e.currentTarget.files);e.currentTarget.value="";}}/>
-      </div>
-      {castUploadQueue.length > 0 && <div className="space-y-2">
-        {castUploadQueue.map(item => <div key={item.id} className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-xs">
-            <span className="block truncate">{item.file.name}</span>
+          disabled={busy} aria-label="Escolher arquivos de novos personagens"
+          onChange={e => queueCastImages(e.currentTarget.files)}/>
+        <p role="status" className="text-xs font-semibold">
+          {castUploadQueue.length ? castUploadQueue.length + " imagem(ns) selecionada(s). Confira os nomes e envie abaixo." : "Nenhuma imagem selecionada."}
+        </p>
+        {castUploadQueue.map(item => <div key={item.id} className="flex items-center gap-2 rounded-lg border border-border bg-surface p-2">
+          <label className="min-w-0 flex-1 text-xs font-medium">
+            <span className="block truncate" title={item.file.name}>{item.file.name}</span>
             <input className={field + " mt-1"} maxLength={100} aria-label={"Nome do personagem de " + item.file.name}
-              value={item.name}
+              value={item.name} disabled={busy}
               onChange={e => setCastUploadQueue(queue => queue.map(p => p.id === item.id ? {...p,name:e.target.value} : p))}/>
-          </span>
+          </label>
           <button type="button" className={button + " !px-2 !py-1 !text-xs"} disabled={busy}
             onClick={() => setCastUploadQueue(queue => queue.filter(p => p.id !== item.id))}>Retirar</button>
         </div>)}
-        <button type="button" className={button + " !bg-primary !text-primary-foreground"} disabled={busy}
-          onClick={() => void savePreScriptCharacters()}>Salvar {castUploadQueue.length} imagem(ns)</button>
-      </div>}
+        <button type="button" className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          disabled={busy || !user || castUploadQueue.length === 0}
+          onClick={() => void savePreScriptCharacters()}>
+          {busy ? "Enviando imagens..." : castUploadQueue.length ? "Enviar e salvar " + castUploadQueue.length + " imagem(ns)" : "Enviar e salvar imagens"}
+        </button>
+      </div>
     </section>
     <section hidden={stage !== "temas"}>
       <details className="rounded-xl border border-border bg-surface p-3">
