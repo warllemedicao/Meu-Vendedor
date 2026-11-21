@@ -1,3 +1,7 @@
+## Finalização visível do upload — 21/11/2026
+
+Após reclamação de que o usuário conseguia escolher arquivos mas não encontrava o envio, a interface foi ajustada para manter **Enviar e salvar imagens** sempre visível no mesmo painel do seletor (desabilitado apenas até haver arquivos). Ao escolher um ou vários arquivos, o contador de selecionados e os campos individuais de nome surgem acima do botão. O fluxo conclui o upload privado e o registro dos personagens na biblioteca.
+
 ## Correção de visibilidade do upload no celular — 21/11/2026
 
 O controle de seleção múltipla agora é um campo `type=file` visível e nativo, com o título **Upload de novos personagens**, sem `sr-only`. É possível escolher imagens mesmo antes de definir um estilo visual, usando `nao_definido` como categoria de armazenamento; essas imagens também aparecem na biblioteca quando outro estilo é selecionado. Depois da escolha, cada imagem recebe seu campo de nome antes do salvamento.
