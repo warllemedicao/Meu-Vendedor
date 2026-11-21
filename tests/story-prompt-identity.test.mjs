@@ -65,6 +65,7 @@ test("YouTube Create never includes manual image-attachment instructions or quic
   assert.match(spoken.text,/Single action:/);
   assert.match(spoken.text,/As pegadas somem/);
   assert.doesNotMatch(spoken.text,/reference image attached manually|quick cut|Corte para o depósito/i);
+  assert.match(spoken.text,/appearance overrides generic style/);
   assert.doesNotMatch(spoken.text,/Depois entram no depósito/);
   const [voiceover] = makeLocalPromptDrafts("youtube-create",[mica,tiao],[corridor],"nao_definido",{youtubeAudio:"voiceover"});
   assert.ok(voiceover.text.length <= 900);
