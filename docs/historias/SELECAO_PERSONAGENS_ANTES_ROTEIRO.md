@@ -1,3 +1,11 @@
+## Identidade visual única entre biblioteca, roteiro e prompts — 21/11/2026
+
+A galeria de personagens não filtra mais imagens pelo estilo visual: todos os personagens salvos permanecem visíveis mesmo que o usuário escolha Frutinhas, Infantil ou Pessoas com cabeça de fruta. O estilo define apenas o gênero/estética geral; a identidade da imagem e do prompt individual tem prioridade.
+
+No upload de novas imagens, o sistema tenta reconhecer as características visíveis da foto com Gemini Flash-Lite utilizando uma miniatura compactada. A análise salva campos `description` e `image_prompt` para uso posterior no elenco. Se a inferência falhar ou a conta não tiver cota, o arquivo é salvo mesmo assim com descrição neutra, sem atributos inventados. Esta análise é diferente da geração de imagens Nano Banana e pode consumir créditos/tokens da API de roteiros. Sua execução real depende da disponibilidade do modelo e de sua quota.
+
+Ao selecionar os personagens e pedir um roteiro de um tema já utilizado, o sistema compara as fichas. Elenco diferente **não reabre** o roteiro antigo: cria uma nova versão preservando os dados antigos. Durante geração de cenas e prompts, as informações do personagem do projeto são canônicas, e o Gemini não pode trocar nomes/roupas para acompanhar instruções de estilo antigas.
+
 ## Finalização visível do upload — 21/11/2026
 
 Após reclamação de que o usuário conseguia escolher arquivos mas não encontrava o envio, a interface foi ajustada para manter **Enviar e salvar imagens** sempre visível no mesmo painel do seletor (desabilitado apenas até haver arquivos). Ao escolher um ou vários arquivos, o contador de selecionados e os campos individuais de nome surgem acima do botão. O fluxo conclui o upload privado e o registro dos personagens na biblioteca.
