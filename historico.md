@@ -1,3 +1,10 @@
+## 21/11/2026 — Desbloqueio das validações GitHub Actions
+
+- Relato de execução `44915175828` cinza e sem progresso; consulta à API de jobs retornou lista vazia, não provando ainda a causa exata do bloqueio.
+- Identificada trava de concorrência (`meu-vendedor-production`) no nível do **workflow inteiro** em `.github/workflows/ci-cd.yml`. A trava foi removida desse nível e recolocada **somente no job `deploy_frontend`** com grupo `meu-vendedor-worker-deploy` e `cancel-in-progress: false`.
+- Resultado esperado: `validate` pode começar sem esperar deploys anteriores, enquanto apenas um deploy Cloudflare deste fluxo é realizado por vez. A alteração foi enviada diretamente à `main`, gerando uma nova execução automática. O run antigo não é considerado destravado ou aprovado.
+- Verificar separadamente a nova execução, os resultados de testes, o build e o deployment do Worker antes de declarar a publicação concluída.
+
 ## 21/11/2026 — Upload de novos personagens visível no celular
 
 - O seletor de upload na aba **Personagens da história** foi convertido de input visualmente oculto (`sr-only`) para um campo nativo visível, com título **Upload de novos personagens** e suporte a várias imagens.
