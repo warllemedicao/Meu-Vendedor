@@ -128,7 +128,7 @@ export function makeStoryFlowAgentInstructions(
 ): string {
   return [
     STORY_CHARACTER_STYLE_INSTRUCTIONS[style],
-    ...characters.map(char => char.name + ": " + char.visual + (char.voice ? ". Voz: " + char.voice : "")),
+    ...characters.map(char => char.name + ": " + (char.referenceImagePrompt || char.visual) + (char.voice ? ". Voz: " + char.voice : "")),
     "Manter roupas, vozes, identidade e continuidade entre cenas; não criar cortes nem sujeitos extras.",
   ].filter(Boolean).join("\n");
 }
