@@ -1,3 +1,12 @@
+## 21/11/2026 — Cena 3: fidelidade do prompt sem IA ao roteiro e aos personagens
+
+- Diagnóstico no `src/lib/stories/workflow.ts`: ao exceder o teto da plataforma, `pickStoryCandidate` recorria a variantes que **omitiriam o estilo visual e/ou a ficha do personagem**, inclusive uma variante do YouTube Create contendo somente nomes/funções. A cena 3 podia, portanto, parecer de personagens diferentes mesmo sem nenhuma chamada à IA.
+- Corrigido para **todos** os modelos locais (YouTube Create, Google Flow e Dreamina): cada candidato carrega a regra do tipo visual escolhido para a história, nomes e características visuais de cada personagem presente na cena, ação, ambiente e falas da cena original. Nas variantes compactas, só a extensão das descrições visuais pode diminuir — tipo visual, identificação do elenco, ação e diálogo não são substituídos por material genérico de cenas anteriores.
+- Identidade dos personagens é resolvida pelo nome salvo e não pelo índice da posição; caso a cena referencie personagem fora do elenco, o gerador informa erro explícito em vez de criar novo personagem fictício.
+- Novo teste `tests/story-prompt-identity.test.mjs` cobre a **cena 3** nos três provedores, estilo `frutinhas`, características salvas, fala original, texto extenso e elenco inválido.
+- Na UI da etapa de prompt, `Salvar prompt`, `Baixar prompt .txt` e o menu `Outras opções e imagens para baixar` já haviam sido removidos do código; `Copiar prompt` e botões individuais `Baixar imagem · nome` estão juntos; `Voltar às imagens` e `Voltar para roteiro` ficam fora de menu, visíveis. Prompt gerado/editado é salvo automaticamente. A permanência da interface antiga na navegação indica falta de confirmação do novo bundle Cloudflare, não necessidade de duplicar botões.
+- Não modificar robô Flow/Modal, nem imagens 1/2/3. Verificar GitHub Actions e implantação Cloudflare antes de afirmar que a mudança está acessível.
+
 ## 21/11/2026 — Simplificação da etapa final de prompts em Histórias
 
 - A seção oculta **Outras opções e imagens para baixar** foi eliminada da etapa de prompt.
