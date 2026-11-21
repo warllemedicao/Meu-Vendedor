@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLocalPromptDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
+import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
 
 const scene = {
   number: 2, durationSeconds: 10, title: "Máquina estranha",
@@ -27,24 +27,30 @@ test("dialogue parser preserves speakers and full sentence while allowing tempor
     [{ speaker: "Limão", text: "ok" }]);
 });
 
-test("local prompts stay inside their provider cap and preserve every spoken line", () => {
-  for (const provider of ["youtube-create", "google-flow", "dreamina"]) {
+test("local prompts stay inside provider caps and YouTube splits dialogue into separate clips", () => {
+  for (const provider of ["google-flow", "dreamina"]) {
     const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
     assert.ok(countStoryPromptCharacters(prompt.text) <= PLATFORM_GUIDES[provider].absoluteChars);
-    for (const line of scene.dialogue)
-      assert.ok(prompt.text.includes(line.speaker + ': "' + line.text + '"'));
-    assert.ok(prompt.text.includes("Limonada") && prompt.text.includes("Morcegão"));
+    for (const line of scene.dialogue) assert.ok(prompt.text.includes(line.speaker + ': "' + line.text + '"'));
     assert.ok(!prompt.text.includes("private-image"));
+  }
+  const clips = makeLocalYouTubeClipDrafts(characters, scene);
+  assert.equal(clips.length, 2);
+  for (const [index,clip] of clips.entries()) {
+    assert.ok(clip.text.length <= 900);
+    assert.ok(clip.text.includes('"' + scene.dialogue[index].text + '"'));
+    assert.ok(!clip.text.includes('"' + scene.dialogue[1-index].text + '"'));
+    assert.doesNotMatch(clip.text, /Visual style:|Characters:|Single action:|Environment:|Speech:|Camera:|\.\.\.|…|reference image attached manually|Quick cut/i);
   }
 });
 
-test("YouTube Create emits only the first microaction and warns about subsequent actions", () => {
+test("YouTube Create emits just the first microaction and keeps transitions in the script", () => {
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /Single action: O limão observa um ruído metálico/);
-  assert.doesNotMatch(prompt.text, /Ambos se assustam quando/);
-  assert.match(prompt.notice || "", /primeira microação/);
+  assert.match(prompt.text, /O limão observa um ruído metálico/);
+  assert.doesNotMatch(prompt.text, /Ambos se assustam quando|A luz volta na próxima cena/);
+  assert.match(prompt.notice || "", /transições/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-  assert.match(prompt.text, /Camera: steady medium shot/);
+  assert.match(prompt.text, /Plano médio com câmera estável/);
 });
 
 test("YouTube counts whitespace and emoji conservatively", () => {
@@ -95,11 +101,14 @@ test("local direction warns about ambiguous physical barriers without inventing 
   assert.match(flow.notice || "", /por baixo, por cima ou ao redor/);
   assert.match(flow.text, /corda esticada/);
 });
-test("local prompts sequence speaker turns instead of overlapping speech", () => {
-  for (const provider of ["youtube-create", "google-flow", "dreamina"]) {
+test("platform speech remains in order and YouTube allows one speaker per clip", () => {
+  for (const provider of ["google-flow", "dreamina"]) {
     const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
     assert.match(prompt.text, /One character speaks at a time/);
     assert.match(prompt.text, /Never overlap voices/);
     assert.ok(prompt.text.indexOf('Limonada: "') < prompt.text.indexOf('Morcegão: "'));
   }
+  const clips = makeLocalYouTubeClipDrafts(characters, scene);
+  assert.ok(clips[0].text.includes('"' + scene.dialogue[0].text + '"'));
+  assert.ok(clips[1].text.includes('"' + scene.dialogue[1].text + '"'));
 });
