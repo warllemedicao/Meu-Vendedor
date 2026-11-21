@@ -154,7 +154,8 @@ export function makeLocalPromptDrafts(
     const style = STORY_CHARACTER_STYLE_INSTRUCTIONS[characterStyle];
     const styleLine = style ? "Tipo visual da história: " + style : "Tipo visual: seguir integralmente as imagens de referência.";
     const identityLines = (limit: number) => cast.map(ch => {
-      const visual = cleanStoryText(ch.referenceImagePrompt || ch.visual);
+      const visual = cleanStoryText(ch.referenceImagePrompt || ch.visual)
+        .replace(/\b(?:reference image attached manually|attach(?:ed)? reference image manually)\b/gi, "").trim();
       const concise = visual.length > limit ? visual.slice(0, limit).replace(/\s+\S*$/, "").trim() + "…" : visual;
       return ch.name + ": " + (concise || "seguir imagem de referência aprovada");
     }).join("; ");
@@ -183,6 +184,7 @@ export function makeLocalPromptDrafts(
         "Animated video, one continuous shot, vertical 9:16.",
         style ? "Visual style: " + style : "Preserve each character's established visual identity.",
         "Characters: " + identityLines(limit),
+        "Preserve the named characters exactly; their appearance overrides generic style.",
         "Single action: " + oneAction,
         "Environment: " + setting,
         "Camera: steady medium shot.",
