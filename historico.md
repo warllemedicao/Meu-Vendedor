@@ -1,3 +1,13 @@
+## 21/11/2026 — YouTube Create: clipes independentes por fala e texto natural
+
+- Após nova recusa do YouTube Create, a orientação fornecida pelo usuário foi revisada. A documentação oficial confirma **até 900 caracteres por prompt**, até **três referências de imagem** anexadas separadamente e suporte a prompts em vários idiomas. **Não há confirmação oficial de que reticências, inglês/português misturados, comandos negativos ou duas falas sejam sempre causas específicas de rejeição.**
+- O gerador **sem IA** do YouTube Create foi separado em `makeLocalYouTubeClipDrafts` (`src/lib/stories/workflow.ts`). Cada fala da cena vira um **clipe próprio** com um prompt independente, plano médio, personagens e traços resumidos das imagens, primeira microação e contexto da cena. A edição de fala original permanece no roteiro; o modo de locução manual continua como alternativa.
+- Os prompts YouTube passam a ser **prosa**, sem rótulos `Single action:`, `Visual style:`, `Characters:`, `Camera:`, sem `Quick cut`, sem instruções de anexação de imagens na caixa de texto e sem reticências adicionadas automaticamente. As descrições visuais são reduzidas por **unidades completas**, e não são truncadas com `…`.
+- O texto visual mantém o idioma da descrição original **sem chamar IA**; não se alega tradução automática perfeita PT→EN (o YouTube aceita prompts em diferentes idiomas). Para tradução livre de texto complexo seria necessária uma etapa de tradução/IA, que não deve ser mascarada como `sem IA`.
+- A etapa de prompts exibe o primeiro clipe na caixa padrão e **os clipes adicionais com caixas/copiar separados**. Como o esquema de `mv_story_prompts` só possui uma entrada por `project_id,scene_number,platform`, apenas o primeiro prompt é persistido; o usuário é avisado para copiar os demais ou gerá-los novamente (deterministicamente, sem IA) ao retornar.
+- `tests/story-compact-prompts.test.mjs` e `tests/story-prompt-identity.test.mjs` foram atualizados para garantir limite de 900 caracteres, um diálogo por clipe, ausência de metarótulos, ordem das falas, e que os geradores Flow/Dreamina não fossem modificados.
+- Alterações na branch `main`. A validação CI completa e a publicação Cloudflare ainda precisam ser conferidas; a tela em produção não foi testada com a conta do usuário.
+
 ## 21/11/2026 — CI #44932243004 e compatibilidade de prompts YouTube Create
 
 - Execução GitHub Actions `44932243004`: o job `136931184507` falhou em `Run tests`, com **392/395 testes aprovados e 3 falhas** no arquivo `tests/story-compact-prompts.test.mjs`. As expectativas antigas de rótulo de microação YouTube, sete campos Dreamina e ordem de falas tinham divergido do novo gerador. Deploy Cloudflare dessa execução foi pulado.
