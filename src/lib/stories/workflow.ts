@@ -155,7 +155,7 @@ export function makeLocalPromptDrafts(
     const styleLine = style ? "Tipo visual da história: " + style : "Tipo visual: seguir integralmente as imagens de referência.";
     const identityLines = (limit: number) => cast.map(ch => {
       const visual = cleanStoryText(ch.referenceImagePrompt || ch.visual);
-      const concise = visual.length > limit ? visual.slice(0, limit).replace(/\\s+\\S*$/, "").trim() + "…" : visual;
+      const concise = visual.length > limit ? visual.slice(0, limit).replace(/\s+\S*$/, "").trim() + "…" : visual;
       return ch.name + ": " + (concise || "seguir imagem de referência aprovada");
     }).join("; ");
     if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
