@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLocalPromptDrafts, STORY_CHARACTER_STYLE_INSTRUCTIONS } from "../src/lib/stories/workflow.ts";
+import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, STORY_CHARACTER_STYLE_INSTRUCTIONS } from "../src/lib/stories/workflow.ts";
 
 const characters = [
   { name: "Lima", role: "Eletricista", visual: "Limão verde com óculos redondos, capacete branco e camisa verde-clara",
@@ -20,8 +20,10 @@ test("scene 3 keeps original script and character type for every no-AI platform"
   for (const platform of ["youtube-create", "google-flow", "dreamina"]) {
     const [result] = makeLocalPromptDrafts(platform, characters, [scene3], "frutinhas");
     assert.equal(result.scene, 3);
-    assert.match(result.text, /Visual style:|Estilo visual:|Tipo visual da história/);
-    assert.ok(result.text.includes(STORY_CHARACTER_STYLE_INSTRUCTIONS.frutinhas));
+    if (platform !== "youtube-create") {
+      assert.match(result.text, /Estilo visual:|Tipo visual da história/);
+      assert.ok(result.text.includes(STORY_CHARACTER_STYLE_INSTRUCTIONS.frutinhas));
+    }
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
     assert.match(result.text, /óculos pretos redondos/);
@@ -35,7 +37,7 @@ test("long descriptions never replace the character identity with generic role-o
   const enriched = characters.map(ch => ({...ch, referenceImagePrompt: ch.referenceImagePrompt + ". " + "Detalhes fiéis da referência visual. ".repeat(25)}));
   for (const platform of ["youtube-create", "google-flow", "dreamina"]) {
     const [result] = makeLocalPromptDrafts(platform, enriched, [scene3], "frutinhas");
-    assert.match(result.text, /Visual style:|Estilo visual:|Tipo visual da história/);
+    if (platform !== "youtube-create") assert.match(result.text, /Estilo visual:|Tipo visual da história/);
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
     assert.match(result.text, /óculos pretos redondos/);
@@ -62,14 +64,37 @@ test("YouTube Create never includes manual image-attachment instructions or quic
   assert.ok(spoken.text.length <= 900);
   assert.match(spoken.text,/Mica/);
   assert.match(spoken.text,/Tião/);
-  assert.match(spoken.text,/Single action:/);
+  assert.doesNotMatch(spoken.text,/Single action:|Characters:|Camera:|Visual style:/);
   assert.match(spoken.text,/As pegadas somem/);
   assert.doesNotMatch(spoken.text,/reference image attached manually|quick cut|Corte para o depósito/i);
-  assert.match(spoken.text,/appearance overrides generic style/);
+  assert.doesNotMatch(spoken.text,/appearance overrides generic style|Never overlap voices/);
   assert.doesNotMatch(spoken.text,/Depois entram no depósito/);
   const [voiceover] = makeLocalPromptDrafts("youtube-create",[mica,tiao],[corridor],"nao_definido",{youtubeAudio:"voiceover"});
   assert.ok(voiceover.text.length <= 900);
   assert.doesNotMatch(voiceover.text,/As pegadas somem|Quem mexeu no redutor/);
-  assert.match(voiceover.text,/voiceover in the editor/);
-  assert.match(voiceover.notice || "",/locução em português brasileiro/);
+  assert.doesNotMatch(voiceover.text,/"As pegadas|Quem mexeu/);
+  assert.match(voiceover.notice || "",/locução|locucao|Grave a locução/i);
+});
+
+test("YouTube generates two independent natural prompts while preserving the exact dialogue", () => {
+  const people = [
+    {name:"Mica",role:"Personagem",visual:"Morango vermelho, folhas verdes, macacão jeans",voice:"português"},
+    {name:"Tião",role:"Personagem",visual:"Tatu marrom, capacete amarelo e macacão azul",voice:"português"},
+  ];
+  const scene = {number:3,durationSeconds:10,title:"Corredor",setting:"Corredor industrial à noite",
+    action:"Mica e Tião caminham pelo corredor enquanto procuram marcas no chão.",
+    characters:["Mica","Tião"],
+    dialogue:[{speaker:"Mica",text:"Eu encontrei as pegadas."},{speaker:"Tião",text:"Vamos verificar a porta."}],
+    transition:"Corte para depósito"};
+  const clips = makeLocalYouTubeClipDrafts(people,scene,"frutinhas");
+  assert.equal(clips.length,2);
+  assert.ok(clips[0].text.includes('"Eu encontrei as pegadas."'));
+  assert.doesNotMatch(clips[0].text,/Vamos verificar a porta/);
+  assert.ok(clips[1].text.includes('"Vamos verificar a porta."'));
+  assert.doesNotMatch(clips[1].text,/Eu encontrei as pegadas/);
+  for (const clip of clips) {
+    assert.ok(clip.text.length <= 900);
+    assert.doesNotMatch(clip.text,/reference image attached manually|\.\.\.|…|Quick cut|Single action:|Visual style:|Never overlap voices/i);
+    assert.doesNotMatch(clip.text,/Corte para depósito/);
+  }
 });
