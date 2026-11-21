@@ -15,10 +15,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: meu-vendedor-production
-  cancel-in-progress: false
-
 jobs:
   validate:
     name: Test, lint, typecheck, and build
@@ -69,6 +65,10 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # Keep Cloudflare publishes serial, without blocking the validation job.
+    concurrency:
+      group: meu-vendedor-worker-deploy
+      cancel-in-progress: false
     environment: production
     env:
       NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
