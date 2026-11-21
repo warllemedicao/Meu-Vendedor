@@ -119,7 +119,8 @@ test("selected saved cast is passed intact through every Gemini block", () => {
   assert.match(studio, /characters: working[.]characters,/);
   assert.match(studio, /referenceImagePath: entry[.]storage_path/);
   assert.match(studio, /name: castDisplayName\(entry[.]name\)/);
-  assert.match(studio, /style !== "nao_definido"/);
+  assert.match(studio, /characterLibrary[.]map\(entry =>/);
+  assert.doesNotMatch(studio, /characterLibrary[.]filter\(entry => !characterStyle/);
   assert.match(studio, /referenceImagePrompt:/);
   assert.match(edge, /Os personagens foram ESCOLHIDOS PELO USUÁRIO/);
   assert.match(edge, /const roster = characters/);
@@ -145,4 +146,16 @@ test("saved character picker and registration appear before scripts", () => {
   assert.match(studio, /onClick=\{\(\) => void renameLibraryCharacter\(entry/);
   assert.match(studio, /selectedCastIds[.]length >= 4/);
   assert.match(studio, /Selecion[e]? de 1 a 4 personagens salvos/);
+});
+
+test("new uploads get image recognition and the accepted roster remains the source of truth", () => {
+  assert.match(studio, /async function imagePreviewForAnalysis\(file: File\)/);
+  assert.match(studio, /invokeStory\("analyze_character"/);
+  assert.match(studio, /await recognizeUploadedCharacter\(item[.]file, item[.]name\)/);
+  assert.match(studio, /image_prompt: \(recognition\?[.]imagePrompt/);
+  assert.match(studio, /description: \(recognition\?[.]visual/);
+  assert.match(edge, /body[.]action === "analyze_character"/);
+  assert.match(edge, /inlineData: \{ mimeType, data: imageData \}/);
+  assert.match(edge, /const roster = characters/);
+  assert.match(workflow, /ch[.]referenceImagePrompt \|\| ch[.]visual/);
 });
