@@ -1728,7 +1728,7 @@ export function StoriesStudio() {
                       onChange={e => setYoutubeVoiceoverByScene(old => ({ ...old, [s.number]: e.target.checked }))}/>
                     Vídeo sem falas geradas (fazer locução no editor)
                   </label>
-                  <p className="text-xs text-muted">Para testar quando o YouTube Create não aceita falas. O roteiro original e os diálogos permanecem salvos.</p>
+                  <p className="text-xs text-muted">Se o YouTube Create não aceitar falas, marque esta opção e clique novamente em Gerar prompt sem IA. O roteiro e os diálogos permanecem salvos.</p>
                   {youtubeVoiceoverByScene[s.number] && s.dialogue.length > 0 && <div className="text-xs">
                     <p className="font-semibold">Falas para gravar no editor:</p>
                     {s.dialogue.map((line,i) => <p key={i}>{line.speaker}: “{line.text}”</p>)}
