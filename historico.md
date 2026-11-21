@@ -1,3 +1,9 @@
+## 21/11/2026 — Upload de novos personagens visível no celular
+
+- O seletor de upload na aba **Personagens da história** foi convertido de input visualmente oculto (`sr-only`) para um campo nativo visível, com título **Upload de novos personagens** e suporte a várias imagens.
+- A seleção de imagens não fica mais silenciosamente desabilitada quando ainda não foi escolhido o tipo de personagem. Nesse caso, imagens são armazenadas com o estilo `nao_definido`, e continuam visíveis após escolher outro estilo.
+- O campo de nome por arquivo e o botão de salvar o lote continuam disponíveis após a escolha dos arquivos. Testes de contrato atualizados. Publicação no Cloudflare exige validação do CI.
+
 ## 21/11/2026 — Ajuste após captura de tela da aba Personagens da história
 
 - Captura móvel às 10:33 mostrava a versão antiga: texto descritivo, cartões grandes, sufixos técnicos de nomes e cadastro com prompt obrigatório. A versão corrigida já estava no código da `main`, mas o deploy Worker consultado ainda não a apresentava.
