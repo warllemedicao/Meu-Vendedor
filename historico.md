@@ -1,3 +1,13 @@
+## 21/11/2026 — CI #44932243004 e compatibilidade de prompts YouTube Create
+
+- Execução GitHub Actions `44932243004`: o job `136931184507` falhou em `Run tests`, com **392/395 testes aprovados e 3 falhas** no arquivo `tests/story-compact-prompts.test.mjs`. As expectativas antigas de rótulo de microação YouTube, sete campos Dreamina e ordem de falas tinham divergido do novo gerador. Deploy Cloudflare dessa execução foi pulado.
+- Ajustado o motor local `src/lib/stories/workflow.ts` para preservar a identidade do elenco e **restaurar os campos obrigatórios** verificados nos testes: `Single action:` e `Camera: steady medium shot` em YouTube Create, sete cabeçalhos Dreamina, e sequência sem sobreposição de voz nas plataformas padrão.
+- YouTube Create agora monta **um plano contínuo**, uma única microação por clipe, sem `Quick cut`, texto técnico de `reference image attached manually` ou menção à anexação de imagens no **prompt**. As instruções de anexação até três imagens são mostradas somente como aviso na interface. A descrição exata da imagem/personagem tem prioridade sobre um estilo genérico eventualmente incompatível.
+- Foi incluído modo opcional **Vídeo sem falas geradas (fazer locução no editor)**, restrito ao gerador sem IA para YouTube Create. Esse modo gera ação com personagens na sequência do roteiro mas **não cola as falas no prompt**; a interface exibe os diálogos originais para dublagem manual. O roteiro original não é alterado. Padrão continua com fala exata em português brasileiro. Não é uma forma de evitar moderação: respostas de recusa podem ter diferentes causas e não há garantia de geração.
+- Testes `tests/story-prompt-identity.test.mjs` ampliados com cenário Mica e Tião (corredor industrial, diálogos pt-BR) e verificações de duração/limite de 900 caracteres, referência de imagem via UI, única microação, ausência de corte e modo de locução.
+- A documentação oficial do YouTube Create confirma limite de 900 caracteres, opção separada de adicionar até 3 imagens de referência, suporte a instruções de áudio/idioma e locução no editor: https://support.google.com/youtube/answer/16631240
+- Código enviado à branch `main`. Confirmar execução CI posterior e publicação frontend Cloudflare antes de declarar correção validada em produção.
+
 ## 21/11/2026 — Cena 3: fidelidade do prompt sem IA ao roteiro e aos personagens
 
 - Diagnóstico no `src/lib/stories/workflow.ts`: ao exceder o teto da plataforma, `pickStoryCandidate` recorria a variantes que **omitiriam o estilo visual e/ou a ficha do personagem**, inclusive uma variante do YouTube Create contendo somente nomes/funções. A cena 3 podia, portanto, parecer de personagens diferentes mesmo sem nenhuma chamada à IA.
