@@ -1,3 +1,7 @@
+## Compatibilidade de personagens antigos — 21/11/2026
+
+Para personagens cadastrados antes da análise visual (campos `description` ou `image_prompt` vazios), ao iniciar um novo roteiro o aplicativo tenta baixar a referência privada com a sessão autenticada, compacta uma miniatura localmente e solicita ao Gemini Flash-Lite a descrição visual. Quando a resposta é válida, grava a ficha no registro da biblioteca e a injeta no elenco enviado ao primeiro bloco do roteiro. Falhas não removem as imagens nem inventam atributos; a ficha conservadora e a imagem privada continuam disponíveis. Esta ação pode consumir quota da chave `HIST_ROTEIRO_GEMINI_API_KEY`.
+
 ## Identidade visual única entre biblioteca, roteiro e prompts — 21/11/2026
 
 A galeria de personagens não filtra mais imagens pelo estilo visual: todos os personagens salvos permanecem visíveis mesmo que o usuário escolha Frutinhas, Infantil ou Pessoas com cabeça de fruta. O estilo define apenas o gênero/estética geral; a identidade da imagem e do prompt individual tem prioridade.
