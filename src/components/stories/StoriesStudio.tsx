@@ -131,6 +131,7 @@ export function StoriesStudio() {
   const [editingCharacterIndex, setEditingCharacterIndex] = useState<number | null>(null);
   const [addingCharacterImageIndex, setAddingCharacterImageIndex] = useState<number | null>(null);
   const [selectedPlatformByScene, setSelectedPlatformByScene] = useState<Record<number,Platform>>({});
+  const [youtubeVoiceoverByScene, setYoutubeVoiceoverByScene] = useState<Record<number,boolean>>({});
   const [scenePromptDrafts, setScenePromptDrafts] = useState<Record<string,string>>({});
   const [sceneDialogueDrafts, setSceneDialogueDrafts] = useState<Record<string,string>>({});
   const [expandedScene, setExpandedScene] = useState(1);
@@ -330,7 +331,8 @@ export function StoriesStudio() {
         ? (await invokeStory("prompt_scene", {
           platform: provider, sceneNumber, scene, characterStyle: project.character_style || "nao_definido", characters: project.characters,
         }) as { prompt: Prompt }).prompt?.text
-        : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido")[0]?.text;
+        : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido",
+          { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })[0]?.text;
       if (!draft) throw new Error("O prompt não foi preparado.");
       const limit = PLATFORM_GUIDES[provider].absoluteChars;
       if (countStoryPromptCharacters(draft) > limit) throw new Error("A resposta excede " + limit +
@@ -339,7 +341,7 @@ export function StoriesStudio() {
       await autoSaveScenePrompt(sceneNumber, provider, draft);
       setSceneWorkbenchStep("prompt");
       const localNotice = !useGemini ? makeLocalPromptDrafts(provider, project.characters, [scene],
-        project.character_style || "nao_definido")[0]?.notice : undefined;
+        project.character_style || "nao_definido", { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })[0]?.notice : undefined;
       setMessage((useGemini ? "Prompt gerado e salvo automaticamente; revise e copie." : "Prompt criado e salvo automaticamente; revise e copie.") +
         (localNotice ? " " + localNotice : ""));
     } catch(e) { setError(plainError(e)); }
@@ -1720,6 +1722,18 @@ export function StoriesStudio() {
                     <span className="block pt-1 text-xs font-semibold">{item.label}</span>
                   </button>)}
                 </div>
+                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3">
+                  <label className="flex items-center gap-2 text-xs font-semibold">
+                    <input type="checkbox" checked={Boolean(youtubeVoiceoverByScene[s.number])} disabled={busy}
+                      onChange={e => setYoutubeVoiceoverByScene(old => ({ ...old, [s.number]: e.target.checked }))}/>
+                    Vídeo sem falas geradas (fazer locução no editor)
+                  </label>
+                  <p className="text-xs text-muted">Para testar quando o YouTube Create não aceita falas. O roteiro original e os diálogos permanecem salvos.</p>
+                  {youtubeVoiceoverByScene[s.number] && s.dialogue.length > 0 && <div className="text-xs">
+                    <p className="font-semibold">Falas para gravar no editor:</p>
+                    {s.dialogue.map((line,i) => <p key={i}>{line.speaker}: “{line.text}”</p>)}
+                  </div>}
+                </div>}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy}
                     onClick={() => void prepareScenePrompt(s.number,false)}>Gerar prompt sem IA</button>
