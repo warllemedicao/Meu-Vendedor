@@ -135,8 +135,10 @@ test("every completed scene supports separate video provider, prompt and downloa
   assert.match(code, /selectedPlatformByScene\[s\.number\]/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*false\)/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*true\)/);
-  assert.match(code, /saveScenePrompt\(s\.number\)/);
-  assert.match(code, /downloadTextFile\("cena-" \+ s\.number/);
+  assert.match(code, /aria-label="Copiar prompt e baixar imagens dos personagens"/);
+  assert.match(code, /Baixar imagem · \{char[.]name\}/);
+  assert.doesNotMatch(code, />Salvar prompt<\/button>/);
+  assert.doesNotMatch(code, /Baixar prompt [.]txt/);
   assert.match(code, /downloadReference\(char\.referenceImagePath!/);
   assert.match(code, /Gerar bloco a partir da cena \{s\.number\} · Gemini/);
   assert.match(code, /Falha ao consultar prompt anterior. Nenhum crédito de IA foi utilizado/);
@@ -227,7 +229,10 @@ test("prompt stage stays compact with visual providers and two explicit generati
   assert.match(code, /Gerar prompt com Gemini/);
   assert.match(code, /\{scenePromptText\.trim\(\) && <>/);
   assert.match(code, /sceneWorkbenchStep !== "prompt" && <nav/);
-  assert.match(code, /Outras opções e imagens para baixar/);
+  assert.doesNotMatch(code, /Outras opções e imagens para baixar/);
+  assert.match(code, /aria-label="Voltar às etapas anteriores"/);
+  assert.match(code, /Voltar para roteiro/);
+  assert.match(code, /aria-label="Orientações da plataforma"/);
   for (const name of ["youtube-create", "google-flow", "dreamina"]) {
     const svg = readFileSync(new URL("../public/stories/tools/" + name + ".svg", import.meta.url), "utf8");
     assert.match(svg, /^<svg /);
