@@ -158,7 +158,7 @@ export function makeLocalPromptDrafts(
       const subject = cast.map(ch => ch.name).join(", ") || "Scene subject";
       const dialogue = speech ? speechDirection : "";
       const variants = [
-        cast.map(ch => ch.name + ": " + cleanStoryText(ch.visual)).join("; "),
+        cast.map(ch => ch.name + ": " + cleanStoryText(ch.referenceImagePrompt || ch.visual)).join("; "),
         cast.map(ch => ch.name + ": " + cleanStoryText(ch.role)).join("; "),
         subject,
       ];
@@ -177,9 +177,12 @@ export function makeLocalPromptDrafts(
       const mentions = cast.map(ch => "@" + storyAssetName(ch.name)).join(" ");
       const subject = mentions || cast.map(ch => ch.name).join(", ");
       const dialogue = speech ? speechDirection : "";
+      // Each scene prompt explicitly carries the approved character identity; an old genre preset cannot override it.
+      const identities = cast.map(ch => ch.name + ": " + cleanStoryText(ch.referenceImagePrompt || ch.visual)).join("; ");
       const variants = [
-        [subject, action, "Environment: " + setting, "Camera: steady medium shot.", PHYSICAL_DIRECTION, dialogue].filter(Boolean).join("\n"),
-        [subject, action, "Camera: steady medium shot, no object collisions.", dialogue].filter(Boolean).join("\n"),
+        [subject, identities, action, "Environment: " + setting, "Camera: steady medium shot.", PHYSICAL_DIRECTION, dialogue].filter(Boolean).join("\n"),
+        [subject, cast.map(ch => ch.name + ": " + cleanStoryText(ch.visual)).join("; "),
+          action, "Camera: steady medium shot, no object collisions.", dialogue].filter(Boolean).join("\n"),
       ];
       text = pickStoryCandidate(platform, scene, variants);
       notice = "No Flow, crie os personagens como Elementos/Ingredientes com os mesmos nomes das menções @. As menções não vinculam imagens automaticamente.";
