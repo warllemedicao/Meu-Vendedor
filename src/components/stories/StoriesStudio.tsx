@@ -1734,7 +1734,7 @@ export function StoriesStudio() {
                       onChange={e => setYoutubeVoiceoverByScene(old => ({ ...old, [s.number]: e.target.checked }))}/>
                     Vídeo sem falas geradas (fazer locução no editor)
                   </label>
-                  <p className="text-xs text-muted">Se o YouTube Create não aceitar falas, marque esta opção e clique novamente em Gerar prompt sem IA. O roteiro e os diálogos permanecem salvos.</p>
+                  <p className="text-xs text-muted">O modo normal cria um clipe por fala. Se preferir narrar depois, marque a opção e gere novamente o prompt sem IA. As falas originais permanecem no roteiro.</p>
                   {youtubeVoiceoverByScene[s.number] && s.dialogue.length > 0 && <div className="text-xs">
                     <p className="font-semibold">Falas para gravar no editor:</p>
                     {s.dialogue.map((line,i) => <p key={i}>{line.speaker}: “{line.text}”</p>)}
@@ -1747,7 +1747,7 @@ export function StoriesStudio() {
                     onClick={() => void prepareScenePrompt(s.number,true)}>Gerar prompt com Gemini</button>
                 </div>
                 {scenePromptText.trim() && <>
-                <label className="block text-xs font-semibold">Prompt completo — cena {s.number}
+                <label className="block text-xs font-semibold">{chosenPlatform === "youtube-create" && (youtubeClipDrafts[s.number]?.length || 0) > 1 ? "Clipe 1 — cena " + s.number : "Prompt completo — cena " + s.number}
                   <textarea className={field + " mt-1 resize-y"} rows={4} value={scenePromptText}
                     onChange={e => {
                       setScenePromptDrafts(old => ({ ...old, [promptKey(s.number, chosenPlatform)]: e.target.value }));
