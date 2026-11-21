@@ -1,3 +1,12 @@
+## 21/11/2026 — Simplificação da etapa final de prompts em Histórias
+
+- A seção oculta **Outras opções e imagens para baixar** foi eliminada da etapa de prompt.
+- Os botões **Voltar para roteiro** e **Voltar às imagens** ficam visíveis e independentes de menus recolhidos. O retorno ao roteiro também aparece quando a cena ainda não está preenchida.
+- O botão **Copiar prompt** aparece junto aos botões **Baixar imagem · nome do personagem** para cada personagem da cena com foto salva. As imagens continuam sendo baixadas do bucket privado mediante sessão autenticada.
+- Foram removidos os botões **Salvar prompt** e **Baixar prompt .txt**. Para não perder dados, o prompt gerado é salvo automaticamente em `mv_story_prompts`, e alterações digitadas são salvas ao sair do campo.
+- Orientações específicas do YouTube Create, Google Flow e Dreamina foram retiradas do menu oculto e passam a ser exibidas diretamente em um bloco informativo; instruções do agente Flow continuam copiáveis.
+- Testes de contrato atualizados. Sem mudanças nos processos de geração de vídeo, robô Flow, imagens 1/2/3 ou Edge Functions.
+
 ## 21/11/2026 — Galeria sem filtro, leitura visual no upload e identidade única entre roteiro e prompts
 
 - Corrigido o filtro indevido de personagens: a galeria **Personagens da história** agora exibe todas as imagens salvas independentemente do estilo visual selecionado. A escolha do tipo de história não retira imagens nem bloqueia a utilização de personagens existentes de outros estilos.
