@@ -1,3 +1,10 @@
+## 22/11/2026 — CI #45008397730: teste obsoleto bloqueando publicação
+
+- Run `45008397730`, job `137165004323`: 397 testes executados, 396 aprovados e 1 falhou. A falha foi **somente** na verificação `/transições/` em `tests/story-compact-prompts.test.mjs`; as etapas posteriores de lint, typecheck e build foram ignoradas devido à falha em testes. Não houve deploy nesta execução.
+- Corrigida exclusivamente a expectativa do teste: agora ela exige a mensagem real de **um único prompt por cena com todas as falas na ordem do roteiro** e também verifica as duas falas no mesmo texto, na ordem certa.
+- Nenhuma alteração no componente `StoriesStudio.tsx`, em `src/lib/stories/workflow.ts`, no motor do YouTube Create, no Google Flow ou no Supabase.
+- Teste completo e deploy Cloudflare da nova execução ainda requerem confirmação; não presumir conclusão por causa do commit.
+
 ## 22/11/2026 — Reversão da divisão indevida de falas no YouTube Create
 
 - Correção solicitada: o usuário deseja **um único prompt por cena**, contendo **todas as falas na ordem original**, inclusive quando Mica e Tião participam da mesma cena. A separação automática em clipes introduzida anteriormente era uma alteração desnecessária e foi revertida.
