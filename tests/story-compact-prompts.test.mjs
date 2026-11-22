@@ -37,7 +37,7 @@ test("YouTube Create returns one prompt containing both scene dialogues in origi
   }
   const prompts = makeLocalYouTubeClipDrafts(characters, scene);
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0].notice || "", /Prompt local baseado na cena salva/);
+  assert.match(prompts[0].notice || "", /Prompt local sem tradução automática/);
 });
 
 test("YouTube Create preserves the complete approved scene action and leaves transition out", () => {
@@ -45,11 +45,11 @@ test("YouTube Create preserves the complete approved scene action and leaves tra
   assert.match(prompt.text, /O limão observa um ruído metálico/);
   assert.match(prompt.text, /Ambos se assustam quando/);
   assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
-  assert.match(prompt.notice || "", /Prompt local baseado na cena salva/);
+  assert.match(prompt.notice || "", /Prompt local sem tradução automática/);
   for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
   assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-  assert.match(prompt.text, /Plano médio com câmera estável/);
+  assert.match(prompt.text, /Steady medium shot/);
 });
 
 test("YouTube counts whitespace and emoji conservatively", () => {
@@ -116,12 +116,12 @@ test("platform speech remains in order and YouTube includes every scene speaker 
 
 test("local YouTube prompt separates setting, complete action and Portuguese dialogue", () => {
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /Ambiente:/);
-  assert.match(prompt.text, /FIRST attached image/);
-  assert.match(prompt.text, /SECOND attached image/);
-  assert.match(prompt.text, /Ação:/);
-  assert.match(prompt.text, /Falas:/);
-  assert.match(prompt.text, /português brasileiro/);
+  assert.match(prompt.text, /Setting:/);
+  assert.match(prompt.text, /Image 1 = Limonada/);
+  assert.match(prompt.text, /Image 2 = Morcegão/);
+  assert.match(prompt.text, /Action:/);
+  assert.match(prompt.text, /Dialogue:/);
+  assert.match(prompt.text, /Brazilian Portuguese/);
   assert.match(prompt.text, /Ambos se assustam quando/);
   assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
