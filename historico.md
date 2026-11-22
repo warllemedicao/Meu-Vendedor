@@ -1,3 +1,13 @@
+## 22/11/2026 — Histórias: uma cena por vez, trocar personagem acima da cena 1 e próximo prompt sem regerar roteiro
+
+- Diagnóstico: a caixa **Projetos salvos (22)** aparecia no topo do editor apesar de o roteiro já ser escolhido na tela Temas. Era um seletor alternativo de projetos, não um requisito para revisar a história; podia fazer a edição saltar de um projeto para outro.
+- Retirado o painel **Projetos salvos** da etapa Roteiro, preservando o acesso aos roteiros pelo fluxo anterior de Temas. O título do projeto ativo permanece visível.
+- A caixa **Alterar personagem** foi posicionada imediatamente acima do painel da cena atual ao revisar o roteiro. A opção explícita **Aplicar troca nas 12 cenas** continua sendo o único caminho para substituição global do elenco e atualiza ficha visual, nomes e papéis de fala; mudanças normais nos campos Título/Ação/Cenário/Falas de uma cena continuam limitadas ao índice daquela cena.
+- No painel de prompt, depois de **Copiar prompt**, o botão principal passa a ser **Cena 2** (ou **Cena 3**, etc.). O botão aparece após a cópia bem-sucedida, não depende do status de aprovação do roteiro, grava a revisão do prompt e abre a próxima cena **já armazenada** para conferência; não chama Gemini nem recria o roteiro. Se o prompt não puder ser salvo, a navegação informa erro e não avança.
+- O texto de confirmação de cópia foi corrigido (não menciona mais inexistente botão Gerar próxima cena). Removida a lógica de `advanceToNextScene` que chamava `generateOneBlock` para completar cenas vazias; geração de cenas parciais continua disponível apenas nos controles próprios, quando realmente necessária.
+- Ajustados testes estáticos `story-editorial.test.mjs` para novo painel, navegação e persistência de prompts. O CI integral e o deploy não foram confirmados nesta etapa; o usuário deve validar após a publicação.
+- Escopo preservado: sem mudanças no robô Flow, arquivos IMAGEM1/2/3, conteúdo das cenas preexistentes ou outros módulos.
+
 ## 22/11/2026 — Histórias: foco em roteiros e prompts, sem envio de MP4
 
 - Solicitação do usuário: gerar, revisar e ajustar o roteiro de 12 cenas; escolher/trocar personagens uma única vez para todas as cenas; gerar/copiar prompts por cena; reduzir textos e botões. **Upload de MP4 e montagem ficam fora do fluxo por enquanto.**
