@@ -1,7 +1,7 @@
 // @ts-expect-error Deno Edge Function resolves remote imports at deployment time.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
-const origin = Deno.env.get("MV_APP_ORIGIN") || "https://hubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
+const origin = Deno.env.get("MV_APP_ORIGIN") || "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
 const cors = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,apikey,content-type", "Access-Control-Allow-Methods": "POST,OPTIONS", "Vary": "Origin", "Cache-Control": "no-store" };
 function reply(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } }); }
 Deno.serve(async req => {
