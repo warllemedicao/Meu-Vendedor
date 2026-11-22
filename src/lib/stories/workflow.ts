@@ -186,34 +186,18 @@ export function makeLocalYouTubeClipDrafts(
     !cast.some(ch => ch.name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
     throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
 
-  const cleanVisual = (value: string) => cleanStoryText(value)
-    .replace(/\([^)]*(?:reference|anex|imagem|attached)[^)]*\)/gi, "")
-    .replace(/reference image attached manually|attach reference image manually/gi, "")
-    .replace(/\.{3,}|…/g, "")
-    .trim();
-  const identity = (character: StoryCharacter, max: number) => {
-    const visual = cleanVisual(character.referenceImagePrompt || character.visual);
-    const fragments = visual.split(/[,;.] +|[,;.]/).map(x => x.trim()).filter(Boolean);
-    let result = "";
-    for (const part of fragments) {
-      const next = result ? result + ", " + part : part;
-      if (next.length > max) break;
-      result = next;
-      if (result.length >= 52) break;
-    }
-    if (character.referenceImagePath) return character.name + " = " +
-      storyReferenceFileName(character.name, character.referenceImagePath) +
-      " (usar imagem anexada; não alterar aparência)";
-    return character.name + (result ? ", " + result : "");
-  };
+  // YouTube Create uses attached images as the ONLY character appearance reference.
+  // Do not read visual, role, voice, or image-generation descriptions here.
+  const imageReferences = cast.map((character, index) =>
+    character.name + " = img" + (index + 1) + " anexada" +
+    (character.referenceImagePath ? " (" + storyReferenceFileName(character.name, character.referenceImagePath) + ")" : "")
+  ).join("; ");
   // Preserve the full approved action. Cutting at the first sentence can change the story.
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const visualStyle = _characterStyle === "infantil" ? (sourceIsEnglish ? "colorful animated" : "animação colorida") :
-    (sourceIsEnglish ? "3D animated" : "animação 3D");
   const frame = sourceIsEnglish
     ? "3D animation. Steady medium shot. Setting: " + setting + ". "
     : "Plano médio com câmera estável de animação 3D. Ambiente: " + setting + ". ";
@@ -221,13 +205,13 @@ export function makeLocalYouTubeClipDrafts(
     line.speaker + ' (' + (sourceIsEnglish ? "Brazilian Portuguese" : "português brasileiro") + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
   // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
-  const variants = [130, 95, 65, 40, 0].map(limit => {
-    const subjects = cast.map(ch => identity(ch, limit)).join("; ");
-    return (frame + (subjects ? (sourceIsEnglish ? "Characters: " : "Personagens: ") + subjects + ". " : "") +
+  const variants = [
+    (frame + (sourceIsEnglish ? "Attached image mapping: " : "Imagens anexadas: ") +
+      imageReferences + ". " +
       (sourceIsEnglish ? "Action: " : "Ação: ") + actions + "." +
       (dialogue ? " " + (sourceIsEnglish ? "Dialogue: " : "Falas: ") + dialogue : ""))
-      .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
-  });
+      .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
+  ];
   const text = pickStoryCandidate("youtube-create", scene, variants);
   return [{
     scene: scene.number, platform: "youtube-create", text,
