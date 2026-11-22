@@ -326,6 +326,9 @@ export function StoriesStudio() {
           return;
         }
       }
+      if (!useGemini && provider === "youtube-create") {
+        throw new Error("Para gerar o prompt visual do YouTube Create em inglês mantendo as falas em português, use Gerar prompt com Gemini. A geração sem IA não traduz o roteiro.");
+      }
       const youtubeClips = !useGemini && provider === "youtube-create"
         ? makeLocalYouTubeClipDrafts(project.characters, scene, project.character_style || "nao_definido",
           { youtubeAudio: youtubeVoiceoverByScene[sceneNumber] ? "voiceover" : "dialogue" })
