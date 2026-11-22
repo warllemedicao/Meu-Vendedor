@@ -55,15 +55,11 @@ test("prompts can be edited, saved, copied and checked for YouTube Create limit"
   assert.match(code, /loadPlatformPrompts/);
   assert.match(code, /Salvar edição/);
 });
-test("scene clips can be previewed and approved without claiming publication", () => {
-  assert.match(code, /approveClip/);
-  assert.match(code, /createSignedUrl/);
-  assert.match(code, /Retirar aprovação/);
-  assert.match(code, /montagem automática e o envio direto às plataformas ainda não estão habilitados/i);
-});
-test("social publication choices do not trigger social APIs", () => {
-  for (const channel of ["youtube", "tiktok", "kwai"]) assert.ok(code.includes(channel));
-  assert.doesNotMatch(code, /fetch\(["']https:\/\/(www\.)?(youtube|tiktok|kwai)/);
+test("Histórias removes MP4 upload, clip review and publication UI without deleting stored video data", () => {
+  assert.doesNotMatch(code, /uploadClip|approveClip|previewClip|Importar MP4|Selecionar MP4/);
+  assert.doesNotMatch(code, /stage === "cenas"|stage === "montagem"|stage === "publicacao"/);
+  assert.doesNotMatch(code, /from\("mv_story_clips"\)\.delete\(\)/);
+  assert.match(code, /prepareScenePrompt\(s\.number,false\)/);
 });
 
 
@@ -200,7 +196,7 @@ test("story prompt download enforces platform cap and tells the user what to do 
   assert.match(code, /countStoryPromptCharacters\(scenePromptText\) > PLATFORM_GUIDES\[chosenPlatform\]\.absoluteChars/);
   assert.match(code, /copyScenePrompt\(s\.number, chosenPlatform, scenePromptText\)/);
   assert.match(code, /Prompt copiado\. Agora crie o vídeo/);
-  assert.match(code, /Importar MP4 desta cena/);
+  assert.doesNotMatch(code, /Importar MP4 desta cena/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*false\)/);
 });
 
