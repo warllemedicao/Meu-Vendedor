@@ -190,34 +190,30 @@ export function makeLocalYouTubeClipDrafts(
   // Do not read visual, role, voice, or image-generation descriptions here.
   const orderedCast = scene.characters.map(name => cast.find(ch =>
     ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
-  const imageReferences = orderedCast.map((character, index) =>
-    "Use the " + ["FIRST", "SECOND", "THIRD"][index] + " attached image as the exact visual reference for " +
-    character.name + (character.referenceImagePath
-      ? " (" + storyReferenceFileName(character.name, character.referenceImagePath) + ")" : "") + "."
-  ).join(" ");
+  const imageReferences = "References: " + orderedCast.map((character, index) =>
+    "Image " + (index + 1) + " = " + character.name
+  ).join("; ") + ".";
   // Preserve the full approved action. Cutting at the first sentence can change the story.
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const frame = sourceIsEnglish
-    ? "3D animation. Steady medium shot. Setting: " + setting + ". "
-    : "Plano médio com câmera estável de animação 3D. Ambiente: " + setting + ". ";
+  const frame = "3D animation. Steady medium shot. Setting: " + setting + ". ";
   const dialogue = voiceover ? "" : scene.dialogue.map(line =>
-    line.speaker + ' (' + (sourceIsEnglish ? "Brazilian Portuguese" : "português brasileiro") + '): "' + line.text + '"').join(" ");
+    line.speaker + ' (' + "Brazilian Portuguese" + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
   // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
   const variants = [
     (frame + imageReferences + " Keep each character\u0027s appearance consistent with their attached image. " +
-      (sourceIsEnglish ? "Action: " : "Ação: ") + actions + "." +
-      (dialogue ? " " + (sourceIsEnglish ? "Dialogue: " : "Falas: ") + dialogue : ""))
+      "Action: " + actions + "." +
+      (dialogue ? " " + "Dialogue: " + dialogue : ""))
       .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
   ];
   const text = pickStoryCandidate("youtube-create", scene, variants);
   return [{
     scene: scene.number, platform: "youtube-create", text,
-    notice: "Prompt local baseado na cena salva, sem tradução automática para inglês. Para instruções visuais em inglês, use Gemini. " +
+    notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
       "Anexe as imagens no YouTube Create. " +
       (voiceover ? "Modo de locução: as falas continuam salvas no roteiro para gravar no editor." :
         "As falas dos personagens estão juntas neste prompt."),
