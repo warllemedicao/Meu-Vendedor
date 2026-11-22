@@ -1,3 +1,13 @@
+## 22/11/2026 — Histórias: foco em roteiros e prompts, sem envio de MP4
+
+- Solicitação do usuário: gerar, revisar e ajustar o roteiro de 12 cenas; escolher/trocar personagens uma única vez para todas as cenas; gerar/copiar prompts por cena; reduzir textos e botões. **Upload de MP4 e montagem ficam fora do fluxo por enquanto.**
+- A interface passa a ter apenas **Temas → Roteiro → Ferramenta → Prompts**. Removidas da navegação as áreas **Biblioteca de clipes**, **Montagem** e **Publicação**; removidos os campos de envio de MP4 e as funções de upload, prévia e aprovação de vídeos da interface Histórias. Mantidas as imagens privadas de personagens e suas funções de upload/download.
+- Dados antigos **não foram apagados** do Supabase. MP4s anteriormente enviados podem continuar em `mv-story-clips` e `mv_story_clips`, inclusive arquivos órfãos de substituições anteriores. Nenhuma rotina de limpeza de dados foi acionada.
+- A caixa **Alterar personagem** continua acima do roteiro. A troca global atualiza a Bíblia de Personagens, referências visuais, elenco, nomes de personagens nos textos e atribuições de falas de todas as 12 cenas. Agora não é bloqueada por vídeos antigos, porque o módulo está focado apenas em roteiro e prompts; os arquivos antigos não são usados na interface atual. Prompts antigos são invalidados e devem ser regerados após troca.
+- Em `openProject` e na criação de roteiros, o estado `sceneCharacterDrafts` é limpo para impedir texto velho em **Personagens presentes**.
+- A interface resume explicações e guarda as instruções da plataforma em **Dicas da plataforma** recolhidas. Foi mantido **um único prompt por cena com todas as falas na ordem do roteiro**, inclusive para YouTube Create. Botões de copiar prompt e baixar imagens dos personagens permanecem.
+- Testes de contrato `story-editorial`, `story-wizard` e `story-global-character-change` ajustados. Verificação de CI, lint, typecheck, build e deploy Cloudflare depende da execução GitHub Actions posterior. Nenhuma mudança em Supabase Edge Functions, dados existentes ou robô do Google Flow.
+
 ## 22/11/2026 — Alterar personagem: substituição global para todas as cenas
 
 - Foi adicionada a caixa **Alterar personagem** imediatamente acima do editor do roteiro, com dois seletores: **Personagem atual** (da Bíblia de Personagens) e **Novo personagem da biblioteca**, além do botão **Aplicar troca nas 12 cenas**.
