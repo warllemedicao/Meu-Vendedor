@@ -27,7 +27,7 @@ async def lifespan(app):
     os.environ['DISPLAY'] = ':99'
     await asyncio.sleep(.5)
     async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False, args=['--no-sandbox', '--disable-dev-shm-usage'])
+        browser = await pw.chromium.launch(headless=False, channel='chrome', args=['--no-sandbox', '--disable-dev-shm-usage'])
         context = await browser.new_context(viewport={'width':1280, 'height':900}, locale='pt-BR', accept_downloads=True, service_workers='block')
         async def guard(route):
             if allowed(route.request.url): await route.continue_()
