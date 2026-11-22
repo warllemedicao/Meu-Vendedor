@@ -12,7 +12,13 @@ app = modal.App('meu-vendedor-historia-flow')
 image = (modal.Image.debian_slim(python_version='3.12')
          .apt_install('xvfb')
          .pip_install('playwright==1.56.0', 'fastapi==0.115.12', 'uvicorn==0.34.2', 'httpx==0.28.1')
-         .run_commands('playwright install --with-deps chromium')
+         .run_commands(
+             'playwright install-deps chromium',
+             'apt-get update && apt-get install -y wget gnupg ca-certificates',
+             'wget -q -O /tmp/google-chrome-stable.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb',
+             'apt-get install -y /tmp/google-chrome-stable.deb',
+             'google-chrome-stable --version'
+         )
          .add_local_dir(Path(__file__).parent, remote_path='/opt/flow', copy=True))
 sessions = modal.Dict.from_name('mv-historia-flow-browser-sessions', create_if_missing=True)
 
