@@ -988,66 +988,59 @@ export function StoriesStudio() {
     setCharacterNameDrafts(old => { const next = { ...old }; delete next[key]; return next; });
     setError("");
   }
-  async function changeCharacterEverywhere() {
+  async function changeCharacterInScene() {
     if (!project || !user || busy || project.status !== "draft") return;
-    const current = project.characters.find(ch => ch.name === globalCharacterBefore);
-    const entry = characterLibrary.find(ch => ch.id === globalCharacterAfter && ch.user_id === user.id);
-    if (!current || !entry) return setError("Selecione o personagem original e o substituto da biblioteca.");
-    if (project.characters.some(ch => ch.name.toLocaleLowerCase("pt-BR") === entry.name.toLocaleLowerCase("pt-BR") && ch.name !== current.name))
-      return setError("O personagem substituto já participa deste roteiro. Escolha outro.");
-    const pendingNames = Object.keys(sceneCharacterDrafts).some(key => key.startsWith(project.id + ":"));
-    const pendingDialogue = Object.keys(sceneDialogueDrafts).some(key => key.startsWith(project.id + ":"));
-    const pendingCharacterNames = Object.keys(characterNameDrafts).some(key => key.startsWith(project.id + ":"));
-    if ((pendingNames || pendingDialogue || pendingCharacterNames) && !window.confirm("Existem campos de personagens ou falas ainda em edição. Salve o roteiro antes da troca para não perder essas edições. Continuar mesmo assim?"))
+    const scene = project.scenes.find(item => item.number === expandedScene);
+    const outgoing = globalCharacterBefore;
+    const incoming = globalCharacterAfter;
+    if (!scene || !scene.characters.includes(outgoing) ||
+        !project.characters.some(ch => ch.name === incoming) || scene.characters.includes(incoming)) {
+      setError("Escolha um personagem da cena e outro do elenco que esteja fora dela.");
       return;
-    const replacement: Character = {
-      name: entry.name, role: current.role,
-      visual: (entry.image_prompt.trim() || entry.description.trim() || "Personagem conforme imagem de referência cadastrada").slice(0, 1100),
-      voice: entry.voice.trim() || current.voice,
-      referenceImagePath: entry.storage_path,
-      referenceImagePrompt: (entry.image_prompt.trim() || entry.description.trim()).slice(0, 1200),
+    }
+    const pending = Object.keys(sceneCharacterDrafts).some(key => key.startsWith(project.id + ":")) ||
+      Object.keys(sceneDialogueDrafts).some(key => key.startsWith(project.id + ":"));
+    if (pending && !window.confirm("Existem edições não salvas. Continuar com a troca nesta cena?")) return;
+    if (!window.confirm("Trocar " + outgoing + " por " + incoming + " somente na cena " + expandedScene + "?")) return;
+    const replaceName = (text: string) => text.replace(
+      new RegExp("(?<![\\p{L}\\p{N}_])" + outgoing.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&") + "(?![\\p{L}\\p{N}_])", "gu"), incoming);
+    const revised = { ...scene,
+      characters: scene.characters.map(name => name === outgoing ? incoming : name),
+      action: replaceName(scene.action),
+      dialogue: scene.dialogue.map(line => ({
+        ...line, speaker: line.speaker === outgoing ? incoming : line.speaker,
+      })),
     };
-    const updated = replaceStoryCharacterGlobally(project.characters, project.scenes, current.name, replacement);
-    if (!window.confirm("Trocar " + current.name + " por " + replacement.name +
-      " em todas as 12 cenas, inclusive nomes nas ações e falas? Os prompts anteriores serão apagados e precisarão ser gerados novamente."))
-      return;
-    const client = getSupabase(); if (!client) return;
+    const scenes = project.scenes.map(item => item.number === expandedScene ? revised : item);
+    const client = getSupabase();
+    if (!client) return setError("Supabase indisponível.");
     setBusy(true); setError(""); setMessage("");
     try {
-      // Existing legacy MP4 uploads remain untouched and are outside the current script/prompt workflow.
       const { error: updateError } = await client.from("mv_story_projects")
-        .update({ characters: updated.characters, scenes: updated.scenes, updated_at: new Date().toISOString() })
-        .eq("id", project.id).eq("user_id", user.id).eq("status", "draft").select("id").single();
-      if (updateError) throw new Error("Não foi possível aplicar a troca no roteiro.");
+        .update({ scenes, updated_at: new Date().toISOString() })
+        .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
+      if (updateError) throw new Error("Não foi possível salvar a troca nesta cena.");
       const { error: purgeError } = await client.from("mv_story_prompts").delete()
-        .eq("project_id", project.id).eq("user_id", user.id);
+        .eq("project_id", project.id).eq("user_id", user.id).eq("scene_number", expandedScene);
       if (purgeError) {
         const { error: rollbackError } = await client.from("mv_story_projects")
-          .update({ characters: project.characters, scenes: project.scenes, updated_at: new Date().toISOString() })
+          .update({ scenes: project.scenes, updated_at: new Date().toISOString() })
           .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
-        if (rollbackError) throw new Error("Troca aplicada, mas não foi possível limpar prompts antigos nem restaurar o roteiro. Confira o projeto antes de produzir novos vídeos.");
-        throw new Error("Não foi possível invalidar os prompts antigos. A troca foi revertida.");
+        if (rollbackError) throw new Error("Troca salva, mas falhou a limpeza do prompt e a reversão. Confira a cena.");
+        throw new Error("Falhou a limpeza do prompt. A troca foi revertida.");
       }
-      setProject(previous => previous?.id === project.id ? { ...previous, ...updated } : previous);
-      setScenePromptDrafts({});
-      setPrompts([]);
+      setProject(previous => previous?.id === project.id ? { ...previous, scenes } : previous);
+      setScenePromptDrafts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) =>
+        !key.startsWith(expandedScene + ":"))));
+      setPrompts(previous => previous.filter(prompt => prompt.scene !== expandedScene));
       setSceneCharacterDrafts({});
       setSceneDialogueDrafts({});
-      setCharacterNameDrafts({});
       setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
-      const { data: signed } = await client.storage.from("mv-story-images")
-        .createSignedUrl(entry.storage_path, 600);
-      if (signed?.signedUrl) setCharacterImageUrls(old => ({ ...old, [entry.storage_path]: signed.signedUrl }));
-      setMessage(replacement.name + " substituiu " + current.name +
-        " nas 12 cenas. Prompts antigos invalidados. Revise as ações antes de gerar novos vídeos.");
-      void loadProjects();
+      setMessage("Cena " + expandedScene + " atualizada. As outras 11 cenas foram preservadas.");
     } catch (e) { setError(plainError(e)); }
     finally { setBusy(false); }
   }
-  function updateScene(index: number, changes: Partial<Scene>) {
-    if (!project || project.status !== "draft") return;
-    setProject({ ...project, scenes: project.scenes.map((scene, i) => i === index ? { ...scene, ...changes } : scene) });
-  }
+
   async function saveScript(approve: boolean) {
     if (!project || !user) return;
     let working = project;
@@ -1635,43 +1628,28 @@ export function StoriesStudio() {
         </div>
       </div>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
-        <h3 className="font-semibold">Alterar personagem</h3>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Personagens escolhidos no início do roteiro">
-          {project.characters.map(ch => {
-            const imagePath = ch.referenceImagePath;
-            const imageUrl = imagePath && (characterImageUrls[imagePath] || libraryImageUrls[imagePath]);
-            return <button key={ch.name} type="button" disabled={busy} aria-pressed={globalCharacterBefore === ch.name}
-              onClick={() => { setGlobalCharacterBefore(ch.name); setGlobalCharacterAfter(""); }}
-              className={"w-24 rounded-lg border p-2 text-xs " + (globalCharacterBefore === ch.name ? "border-primary bg-primary/10" : "border-border")}>
-              {imageUrl ? <img src={imageUrl} alt="" className="mx-auto mb-1 h-16 w-16 rounded-md object-cover"/> :
-                <div className="mx-auto mb-1 h-16 w-16 rounded-md bg-surface-secondary"/>}
-              <span className="block truncate font-semibold" title={ch.name}>{ch.name}</span>
-            </button>;
-          })}
-        </div>
-        <p className="text-xs text-muted">A troca vale para todas as 12 cenas. Os prompts antigos serão refeitos.</p>
+        <h3 className="font-semibold">Alterar personagem · Cena {expandedScene}</h3>
         <div className="grid gap-2 sm:grid-cols-2">
-          <label className="text-xs font-semibold">Personagem atual
-            <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
-              onChange={e => { setGlobalCharacterBefore(e.target.value); setGlobalCharacterAfter(""); }}>
-              <option value="">Escolha quem substituir</option>
-              {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
+          <label className="text-xs font-semibold">Personagem que vai entrar
+            <select className={field + " mt-1"} value={globalCharacterAfter} disabled={busy}
+              onChange={e => setGlobalCharacterAfter(e.target.value)}>
+              <option value="">Escolha quem vai entrar</option>
+              {project.characters.filter(ch => !project.scenes.find(scene => scene.number === expandedScene)?.characters.includes(ch.name))
+                .map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
             </select>
           </label>
-          <label className="text-xs font-semibold">Novo personagem da biblioteca
-            <select className={field + " mt-1"} value={globalCharacterAfter} disabled={busy || !globalCharacterBefore}
-              onChange={e => setGlobalCharacterAfter(e.target.value)}>
-              <option value="">Escolha o substituto</option>
-              {characterLibrary.filter(ch => ch.name !== globalCharacterBefore &&
-                !project.characters.some(existing => existing.name.toLocaleLowerCase("pt-BR") === ch.name.toLocaleLowerCase("pt-BR")))
-                .map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+          <label className="text-xs font-semibold">Personagem que vai sair
+            <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
+              onChange={e => setGlobalCharacterBefore(e.target.value)}>
+              <option value="">Escolha quem vai sair</option>
+              {project.scenes.find(scene => scene.number === expandedScene)?.characters.map(name =>
+                <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
         </div>
-        {!characterLibrary.length && <p className="text-xs text-muted">Cadastre imagens na biblioteca de personagens antes de escolher o substituto.</p>}
         <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
           disabled={busy || !globalCharacterBefore || !globalCharacterAfter}
-          onClick={() => void changeCharacterEverywhere()}>Aplicar troca nas 12 cenas</button>
+          onClick={() => void changeCharacterInScene()}>Trocar nesta cena</button>
       </div>}
       {sceneWorkbenchStep !== "personagens" && <div className="space-y-2">
         {project.scenes.filter(s => s.number === expandedScene).map(s => {
