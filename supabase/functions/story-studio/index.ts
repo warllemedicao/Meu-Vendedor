@@ -459,7 +459,7 @@ Deno.serve(async (request) => {
         throw new Error("scene_incomplete");
       const rule = RULES[platform];
       const result = await gemini(
-        "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Mantenha os personagens, roupas, referências, ações e falas em português brasileiro. Duração: " +
+        "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Para YouTube Create, escreva TODAS as instruções visuais, ambiente, ações, câmera e descrições em INGLÊS; mantenha SOMENTE as falas entre aspas em português brasileiro, literalmente, sem tradução. Para as demais plataformas, preserve a linguagem original das descrições e mantenha as falas literalmente em português brasileiro. Não invente nem substitua ações, cenário, personagens ou falas. Preserve a sequência integral da ação desta cena, sem trocar por outra cena. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
         " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para cada personagem com referenceImageAttached=true, mencione que a imagem correspondente deve ser anexada manualmente na plataforma e seguida como referência visual. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
