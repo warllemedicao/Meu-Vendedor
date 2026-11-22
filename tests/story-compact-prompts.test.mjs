@@ -44,7 +44,9 @@ test("YouTube Create emits just the first microaction and keeps transitions in t
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
   assert.match(prompt.text, /O limão observa um ruído metálico/);
   assert.doesNotMatch(prompt.text, /Ambos se assustam quando|A luz volta na próxima cena/);
-  assert.match(prompt.notice || "", /transições/);
+  assert.match(prompt.notice || "", /Um prompt para a cena inteira, com todas as falas na ordem do roteiro/);
+  for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
+  assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
   assert.match(prompt.text, /Plano médio com câmera estável/);
 });
