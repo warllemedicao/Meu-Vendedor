@@ -109,6 +109,20 @@ test("dialogue editing retains raw whitespace and checks incomplete lines before
   assert.doesNotMatch(code, /value=\{s\.dialogue\.map\(d => d\.speaker \+ ": " \+ d\.text\)\.join\("\\n"\)\}/);
 });
 
+test("scene characters input preserves comma while typing and parses only on blur or save", () => {
+  assert.match(code, /const \[sceneCharacterDrafts, setSceneCharacterDrafts\] = useState/);
+  const start = code.indexOf('>Personagens presentes');
+  const end = code.indexOf('>Transição e ligação com a próxima cena', start);
+  const field = code.slice(start, end);
+  assert.ok(start > 0 && end > start);
+  assert.match(field, /value=\{sceneCharacterDrafts\[project\.id/);
+  assert.match(field, /setSceneCharacterDrafts\(old => \(\{ \.\.\.old, \[project\.id \+ ":" \+ s\.number\]: raw \}\)\)/);
+  assert.doesNotMatch(field, /updateScene\(i, \{ characters: raw\.split/);
+  assert.match(field, /onBlur=\{e => updateScene\(i, \{/);
+  assert.match(field, /e\.currentTarget\.value\.split\(","\)/);
+  assert.match(code, /const raw = sceneCharacterDrafts\[working\.id \+ ":" \+ scene\.number\]/);
+});
+
 test("compact script editor displays saved scene content and collapses others", () => {
   assert.match(code, /const expanded = expandedScene === s\.number/);
   assert.match(code, /aria-expanded=\{expanded\}/);
