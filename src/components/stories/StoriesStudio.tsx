@@ -363,46 +363,28 @@ export function StoriesStudio() {
   }
   async function advanceToNextScene(sceneNumber: number) {
     if (!project || !user || busy || sceneNumber >= 12) return;
-    const dialogueIssue = invalidDialogueMessage(sceneNumber);
-    if (dialogueIssue) return setError(dialogueIssue);
-    const current = project.scenes.find(s => s.number === sceneNumber);
-    const next = project.scenes.find(s => s.number === sceneNumber + 1);
-    if (!current?.action.trim() || !current.setting.trim() || !next) {
-      setError("Preencha cenário e ação da cena atual antes de avançar."); return;
-    }
+    const next = project.scenes.find(scene => scene.number === sceneNumber + 1);
+    if (!next) return setError("A próxima cena não foi encontrada no roteiro.");
+    // The script was created before scene-by-scene review. Never trigger Gemini from navigation.
     const provider = selectedPlatformByScene[sceneNumber] || platform;
     const promptText = scenePromptDrafts[promptKey(sceneNumber, provider)]?.trim() || "";
-    const limit = PLATFORM_GUIDES[provider].absoluteChars;
-    if (!promptText || Array.from(promptText).length > limit) {
-      setError("Prepare um prompt de até " + limit + " caracteres antes de avançar."); return;
+    if (promptText && countStoryPromptCharacters(promptText) <= PLATFORM_GUIDES[provider].absoluteChars) {
+      const client = getSupabase();
+      if (!client) return;
+      setBusy(true); setError("");
+      try {
+        await autoSaveScenePrompt(sceneNumber, provider, promptText);
+        if (project.status === "draft") {
+          const { error: saveError } = await client.from("mv_story_projects")
+            .update({ scenes: project.scenes, characters: project.characters, updated_at: new Date().toISOString() })
+            .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
+          if (saveError) throw new Error("Não foi possível salvar a revisão da cena atual.");
+        }
+      } catch (e) { setError(plainError(e)); return; }
+      finally { setBusy(false); }
     }
-    const client = getSupabase(); if (!client) return;
-    setBusy(true); setError(""); setMessage("");
-    try {
-      // Commit the reviewed current scene and its prompt BEFORE requesting any subsequent inference.
-      const { error: scriptSaveError } = await client.from("mv_story_projects")
-        .update({ scenes: project.scenes, characters: project.characters, updated_at: new Date().toISOString() })
-        .eq("id", project.id).eq("user_id", user.id);
-      if (scriptSaveError) throw new Error("Não foi possível salvar esta cena. Nenhuma nova geração foi enviada.");
-      const { error: promptSaveError } = await client.from("mv_story_prompts").upsert({
-        user_id: user.id, project_id: project.id, scene_number: sceneNumber,
-        platform: provider, prompt: promptText,
-      }, { onConflict: "project_id,scene_number,platform" });
-      if (promptSaveError) throw new Error("A cena foi salva, mas o prompt não. Nenhuma nova geração foi enviada.");
-      if (next.action.trim() && next.setting.trim()) {
-        selectWorkbenchScene(next.number);
-        setMessage("Cena " + sceneNumber + " salva. Abrindo cena " + next.number + " já existente.");
-        return;
-      }
-      const firstMissing = project.scenes.findIndex(s => !s.action.trim() || !s.setting.trim());
-      if (firstMissing !== sceneNumber) {
-        selectWorkbenchScene(firstMissing + 1);
-        setMessage("Os materiais foram salvos. Complete primeiro a cena " + (firstMissing + 1) + " para preservar a ordem.");
-        return;
-      }
-      await generateOneBlock(project);
-    } catch (e) { setError(plainError(e)); }
-    finally { setBusy(false); setSceneProgress(""); void loadProjects(); }
+    selectWorkbenchScene(next.number);
+    setMessage("Cena " + next.number + " aberta para revisão.");
   }
   async function copyScenePrompt(sceneNumber: number, provider: Platform, prompt: string) {
     if (countStoryPromptCharacters(prompt) > PLATFORM_GUIDES[provider].absoluteChars) {
@@ -412,7 +394,7 @@ export function StoriesStudio() {
     try {
       await navigator.clipboard.writeText(prompt);
       setCopiedScenePrompt(promptKey(sceneNumber, provider));
-      setMessage("Prompt da cena " + sceneNumber + " copiado. Para continuar a história, use o botão Gerar próxima cena dentro deste painel.");
+      setMessage("Prompt da cena " + sceneNumber + " copiado. Use Cena " + (sceneNumber + 1) + " para continuar.");
     } catch { setError("O navegador não conseguiu copiar o prompt. Confira a permissão da área de transferência."); }
   }
   function selectWorkbenchScene(sceneNumber: number) {
@@ -1417,19 +1399,6 @@ export function StoriesStudio() {
       </details>
     </section>
 
-    <section className={panel} hidden={stage !== "roteiro"}>
-      <details>
-        <summary className="cursor-pointer text-sm font-semibold">Projetos salvos ({projects.length}) · abrir histórico de roteiros</summary>
-        <p className="text-xs text-muted pt-2">Retome um roteiro após fechar o navegador.</p>
-      <div className="flex flex-wrap gap-2 pt-3">
-        {projects.filter(p => user && p.user_id === user.id).map(p => <button key={p.id} className={button} disabled={busy} onClick={() => void openProject(p)}>
-          {p.title} · {p.status}
-        </button>)}
-        {!projects.length && <p className="text-sm text-muted">Ainda não há histórias salvas.</p>}
-      </div>
-      </details>
-    </section>
-
     {stage === "roteiro" && !project && <section className={panel}>
       <h2 className="font-semibold">Roteiro ainda não iniciado</h2>
       <p className="text-sm text-muted">Na etapa Temas, selecione Roteiro ou Roteiro manual para abrir um editor com 12 cenas.</p>
@@ -1471,32 +1440,6 @@ export function StoriesStudio() {
             Cena {s.number} {s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
-      {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
-        <h3 className="font-semibold">Alterar personagem</h3>
-        <p className="text-xs text-muted">A troca vale para todas as 12 cenas. Os prompts antigos serão refeitos.</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label className="text-xs font-semibold">Personagem atual
-            <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
-              onChange={e => { setGlobalCharacterBefore(e.target.value); setGlobalCharacterAfter(""); }}>
-              <option value="">Escolha quem substituir</option>
-              {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-semibold">Novo personagem da biblioteca
-            <select className={field + " mt-1"} value={globalCharacterAfter} disabled={busy || !globalCharacterBefore}
-              onChange={e => setGlobalCharacterAfter(e.target.value)}>
-              <option value="">Escolha o substituto</option>
-              {characterLibrary.filter(ch => ch.name !== globalCharacterBefore &&
-                !project.characters.some(existing => existing.name.toLocaleLowerCase("pt-BR") === ch.name.toLocaleLowerCase("pt-BR")))
-                .map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
-            </select>
-          </label>
-        </div>
-        {!characterLibrary.length && <p className="text-xs text-muted">Cadastre imagens na biblioteca de personagens antes de escolher o substituto.</p>}
-        <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
-          disabled={busy || !globalCharacterBefore || !globalCharacterAfter}
-          onClick={() => void changeCharacterEverywhere()}>Aplicar troca nas 12 cenas</button>
-      </div>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Etapas da cena selecionada">
           {([
@@ -1661,6 +1604,32 @@ export function StoriesStudio() {
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
         </div>
       </div>}
+      {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
+        <h3 className="font-semibold">Alterar personagem</h3>
+        <p className="text-xs text-muted">A troca vale para todas as 12 cenas. Os prompts antigos serão refeitos.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold">Personagem atual
+            <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
+              onChange={e => { setGlobalCharacterBefore(e.target.value); setGlobalCharacterAfter(""); }}>
+              <option value="">Escolha quem substituir</option>
+              {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-semibold">Novo personagem da biblioteca
+            <select className={field + " mt-1"} value={globalCharacterAfter} disabled={busy || !globalCharacterBefore}
+              onChange={e => setGlobalCharacterAfter(e.target.value)}>
+              <option value="">Escolha o substituto</option>
+              {characterLibrary.filter(ch => ch.name !== globalCharacterBefore &&
+                !project.characters.some(existing => existing.name.toLocaleLowerCase("pt-BR") === ch.name.toLocaleLowerCase("pt-BR")))
+                .map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+            </select>
+          </label>
+        </div>
+        {!characterLibrary.length && <p className="text-xs text-muted">Cadastre imagens na biblioteca de personagens antes de escolher o substituto.</p>}
+        <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+          disabled={busy || !globalCharacterBefore || !globalCharacterAfter}
+          onClick={() => void changeCharacterEverywhere()}>Aplicar troca nas 12 cenas</button>
+      </div>}
       {sceneWorkbenchStep !== "personagens" && <div className="space-y-2">
         {project.scenes.filter(s => s.number === expandedScene).map(s => {
           const i = s.number - 1;
@@ -1804,10 +1773,11 @@ export function StoriesStudio() {
                       Baixar imagem · {char.name}
                     </button>)}
                 </div>
-                {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Agora crie o vídeo na plataforma escolhida; depois avance para a próxima cena usando o botão abaixo.</p>}
-                {s.number < 12 && project.status === "draft" && <button className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
-                  disabled={busy || !scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
-                  onClick={() => void advanceToNextScene(s.number)}>Concluir preparação · Ir para cena {s.number + 1}</button>}
+                {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
+                {s.number < 12 && copiedScenePrompt === promptKey(s.number, chosenPlatform) &&
+                  <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
+                    disabled={busy}
+                    onClick={() => void advanceToNextScene(s.number)}>Cena {s.number + 1}</button>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
                 <details className="rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
