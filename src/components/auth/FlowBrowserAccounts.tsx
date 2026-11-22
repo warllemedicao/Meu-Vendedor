@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
 
@@ -9,6 +10,29 @@ type FlowModule = "products" | "stories";
 /** Product and story sessions must never share an executor or browser profile. */
 export function FlowBrowserAccounts() {
   const [module, setModule] = useState<FlowModule>("products");
+  const [busy, setBusy] = useState(false);
+  const [active, setActive] = useState(false);
+  const [viewUrl, setViewUrl] = useState("");
+  const [message, setMessage] = useState("");
+  async function historyBrowser(action: "start" | "status" | "disconnect") {
+    if (busy) return;
+    setBusy(true); setMessage("");
+    try {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Autenticação indisponível.");
+      const { data, error } = await supabase.functions.invoke<{ active?: boolean; viewUrl?: string; error?: string }>("hist-flow-browser", { body: { action } });
+      if (error || !data || data.error) throw new Error(data?.error === "hist_flow_not_configured" ? "Falta configurar o executor Modal de Histórias no Supabase." : "Falha na conexão com o navegador de Histórias.");
+      setActive(Boolean(data.active));
+      if (action === "disconnect") setViewUrl("");
+      if (action === "start" && data.viewUrl) {
+        const url = new URL(data.viewUrl);
+        if (url.protocol !== "https:" || !url.hostname.endsWith(".modal.run") || url.pathname !== "/view" || !url.hash) throw new Error("URL do navegador inválida.");
+        setViewUrl(url.toString());
+      }
+      setMessage(action === "disconnect" ? "Sessão encerrada." : data.active ? "Navegador ativo." : "Navegador desligado.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
+    finally { setBusy(false); }
+  }
   return <section className="space-y-3 sm:col-span-2" aria-label="Contas Google Flow">
     <div role="tablist" aria-label="Navegadores Google Flow" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
       <button type="button" role="tab" id="flow-products-tab" aria-controls="flow-products-panel"
@@ -28,9 +52,19 @@ export function FlowBrowserAccounts() {
     <div role="tabpanel" id="flow-stories-panel" aria-labelledby="flow-stories-tab" hidden={module !== "stories"}>
       {module === "stories" && <article className="space-y-3 rounded-xl border border-border bg-surface p-4">
         <h3 className="font-semibold">Google Flow de Histórias · navegador independente</h3>
-        <p className="text-sm text-muted">Esta área será conectada exclusivamente à nova conta Modal de Histórias. O navegador e o login de Produtos não serão utilizados aqui.</p>
-        <p role="status" className="text-sm">Aguardando implantação e configuração do executor de Histórias. O login ficará disponível após a validação da conexão segura.</p>
-        <p className="text-xs text-muted">Quando habilitado, você poderá entrar ou sair da sua conta Google diretamente no navegador oficial, respeitando os limites de uso do Flow. Não informe senhas ao Meu Vendedor.</p>
+        <p className="text-sm text-muted">Faça login diretamente no Google Flow. A conta e o navegador de Produtos permanecem separados.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled={busy} onClick={() => void historyBrowser("status")} className="rounded-lg border border-border px-3 py-2 text-sm">Consultar</button>
+          <button type="button" disabled={busy} onClick={() => void historyBrowser("start")} className="rounded-lg border border-border px-3 py-2 text-sm">Iniciar e abrir tela</button>
+          <button type="button" disabled={busy || !active} onClick={() => { if (viewUrl) window.open(viewUrl, "_blank", "noopener,noreferrer"); else setMessage("Inicie novamente para obter a visualização."); }} className="rounded-lg border border-border px-3 py-2 text-sm">Abrir tela</button>
+          <button type="button" disabled={busy} onClick={() => void historyBrowser("disconnect")} className="rounded-lg border border-border px-3 py-2 text-sm">Encerrar</button>
+        </div>
+        {message && <p role="status" className="text-sm">{message}</p>}
+        {viewUrl && <div className="space-y-2">
+          <iframe title="Navegador Google Flow de Histórias" src={viewUrl} referrerPolicy="no-referrer" className="h-[480px] w-full rounded-lg border border-border" />
+          <a href={viewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-sm underline">Abrir em tela cheia</a>
+        </div>}
+        <p className="text-xs text-muted">A sessão temporária expira automaticamente. Não informe senhas ao Meu Vendedor.</p>
       </article>}
     </div>
   </section>;
