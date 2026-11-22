@@ -30,7 +30,7 @@ Deno.serve(async req => {
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
     if (data.liveViewUrl) {
       const u = new URL(data.liveViewUrl);
-      if (u.protocol !== "https:" || !u.hostname.endsWith(".modal.run") || u.pathname !== "/view" || !u.hash) return reply({ error: "invalid_view_url" }, 502);
+      if (u.protocol !== "https:" || !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(u.hostname) || u.pathname !== "/view" || !u.hash) return reply({ error: "invalid_view_url" }, 502);
     }
     return reply({ active: data.active, expires: data.expires, ...(action === "start" ? { viewUrl: data.liveViewUrl } : {}) });
   } catch { return reply({ error: "hist_flow_unavailable" }, 503); }
