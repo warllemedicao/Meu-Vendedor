@@ -1508,7 +1508,9 @@ export function StoriesStudio() {
                   <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{char.name}</p>
                     {path && <p className="text-xs text-muted">Imagem salva</p>}</div>
                 </div>
-                {project.status === "draft" && <div className="space-y-2">
+                {project.status === "draft" && <details className="rounded-lg border border-border p-2">
+                  <summary className="cursor-pointer text-xs font-semibold">Gerar nova imagem (opcional)</summary>
+                  <div className="space-y-2 pt-2">
                   <label className="block text-xs font-semibold">Como você quer este personagem?
                     <textarea className={field + " mt-1 min-h-24 resize-y"} rows={3} maxLength={1200}
                       placeholder={char.visual || "Descreva aparência, roupas, expressão e estilo visual"}
@@ -1521,7 +1523,8 @@ export function StoriesStudio() {
                     {busy ? "Gerando imagem..." : "Gerar e salvar imagem"}
                   </button>
                   {!imageConfigured && <p className="text-xs text-muted">Geração pela API desativada para evitar cobrança: o Nano Banana não tem faixa gratuita na API. Você ainda pode enviar uma imagem criada no Google AI Studio em Outras opções.</p>}
-                </div>}
+                  </div>
+                </details>}
                 <details className="rounded-lg border border-border p-2">
                   <summary className="cursor-pointer text-xs font-semibold">Outras opções: imagens salvas, edição e envio manual</summary>
                   <div className="space-y-3 pt-3">
@@ -1633,6 +1636,19 @@ export function StoriesStudio() {
       </div>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
         <h3 className="font-semibold">Alterar personagem</h3>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Personagens escolhidos no início do roteiro">
+          {project.characters.map(ch => {
+            const imagePath = ch.referenceImagePath;
+            const imageUrl = imagePath && (characterImageUrls[imagePath] || libraryImageUrls[imagePath]);
+            return <button key={ch.name} type="button" disabled={busy} aria-pressed={globalCharacterBefore === ch.name}
+              onClick={() => { setGlobalCharacterBefore(ch.name); setGlobalCharacterAfter(""); }}
+              className={"w-24 rounded-lg border p-2 text-xs " + (globalCharacterBefore === ch.name ? "border-primary bg-primary/10" : "border-border")}>
+              {imageUrl ? <img src={imageUrl} alt="" className="mx-auto mb-1 h-16 w-16 rounded-md object-cover"/> :
+                <div className="mx-auto mb-1 h-16 w-16 rounded-md bg-surface-secondary"/>}
+              <span className="block truncate font-semibold" title={ch.name}>{ch.name}</span>
+            </button>;
+          })}
+        </div>
         <p className="text-xs text-muted">A troca vale para todas as 12 cenas. Os prompts antigos serão refeitos.</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs font-semibold">Personagem atual
