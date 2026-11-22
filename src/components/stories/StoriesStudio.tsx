@@ -1052,6 +1052,13 @@ export function StoriesStudio() {
         })),
       };
     }
+    // Apply any uncommitted character-list drafts when saving by keyboard or navigation.
+    working = { ...working, scenes: working.scenes.map(scene => {
+      const raw = sceneCharacterDrafts[working.id + ":" + scene.number];
+      return raw === undefined ? scene : {
+        ...scene, characters: raw.split(",").map(name => name.trim()).filter(Boolean),
+      };
+    }) };
     for (const scene of working.scenes) {
       const dialogueIssue = invalidDialogueMessage(scene.number);
       if (dialogueIssue) return setError(dialogueIssue);
@@ -1685,10 +1692,13 @@ export function StoriesStudio() {
                 <input className={field + " mt-1 py-1.5"} value={sceneCharacterDrafts[project.id + ":" + s.number] ?? (s.characters.length ? s.characters : [...new Set(s.dialogue.map(d => d.speaker).filter(name => name.trim() && name.toLowerCase() !== "narrador"))]).join(", ")}
                   disabled={project.status !== "draft"}
                   onChange={e => {
+                    // Keep punctuation and incomplete names intact while typing.
                     const raw = e.target.value;
                     setSceneCharacterDrafts(old => ({ ...old, [project.id + ":" + s.number]: raw }));
-                    updateScene(i, { characters: raw.split(",").map(name => name.trim()).filter(Boolean) });
-                  }}/>
+                  }}
+                  onBlur={e => updateScene(i, {
+                    characters: e.currentTarget.value.split(",").map(name => name.trim()).filter(Boolean),
+                  })}/>
               </label>
               <label className="text-xs font-semibold">Transição e ligação com a próxima cena
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
