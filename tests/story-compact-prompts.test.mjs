@@ -27,21 +27,17 @@ test("dialogue parser preserves speakers and full sentence while allowing tempor
     [{ speaker: "Limão", text: "ok" }]);
 });
 
-test("local prompts stay inside provider caps and YouTube splits dialogue into separate clips", () => {
-  for (const provider of ["google-flow", "dreamina"]) {
+test("YouTube Create returns one prompt containing both scene dialogues in original order", () => {
+  for (const provider of ["youtube-create", "google-flow", "dreamina"]) {
     const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
     assert.ok(countStoryPromptCharacters(prompt.text) <= PLATFORM_GUIDES[provider].absoluteChars);
-    for (const line of scene.dialogue) assert.ok(prompt.text.includes(line.speaker + ': "' + line.text + '"'));
+    for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
+    assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
     assert.ok(!prompt.text.includes("private-image"));
   }
-  const clips = makeLocalYouTubeClipDrafts(characters, scene);
-  assert.equal(clips.length, 2);
-  for (const [index,clip] of clips.entries()) {
-    assert.ok(clip.text.length <= 900);
-    assert.ok(clip.text.includes('"' + scene.dialogue[index].text + '"'));
-    assert.ok(!clip.text.includes('"' + scene.dialogue[1-index].text + '"'));
-    assert.doesNotMatch(clip.text, /Visual style:|Characters:|Single action:|Environment:|Speech:|Camera:|\.\.\.|…|reference image attached manually|Quick cut/i);
-  }
+  const prompts = makeLocalYouTubeClipDrafts(characters, scene);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0].notice || "", /Um prompt para a cena inteira/);
 });
 
 test("YouTube Create emits just the first microaction and keeps transitions in the script", () => {
@@ -101,14 +97,16 @@ test("local direction warns about ambiguous physical barriers without inventing 
   assert.match(flow.notice || "", /por baixo, por cima ou ao redor/);
   assert.match(flow.text, /corda esticada/);
 });
-test("platform speech remains in order and YouTube allows one speaker per clip", () => {
+test("platform speech remains in order and YouTube includes every scene speaker together", () => {
   for (const provider of ["google-flow", "dreamina"]) {
     const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
     assert.match(prompt.text, /One character speaks at a time/);
     assert.match(prompt.text, /Never overlap voices/);
-    assert.ok(prompt.text.indexOf('Limonada: "') < prompt.text.indexOf('Morcegão: "'));
   }
-  const clips = makeLocalYouTubeClipDrafts(characters, scene);
-  assert.ok(clips[0].text.includes('"' + scene.dialogue[0].text + '"'));
-  assert.ok(clips[1].text.includes('"' + scene.dialogue[1].text + '"'));
+  const prompts = makeLocalYouTubeClipDrafts(characters, scene);
+  assert.equal(prompts.length, 1);
+  const prompt = prompts[0].text;
+  assert.ok(prompt.includes('"' + scene.dialogue[0].text + '"'));
+  assert.ok(prompt.includes('"' + scene.dialogue[1].text + '"'));
+  assert.ok(prompt.indexOf(scene.dialogue[0].text) < prompt.indexOf(scene.dialogue[1].text));
 });
