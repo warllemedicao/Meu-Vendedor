@@ -863,7 +863,8 @@ export function StoriesStudio() {
       .eq("id", working.id).eq("user_id", user.id);
     if (saveError) throw new Error("As cenas foram geradas, mas não foram salvas. Verifique o projeto antes de repetir.");
     const updated = { ...working, scenes, characters };
-    setProject(updated); setExpandedScene(startScene); setSceneWorkbenchStep("roteiro");
+    // Background generation must not change the scene or editing step selected by the user.
+    setProject(updated);
     setMessage("Cenas " + startScene + "–" + (startScene + 3) + " salvas. " +
       (startScene === 9 ? "Roteiro completo; revise e aprove." : "Próximo bloco disponível."));
     return updated;
