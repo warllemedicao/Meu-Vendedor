@@ -41,11 +41,12 @@ test("global change rejects a target already in the story",()=>{
     {...other}),/já participa do roteiro/);
 });
 
-test("UI offers a global selector and does not reuse previously generated prompts or linked clips",()=>{
+test("UI keeps the global character selector, invalidates old prompts and leaves legacy files untouched",()=>{
   assert.match(studio,/aria-label="Alterar personagem"/);
   assert.match(studio,/Aplicar troca nas 12 cenas/);
   assert.match(studio,/replaceStoryCharacterGlobally\(project\.characters, project\.scenes/);
-  assert.match(studio,/\.from\("mv_story_clips"\)/);
+  assert.doesNotMatch(studio,/\.from\("mv_story_clips"\)/);
+  assert.doesNotMatch(studio,/uploadClip|Importar MP4/);
   assert.match(studio,/\.from\("mv_story_prompts"\)\.delete\(\)/);
   assert.match(studio,/setScenePromptDrafts\(\{\}\)/);
   assert.match(studio,/setSceneDialogueDrafts\(\{\}\)/);
