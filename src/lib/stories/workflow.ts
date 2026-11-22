@@ -34,7 +34,7 @@ export function replaceStoryCharacterGlobally(
     throw new Error("Este personagem já participa do roteiro. Selecione outro para substituir.");
   const replaceMention = (text: string) => {
     // Replace only full names; never turn Mica into Micaela by substring replacement.
-    const escaped = previousName.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\export type StoryDialogue = { speaker: string; text: string };");
+    const escaped = previousName.split("").map(char => /[a-zA-Z0-9À-ÿ_ ]/.test(char) ? char : "\\" + char).join("");
     return text.replace(new RegExp("(^|[^\\p{L}\\p{N}_])(" + escaped + ")(?=$|[^\\p{L}\\p{N}_])", "gu"),
       (_, prefix: string) => prefix + replacement.name);
   };
