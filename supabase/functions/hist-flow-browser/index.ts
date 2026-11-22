@@ -25,7 +25,14 @@ Deno.serve(async req => {
     const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("historias:" + user.id + ":" + secret));
     const userKey = [...new Uint8Array(keyBytes)].map(b => b.toString(16).padStart(2, "0")).join("");
     const response = await fetch(endpoint, { method: "POST", redirect: "manual", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify({ action, userKey }), signal: AbortSignal.timeout(action === "start" ? 115000 : 25000) });
-    if (!response.ok) return reply({ error: "hist_flow_executor_unavailable" }, 502);
+    if (!response.ok) {
+      let detail = "";
+      try {
+        const payload = await response.json() as { detail?: unknown };
+        if (typeof payload.detail === "string" && ["browser_start_failed", "browser_start_timeout", "executor_session_check_failed", "browser_inspection_failed"].includes(payload.detail)) detail = payload.detail;
+      } catch { /* Do not expose upstream response bodies. */ }
+      return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
+    }
     const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number };
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
     if (data.liveViewUrl) {
