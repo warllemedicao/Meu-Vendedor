@@ -19,7 +19,8 @@ image = (modal.Image.debian_slim(python_version='3.12')
              'apt-get install -y /tmp/google-chrome-stable.deb',
              'google-chrome-stable --version'
          )
-         .add_local_dir(Path(__file__).parent, remote_path='/opt/flow', copy=True))
+         .add_local_dir(Path(__file__).parent, remote_path='/opt/flow', copy=True)
+         .run_commands("test -x /usr/bin/google-chrome-stable && grep -Fq \"channel='chrome'\" /opt/flow/browser.py"))
 sessions = modal.Dict.from_name('mv-historia-flow-browser-sessions', create_if_missing=True)
 
 @app.function(image=image, secrets=[modal.Secret.from_name('mv-historia-flow-control')], timeout=120,
