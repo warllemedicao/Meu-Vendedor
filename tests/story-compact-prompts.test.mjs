@@ -37,14 +37,15 @@ test("YouTube Create returns one prompt containing both scene dialogues in origi
   }
   const prompts = makeLocalYouTubeClipDrafts(characters, scene);
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0].notice || "", /Um prompt para a cena inteira/);
+  assert.match(prompts[0].notice || "", /Prompt local baseado na cena salva/);
 });
 
-test("YouTube Create emits just the first microaction and keeps transitions in the script", () => {
+test("YouTube Create preserves the complete approved scene action and leaves transition out", () => {
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
   assert.match(prompt.text, /O limão observa um ruído metálico/);
-  assert.doesNotMatch(prompt.text, /Ambos se assustam quando|A luz volta na próxima cena/);
-  assert.match(prompt.notice || "", /Um prompt para a cena inteira, com todas as falas na ordem do roteiro/);
+  assert.match(prompt.text, /Ambos se assustam quando/);
+  assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
+  assert.match(prompt.notice || "", /Prompt local baseado na cena salva/);
   for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
   assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
