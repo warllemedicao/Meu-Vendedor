@@ -1,3 +1,13 @@
+## 22/11/2026 — Alterar personagem: substituição global para todas as cenas
+
+- Foi adicionada a caixa **Alterar personagem** imediatamente acima do editor do roteiro, com dois seletores: **Personagem atual** (da Bíblia de Personagens) e **Novo personagem da biblioteca**, além do botão **Aplicar troca nas 12 cenas**.
+- A substituição é **global no projeto**, e não apenas na cena atual. A função pura `replaceStoryCharacterGlobally` atualiza o personagem na Bíblia, sua imagem e ficha visual, os arrays `characters` de todas as cenas, atribuição dos diálogos e referências por nome em títulos, ações, cenários, transições e falas. Preserva textos do roteiro fora das menções ao nome. O papel do personagem na trama é preservado, enquanto voz e visual vêm preferencialmente do substituto cadastrado.
+- Só disponível durante edição de **rascunhos**. A troca exige confirmação explícita. Para impedir vídeos inconsistentes, é recusada quando há algum MP4 associado ao projeto: os clipes anteriores precisam ser retirados do projeto antes da troca.
+- Após atualizar os dados do projeto via Supabase, os prompts antigos do projeto são excluídos (todos os provedores, todas as cenas), e os rascunhos de prompt são esvaziados no frontend. Em caso de erro ao excluir prompts, o código tenta reverter a troca; falha da reversão é comunicada explicitamente. Prompts devem ser gerados novamente após a substituição.
+- Campos de personagens ou diálogos ainda em edição causam aviso antes da confirmação, pois a troca global reinicializa os rascunhos locais.
+- Incluído `tests/story-global-character-change.test.mjs` com troca de Mica por Tião em 12 cenas, manutenção de Micaela sem substituição parcial, falas, referências e proteção contra personagem duplicado. Não alterado o robô Flow.
+- Código commitado em `main`; validação CI final e publicação Cloudflare ainda não confirmadas.
+
 ## 22/11/2026 — Campo Personagens presentes permite digitar vírgulas
 
 - Corrigido o editor **Roteiro → Personagens presentes**: anteriormente o evento `onChange` interpretava e atualizava `scene.characters` a cada tecla, inclusive ao inserir vírgula para separar um nome do próximo.
