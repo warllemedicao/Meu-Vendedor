@@ -402,6 +402,7 @@ export function StoriesStudio() {
   }
   function selectWorkbenchScene(sceneNumber: number) {
     setExpandedScene(sceneNumber);
+    setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
     setSceneWorkbenchStep("roteiro");
     setEditingCharacterIndex(null);
     setAddingCharacterImageIndex(null);
@@ -1031,7 +1032,7 @@ export function StoriesStudio() {
       }
       setProject(previous => previous?.id === project.id ? { ...previous, scenes } : previous);
       setScenePromptDrafts(previous => Object.fromEntries(Object.entries(previous).filter(([key]) =>
-        !key.startsWith(expandedScene + ":"))));
+        !key.endsWith(":" + expandedScene))));
       setPrompts(previous => previous.filter(prompt => prompt.scene !== expandedScene));
       setSceneCharacterDrafts({});
       setSceneDialogueDrafts({});
