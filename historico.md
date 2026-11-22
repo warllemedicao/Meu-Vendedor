@@ -1,3 +1,12 @@
+## 22/11/2026 — Reversão da divisão indevida de falas no YouTube Create
+
+- Correção solicitada: o usuário deseja **um único prompt por cena**, contendo **todas as falas na ordem original**, inclusive quando Mica e Tião participam da mesma cena. A separação automática em clipes introduzida anteriormente era uma alteração desnecessária e foi revertida.
+- `makeLocalYouTubeClipDrafts` retorna apenas um resultado com todas as falas de `scene.dialogue` na sequência, sem omitir ou dividir diálogos. Se o prompt exceder o limite do provedor, a geração informa erro em vez de cortar as falas silenciosamente.
+- Removidos `youtubeClipDrafts`, bloco de clipes adicionais e ações `Copiar prompt · Clipe N` da interface. O botão principal `Copiar prompt` e os downloads individuais de imagens permanecem.
+- Preservada a opção opcional de locução manual e as demais melhorias no texto natural, sem afetar Flow, Dreamina, roteiros ou imagens de referência.
+- Testes `story-compact-prompts.test.mjs` e `story-prompt-identity.test.mjs` ajustados para exigir **um prompt único** com as falas de todos os personagens, mantendo o exemplo da cena 3.
+- Alterações enviadas à `main`. Aguardar validação CI e confirmar deploy Cloudflare antes de considerar a correção disponível no site.
+
 ## 21/11/2026 — YouTube Create: clipes independentes por fala e texto natural
 
 - Após nova recusa do YouTube Create, a orientação fornecida pelo usuário foi revisada. A documentação oficial confirma **até 900 caracteres por prompt**, até **três referências de imagem** anexadas separadamente e suporte a prompts em vários idiomas. **Não há confirmação oficial de que reticências, inglês/português misturados, comandos negativos ou duas falas sejam sempre causas específicas de rejeição.**
