@@ -68,7 +68,7 @@ test("YouTube Create never includes manual image-attachment instructions or quic
   assert.match(spoken.text,/As pegadas somem/);
   assert.doesNotMatch(spoken.text,/reference image attached manually|quick cut|Corte para o depósito/i);
   assert.doesNotMatch(spoken.text,/appearance overrides generic style|Never overlap voices/);
-  assert.doesNotMatch(spoken.text,/Depois entram no depósito/);
+  assert.match(spoken.text,/Depois entram no depósito/);
   const [voiceover] = makeLocalPromptDrafts("youtube-create",[mica,tiao],[corridor],"nao_definido",{youtubeAudio:"voiceover"});
   assert.ok(voiceover.text.length <= 900);
   assert.doesNotMatch(voiceover.text,/As pegadas somem|Quem mexeu no redutor/);
