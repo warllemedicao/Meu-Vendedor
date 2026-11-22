@@ -205,7 +205,7 @@ export function makeLocalYouTubeClipDrafts(
     (sourceIsEnglish ? "3D animated" : "animação 3D");
   const frame = sourceIsEnglish
     ? "3D animation. Steady medium shot. Setting: " + setting + ". "
-    : "Animação 3D. Plano médio estável. Ambiente: " + setting + ". ";
+    : "Plano médio com câmera estável de animação 3D. Ambiente: " + setting + ". ";
   const dialogue = voiceover ? "" : scene.dialogue.map(line =>
     line.speaker + ' (' + (sourceIsEnglish ? "Brazilian Portuguese" : "português brasileiro") + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
