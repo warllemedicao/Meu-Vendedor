@@ -29,11 +29,12 @@ test('OAuth solicita somente identidade e retorna ao próprio site, sem autoriza
 });
 
 test('formulário mantém login Google e PKCE, com navegador Chromium próprio em Contas',async()=>{
- const [form,provider,client,hub,redirect,studio]=await Promise.all([
+ const [form,provider,client,hub,flowBrowsers,redirect,studio]=await Promise.all([
   readFile(new URL('../src/components/auth/AuthForm.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/components/auth/AuthProvider.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/lib/supabase/client.ts',import.meta.url),'utf8'),
   readFile(new URL('../src/components/auth/AccountHub.tsx',import.meta.url),'utf8'),
+  readFile(new URL('../src/components/auth/FlowBrowserAccounts.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/components/auth/AccountRedirect.tsx',import.meta.url),'utf8'),
   readFile(new URL('../src/components/videos/ProductVideoStudio.tsx',import.meta.url),'utf8'),
  ]);
@@ -43,8 +44,11 @@ test('formulário mantém login Google e PKCE, com navegador Chromium próprio e
  assert.match(provider,/auth\.getSession\(\)/);
  assert.match(provider,/eventReceived/);
  assert.match(client,/flowType: "pkce", persistSession: true, autoRefreshToken: true, detectSessionInUrl: true/);
- assert.match(hub,/<PrivateBrowserConnection/);
- assert.match(hub,/import \{ PrivateBrowserConnection \} from "\.\/PrivateBrowserConnection"/);
+ assert.match(hub,/<FlowBrowserAccounts/);
+ assert.match(hub,/import \{ FlowBrowserAccounts \} from "\.\/FlowBrowserAccounts"/);
+ assert.match(flowBrowsers,/<PrivateBrowserConnection/);
+ assert.match(flowBrowsers,/Flow de Produtos/);
+ assert.match(flowBrowsers,/Flow de Histórias/);
  assert.doesNotMatch(hub,/<GoogleFlowConnection/);
  assert.doesNotMatch(hub,/<HyperbrowserProfile/);
  assert.match(studio,/Abrir Google Flow/);
