@@ -21,7 +21,22 @@ export function FlowBrowserAccounts() {
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
       const { data, error } = await supabase.functions.invoke<{ active?: boolean; viewUrl?: string; error?: string }>("hist-flow-browser", { body: { action } });
-      if (error || !data || data.error) throw new Error(data?.error === "hist_flow_not_configured" ? "Falta configurar o executor Modal de Histórias no Supabase." : "Falha na conexão com o navegador de Histórias.");
+      if (error || !data || data.error) {
+        let code = data?.error;
+        if (!code && error && "context" in error && error.context instanceof Response) {
+          try { code = (await error.context.clone().json() as { error?: string }).error; } catch { /* Keep the original error. */ }
+        }
+        const reasons: Record<string, string> = {
+          hist_flow_not_configured: "Configuração do executor Modal de Histórias ausente ou inválida no Supabase.",
+          origin_denied: "Origem do Meu Vendedor não autorizada pela função de Histórias.",
+          unauthorized: "Sua sessão expirou. Entre novamente no Meu Vendedor.",
+          hist_flow_executor_unavailable: "O Supabase não conseguiu se comunicar com o executor Modal de Histórias.",
+          invalid_executor_response: "O executor Modal retornou uma resposta inesperada.",
+          invalid_view_url: "O endereço de visualização retornado pelo Modal é inválido.",
+          hist_flow_unavailable: "A função de Histórias não conseguiu concluir a solicitação."
+        };
+        throw new Error(code ? (reasons[code] || `Falha no navegador de Histórias: ${code}`) : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
+      }
       setActive(Boolean(data.active));
       if (action === "disconnect") setViewUrl("");
       if (action === "start" && data.viewUrl) {
