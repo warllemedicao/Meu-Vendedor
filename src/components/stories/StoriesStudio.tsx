@@ -1843,6 +1843,13 @@ export function StoriesStudio() {
                       Baixar imagem {imageIndex + 1} · {char.name}
                     </button>)}
                 </div>
+                {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir Google Flow de Histórias">
+                  <p className="text-xs text-muted">Para usar o Flow, copie o prompt e baixe as imagens acima. A geração automática de Histórias ainda depende da conexão com o executor Modal independente.</p>
+                  <div className="flex flex-wrap gap-2">
+                    <a href="/entrar#lojas" className={button + " !bg-primary !text-primary-foreground !border-primary"}>Configurar login do Flow de Histórias</a>
+                    <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" className={button}>Abrir Google Flow oficial</a>
+                  </div>
+                </div>}
                 {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Gerar no YouTube Create">
                   <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary w-full"}
                     disabled={busy || !scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES["youtube-create"].absoluteChars}
