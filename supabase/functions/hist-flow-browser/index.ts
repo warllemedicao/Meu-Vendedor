@@ -1,4 +1,4 @@
-// @ts-ignore Deno Edge Function resolves remote imports at deployment time.
+// @ts-expect-error Deno Edge Function resolves remote imports at deployment time.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
 const origin = Deno.env.get("MV_APP_ORIGIN") || "https://hubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
