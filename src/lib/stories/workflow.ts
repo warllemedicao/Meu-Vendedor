@@ -160,6 +160,14 @@ export function makeStoryFlowAgentInstructions(
   ].filter(Boolean).join("\n");
 }
 
+/** Download-safe reference name; use the same name in the prompt and the downloaded file. */
+export function storyReferenceFileName(name: string, storagePath: string): string {
+  const stem = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70) || "personagem";
+  const extension = storagePath.split(".").at(-1)?.toLowerCase();
+  return stem + "." + (["png", "jpg", "jpeg", "webp"].includes(extension || "") ? extension : "png");
+}
+
 /** One YouTube Create clip per dialogue turn. Source language is kept when no translation AI is used. */
 export function makeLocalYouTubeClipDrafts(
   characters: StoryCharacter[], scene: StoryScene,
@@ -193,6 +201,9 @@ export function makeLocalYouTubeClipDrafts(
       result = next;
       if (result.length >= 52) break;
     }
+    if (character.referenceImagePath) return character.name + " = " +
+      storyReferenceFileName(character.name, character.referenceImagePath) +
+      " (usar imagem anexada; não alterar aparência)";
     return character.name + (result ? ", " + result : "");
   };
   // Preserve the full approved action. Cutting at the first sentence can change the story.
