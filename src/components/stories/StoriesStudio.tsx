@@ -921,7 +921,7 @@ export function StoriesStudio() {
       }).select("id,user_id,title,status,character_style,characters,scenes").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-      setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setClips([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
+      setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
       setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
       setMessage("Rascunho manual criado com 12 cenas vazias. Preencha e aprove antes de gerar prompts.");
       void loadProjects();
@@ -1028,10 +1028,7 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      const { data: linkedClips, error: clipsError } = await client.from("mv_story_clips")
-        .select("id").eq("project_id", project.id).eq("user_id", user.id).limit(1);
-      if (clipsError) throw new Error("Não foi possível verificar os vídeos existentes. Troca não realizada.");
-      if (linkedClips?.length) throw new Error("Este roteiro já possui MP4 vinculado. Remova os vídeos antigos antes de trocar o personagem em todas as cenas.");
+      // Existing legacy MP4 uploads remain untouched and are outside the current script/prompt workflow.
       const { error: updateError } = await client.from("mv_story_projects")
         .update({ characters: updated.characters, scenes: updated.scenes, updated_at: new Date().toISOString() })
         .eq("id", project.id).eq("user_id", user.id).eq("status", "draft").select("id").single();
