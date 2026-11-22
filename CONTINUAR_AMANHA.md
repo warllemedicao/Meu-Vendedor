@@ -1,3 +1,11 @@
+## 22/11/2026 — Histórias simplificada para roteiro e prompts
+
+- Código da `main` concentra o fluxo em **Temas → Roteiro → Ferramenta → Prompts**. Biblioteca de clipes, montagem, publicação e entradas de upload MP4 não são mais exibidas; métodos de upload/visualização/aprovação de vídeos foram retirados da interface de Histórias.
+- NÃO excluir MP4s históricos do Storage `mv-story-clips` ou do banco `mv_story_clips` automaticamente. Estes dados podem permanecer armazenados e serão tratados em trabalho posterior específico. O envio de imagens dos personagens, pelo bucket `mv-story-images`, permanece funcional.
+- Troca do personagem na caixa **Alterar personagem** atualiza as 12 cenas, as falas, a ficha visual e referências de nomes em textos; prompts antigos são invalidados. O bloqueio por MP4 legado foi retirado porque estes vídeos não participam mais do fluxo atual.
+- Corrigida limpeza de `sceneCharacterDrafts` ao abrir/criar roteiro. A interface de preparação do prompt preserva todas as falas de cada cena em um único comando e recolhe instruções secundárias.
+- Testes de contrato revisados. Pendência: confirmar **CI completo (testes, lint, typecheck, build)** e publicação Cloudflare. Evitar mexer no robô Flow, arquivos IMAGEM1/2/3 ou serviços fora da aba Histórias.
+
 ## 19/11/2026 — Verificação Gemini de Histórias sem geração
 
 - O AI Studio mostrou uma resposta rápida para "OK", mas a captura exibiu no seletor `Gemini 4 Hydrogen` mesmo com `model=gemini-3.8-flash` no endereço. Portanto o teste isolado não prova que o modelo configurado no Meu Vendedor respondeu.
