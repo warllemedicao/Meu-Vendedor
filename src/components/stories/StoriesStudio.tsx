@@ -1708,18 +1708,42 @@ export function StoriesStudio() {
                     updateScene(i, { dialogue: parseStoryDialogueDraft(raw).dialogue });
                   }}/>
               </label>
-              <label className="text-xs font-semibold">Personagens presentes
-                <input className={field + " mt-1 py-1.5"} value={sceneCharacterDrafts[project.id + ":" + s.number] ?? (s.characters.length ? s.characters : [...new Set(s.dialogue.map(d => d.speaker).filter(name => name.trim() && name.toLowerCase() !== "narrador"))]).join(", ")}
-                  disabled={project.status !== "draft"}
-                  onChange={e => {
-                    // Keep punctuation and incomplete names intact while typing.
-                    const raw = e.target.value;
-                    setSceneCharacterDrafts(old => ({ ...old, [project.id + ":" + s.number]: raw }));
-                  }}
-                  onBlur={e => updateScene(i, {
-                    characters: e.currentTarget.value.split(",").map(name => name.trim()).filter(Boolean),
-                  })}/>
-              </label>
+              <div className="sm:col-span-2 space-y-2">
+                <span className="block text-xs font-semibold">Personagens presentes nesta cena (até 4)</span>
+                <div className="flex flex-wrap gap-3">
+                  {project.characters.map(ch => {
+                    const selected = s.characters.includes(ch.name);
+                    return <label key={ch.name} className="flex items-center gap-1.5 text-xs">
+                      <input type="checkbox" checked={selected} disabled={project.status !== "draft"}
+                        onChange={e => {
+                          const next = e.target.checked
+                            ? [...s.characters, ch.name]
+                            : s.characters.filter(name => name !== ch.name);
+                          updateScene(i, { characters: next });
+                          setSceneCharacterDrafts(old => {
+                            const copy = { ...old }; delete copy[project.id + ":" + s.number]; return copy;
+                          });
+                        }}/>
+                      {ch.name}
+                    </label>;
+                  })}
+                </div>
+                <label className="block text-xs font-semibold">Adicionar fala de um personagem
+                  <select className={field + " mt-1 py-1.5"} value="" disabled={project.status !== "draft"}
+                    onChange={e => {
+                      const name = e.target.value;
+                      if (!name) return;
+                      const key = project.id + ":" + s.number;
+                      const current = sceneDialogueDrafts[key] ?? s.dialogue.map(d => d.speaker + ": " + d.text).join("\n");
+                      const next = (current.trimEnd() ? current.trimEnd() + "\n" : "") + name + ": ";
+                      setSceneDialogueDrafts(old => ({ ...old, [key]: next }));
+                      updateScene(i, { characters: s.characters.includes(name) ? s.characters : [...s.characters, name] });
+                    }}>
+                    <option value="">Escolha o personagem para adicionar uma fala</option>
+                    {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
+                  </select>
+                </label>
+              </div>
               <label className="text-xs font-semibold">Transição e ligação com a próxima cena
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
                   disabled={project.status !== "draft"} onChange={e => updateScene(i, { transition: e.target.value })}/>
