@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
+import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
 
 const scene = {
   number: 2, durationSeconds: 10, title: "Máquina estranha",
@@ -123,5 +123,14 @@ test("local YouTube prompt separates setting, complete action and Portuguese dia
   assert.match(prompt.text, /português brasileiro/);
   assert.match(prompt.text, /Ambos se assustam quando/);
   assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
+  assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
+});
+
+test("YouTube references use accent-free downloaded filenames, not conflicting physical descriptions", () => {
+  assert.equal(storyReferenceFileName("Tião", "private/123.png"), "Tiao.png");
+  const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
+  assert.match(prompt.text, /Limonada = Limonada\.png/);
+  assert.match(prompt.text, /Morcegão = Morcegao\.png/);
+  assert.doesNotMatch(prompt.text, /Limão antropomórfico verde vivo|Personagem original escuro/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
 });
