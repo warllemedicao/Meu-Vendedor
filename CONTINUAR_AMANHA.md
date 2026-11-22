@@ -1,3 +1,10 @@
+## 22/11/2026 — Revisão das 12 cenas sem troca acidental de projeto nem nova geração
+
+- Na etapa **Roteiro**, removido o painel **Projetos salvos (N)** que permitia reabrir outro roteiro quando o usuário já havia selecionado o tema/projeto. A seleção original permanece no fluxo Temas.
+- Caixa **Alterar personagem** movida para imediatamente antes do cartão da cena aberta, visível no passo de revisar roteiro. O botão **Aplicar troca nas 12 cenas** atualiza globalmente as identidades. Edição normal de cena continua local (índice de `scene.number - 1`).
+- Na etapa de prompt, após **Copiar prompt**, mostrar **Cena N+1**. O avanço apenas salva o texto e revisão da cena, verifica erros de persistência e abre a próxima cena já gerada. Nenhum `generateOneBlock` ou chamada Gemini acontece durante a navegação.
+- Testes `story-editorial.test.mjs` atualizados. Confirmar CI e deploy. Preservar o gerador de prompt que mantém todas as falas juntas numa cena, e não alterar robô, imagens ou outros fluxos.
+
 ## 22/11/2026 — Histórias simplificada para roteiro e prompts
 
 - Código da `main` concentra o fluxo em **Temas → Roteiro → Ferramenta → Prompts**. Biblioteca de clipes, montagem, publicação e entradas de upload MP4 não são mais exibidas; métodos de upload/visualização/aprovação de vídeos foram retirados da interface de Histórias.
