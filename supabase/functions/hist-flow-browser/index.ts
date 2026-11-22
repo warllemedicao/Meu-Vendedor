@@ -1,0 +1,36 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
+
+const origin = Deno.env.get("MV_APP_ORIGIN") || "https://hubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
+const cors = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,apikey,content-type", "Access-Control-Allow-Methods": "POST,OPTIONS", "Vary": "Origin", "Cache-Control": "no-store" };
+function reply(body: unknown, status = 200) { return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } }); }
+Deno.serve(async req => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (req.method !== "POST") return reply({ error: "method_not_allowed" }, 405);
+  if (req.headers.get("origin") && req.headers.get("origin") !== origin) return reply({ error: "origin_denied" }, 403);
+  try {
+    const jwt = req.headers.get("authorization")?.replace(/^Bearer /i, "") || "";
+    if (!jwt) return reply({ error: "unauthorized" }, 401);
+    const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: "Bearer " + jwt } } });
+    const { data: { user }, error } = await supabase.auth.getUser(jwt);
+    if (error || !user) return reply({ error: "unauthorized" }, 401);
+    const body = await req.text();
+    if (body.length > 2000) return reply({ error: "payload_too_large" }, 413);
+    const parsed = JSON.parse(body) as { action?: string };
+    const action = parsed.action;
+    if (!["start", "status", "disconnect"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
+    const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
+    if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
+    const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("historias:" + user.id + ":" + secret));
+    const userKey = [...new Uint8Array(keyBytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+    const response = await fetch(endpoint, { method: "POST", redirect: "manual", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify({ action, userKey }), signal: AbortSignal.timeout(action === "start" ? 115000 : 25000) });
+    if (!response.ok) return reply({ error: "hist_flow_executor_unavailable" }, 502);
+    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number };
+    if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
+    if (data.liveViewUrl) {
+      const u = new URL(data.liveViewUrl);
+      if (u.protocol !== "https:" || !u.hostname.endsWith(".modal.run") || u.pathname !== "/view" || !u.hash) return reply({ error: "invalid_view_url" }, 502);
+    }
+    return reply({ active: data.active, expires: data.expires, ...(action === "start" ? { viewUrl: data.liveViewUrl } : {}) });
+  } catch { return reply({ error: "hist_flow_unavailable" }, 503); }
+});
