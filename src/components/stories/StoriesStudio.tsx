@@ -134,6 +134,7 @@ export function StoriesStudio() {
   const [youtubeVoiceoverByScene, setYoutubeVoiceoverByScene] = useState<Record<number,boolean>>({});
   const [scenePromptDrafts, setScenePromptDrafts] = useState<Record<string,string>>({});
   const [sceneDialogueDrafts, setSceneDialogueDrafts] = useState<Record<string,string>>({});
+  const [sceneCharacterDrafts, setSceneCharacterDrafts] = useState<Record<string,string>>({});
   const [expandedScene, setExpandedScene] = useState(1);
   const [sceneWorkbenchStep, setSceneWorkbenchStep] = useState<"roteiro"|"personagens"|"prompt">("roteiro");
   const [copiedScenePrompt, setCopiedScenePrompt] = useState<string | null>(null);
@@ -1681,9 +1682,13 @@ export function StoriesStudio() {
                   }}/>
               </label>
               <label className="text-xs font-semibold">Personagens presentes
-                <input className={field + " mt-1 py-1.5"} value={s.characters.join(", ")}
+                <input className={field + " mt-1 py-1.5"} value={sceneCharacterDrafts[project.id + ":" + s.number] ?? (s.characters.length ? s.characters : [...new Set(s.dialogue.map(d => d.speaker).filter(name => name.trim() && name.toLowerCase() !== "narrador"))]).join(", ")}
                   disabled={project.status !== "draft"}
-                  onChange={e => updateScene(i, { characters: e.target.value.split(",").map(n => n.trim()).filter(Boolean) })}/>
+                  onChange={e => {
+                    const raw = e.target.value;
+                    setSceneCharacterDrafts(old => ({ ...old, [project.id + ":" + s.number]: raw }));
+                    updateScene(i, { characters: raw.split(",").map(name => name.trim()).filter(Boolean) });
+                  }}/>
               </label>
               <label className="text-xs font-semibold">Transição e ligação com a próxima cena
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
