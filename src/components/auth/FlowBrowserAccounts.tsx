@@ -41,7 +41,7 @@ export function FlowBrowserAccounts() {
       if (action === "disconnect") setViewUrl("");
       if (action === "start" && data.viewUrl) {
         const url = new URL(data.viewUrl);
-        if (url.protocol !== "https:" || !url.hostname.endsWith(".modal.run") || url.pathname !== "/view" || !url.hash) throw new Error("URL do navegador inválida.");
+        if (url.protocol !== "https:" || !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(url.hostname) || url.pathname !== "/view" || !url.hash) throw new Error("URL do navegador inválida.");
         setViewUrl(url.toString());
       }
       setMessage(action === "disconnect" ? "Sessão encerrada." : data.active ? "Navegador ativo." : "Navegador desligado.");
