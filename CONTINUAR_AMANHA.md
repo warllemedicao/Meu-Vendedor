@@ -744,3 +744,13 @@ Após concluir a publicação e validação do agendamento assistido:
 4. **Compartilhamento por aplicativos instalados no celular:** investigar e implementar posteriormente os mecanismos oficiais do Android e iPhone para compartilhar vídeos, legendas, hashtags e links usando aplicativos e sessões já autenticadas, sem depender de APIs de publicação quando houver suporte a compartilhamento manual.
 
 Não implementar essas melhorias futuras nesta etapa. Se não houver API oficialmente autorizada, oferecer apenas compartilhamento manual/assistido e nunca declarar postagem automática. O estado atual dos agendamentos, testes e publicações está registrado em [PUBLICACAO.md](./PUBLICACAO.md) e [historico.md](./historico.md).
+
+
+## 22/11/2026 — Histórias: preparação do YouTube Create e cópia isolada do Flow (branch de validação)
+
+- Criada a branch `feat/historias-flow-isolado` com a interface de preparação de cenas para YouTube Create, helper de abertura do aplicativo e testes de contrato.
+- Copiados os seis arquivos do executor `executors/google-flow` para `executors/robo_historia_flow`, alterando somente os identificadores Modal App, Secret e Dict. Nenhum arquivo do executor original foi alterado.
+- Adicionado teste de isolamento `tests/robo-historia-flow-isolation.test.mjs`.
+- **Status:** commit preparado no GitHub, ainda sem testes executados/CI aprovado ou publicação. A cópia não gera MP4, não tem rota Supabase nem gateway Modal próprio implantado.
+- Decisão do responsável: sessão Google independente para Histórias; futuro MP4 abaixo de cada cena, sem biblioteca, montagem ou publicação. Não executar geração real sem confirmação por cena.
+- Próximos passos: CI da branch, correções, deploy separado do Modal e integração autenticada Supabase/UI. Não utilizar workflows ou secrets de Produtos.

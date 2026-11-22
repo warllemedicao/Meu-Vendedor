@@ -2487,3 +2487,13 @@ A auditoria confirmou que faltava um destino TikTok no frontend, tipo da Edge Fu
 - `start-login` cria perfil quando ausente e inicia sessão Hyperbrowser com `persistChanges: true`, retornando URL de Live View somente ao usuário autenticado. `save-login` encerra sessão pelo SDK para persistir estado. `status` não abre navegador. A indicação `login_saved` registra encerramento/salvamento do perfil, não comprova autenticação Google.
 - Interface: `HyperbrowserProfile.tsx` exibe somente marca Google Flow e oferece Abrir Google Flow para login, Salvar acesso e fechar, Verificar conexão, janela Live View e opção de tela cheia. A navegação até labs.google/fx/tools/flow deve ser feita pelo usuário na janela remota.
 - Atenção: sem teste ponta a ponta com JWT do usuário, sem prova de API Key funcional, sem prova de sessão persistida, sem deploy Cloudflare (conector Cloudflare indisponível). Não declarar ferramenta publicada ou login pronto em produção. A sessão remota pode gerar consumo de créditos do provedor.
+
+
+## 22/11/2026 — Histórias: preparação do YouTube Create e cópia isolada do Flow (branch de validação)
+
+- Criada a branch `feat/historias-flow-isolado` com a interface de preparação de cenas para YouTube Create, helper de abertura do aplicativo e testes de contrato.
+- Copiados os seis arquivos do executor `executors/google-flow` para `executors/robo_historia_flow`, alterando somente os identificadores Modal App, Secret e Dict. Nenhum arquivo do executor original foi alterado.
+- Adicionado teste de isolamento `tests/robo-historia-flow-isolation.test.mjs`.
+- **Status:** commit preparado no GitHub, ainda sem testes executados/CI aprovado ou publicação. A cópia não gera MP4, não tem rota Supabase nem gateway Modal próprio implantado.
+- Decisão do responsável: sessão Google independente para Histórias; futuro MP4 abaixo de cada cena, sem biblioteca, montagem ou publicação. Não executar geração real sem confirmação por cena.
+- Próximos passos: CI da branch, correções, deploy separado do Modal e integração autenticada Supabase/UI. Não utilizar workflows ou secrets de Produtos.
