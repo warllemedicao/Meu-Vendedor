@@ -13,6 +13,7 @@ import { YouTubeConnection } from "./YouTubeConnection";
 import { FacebookConnection } from "./FacebookConnection";
 import { TikTokConnection } from "./TikTokConnection";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
+import { FlowBrowserAccounts } from "./FlowBrowserAccounts";
 import { Camera, Pin, Video, Sparkles, ExternalLink } from "lucide-react";
 
 const sections = [{ id: "acesso", label: "Meu acesso" }, { id: "google", label: "Lojas e redes" }] as const;
@@ -104,7 +105,7 @@ export function AccountHub() {
         <FacebookConnection key={`facebook:${user?.id ?? "anonymous"}`} />
         <YouTubeConnection key={`youtube:${user?.id ?? "anonymous"}`} compact />
         <TikTokConnection key={`tiktok:${user?.id ?? "anonymous"}`} />
-        {user && <PrivateBrowserConnection key={`private-browser:${user.id}`} />}
+        {user && <FlowBrowserAccounts key={`flow-browsers:${user.id}`} />}
         {[
           { name: "Instagram", icon: Camera, href: "/videos", status: "Publicação manual" },
           { name: "Pinterest", icon: Pin, href: "https://www.pinterest.com/pin-builder/", status: "Publicação manual" },
