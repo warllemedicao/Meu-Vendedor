@@ -373,7 +373,11 @@ export function StoriesStudio() {
       if (!client) return;
       setBusy(true); setError("");
       try {
-        await autoSaveScenePrompt(sceneNumber, provider, promptText);
+        const { error: promptSaveError } = await client.from("mv_story_prompts").upsert({
+          user_id: user.id, project_id: project.id, scene_number: sceneNumber,
+          platform: provider, prompt: promptText,
+        }, { onConflict: "project_id,scene_number,platform" });
+        if (promptSaveError) throw new Error("Não foi possível salvar o prompt antes de abrir a próxima cena.");
         if (project.status === "draft") {
           const { error: saveError } = await client.from("mv_story_projects")
             .update({ scenes: project.scenes, characters: project.characters, updated_at: new Date().toISOString() })
