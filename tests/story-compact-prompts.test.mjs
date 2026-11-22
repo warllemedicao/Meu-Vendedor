@@ -113,3 +113,15 @@ test("platform speech remains in order and YouTube includes every scene speaker 
   assert.ok(prompt.includes('"' + scene.dialogue[1].text + '"'));
   assert.ok(prompt.indexOf(scene.dialogue[0].text) < prompt.indexOf(scene.dialogue[1].text));
 });
+
+test("local YouTube prompt separates setting, complete action and Portuguese dialogue", () => {
+  const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
+  assert.match(prompt.text, /Ambiente:/);
+  assert.match(prompt.text, /Personagens:/);
+  assert.match(prompt.text, /Ação:/);
+  assert.match(prompt.text, /Falas:/);
+  assert.match(prompt.text, /português brasileiro/);
+  assert.match(prompt.text, /Ambos se assustam quando/);
+  assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
+  assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
+});
