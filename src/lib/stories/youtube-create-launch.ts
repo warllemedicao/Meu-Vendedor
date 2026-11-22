@@ -6,7 +6,7 @@ export type YouTubeCreateLaunch = { kind: "android" | "ios" | "desktop"; href: s
 export function youtubeCreateLaunch(userAgent: string): YouTubeCreateLaunch {
   const ua = userAgent || "";
   if (/android/i.test(ua)) return { kind: "android", label: "Abrir YouTube Create",
-    href: "intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=" + YOUTUBE_CREATE_ANDROID_PACKAGE + ";S.browser_fallback_url=" + encodeURIComponent(YOUTUBE_CREATE_PLAY_URL) + ";end" };
+    href: "intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=" + YOUTUBE_CREATE_ANDROID_PACKAGE + ";end" };
   if (/iphone|ipad|ipod/i.test(ua)) return { kind: "ios", label: "Abrir/instalar YouTube Create", href: YOUTUBE_CREATE_IOS_URL };
   return { kind: "desktop", label: "Ver YouTube Create na loja", href: YOUTUBE_CREATE_PLAY_URL };
 }
