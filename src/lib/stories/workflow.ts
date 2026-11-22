@@ -4,9 +4,6 @@ export const STORY_STAGES = [
   { key: "roteiro", title: "Roteiro", description: "12 cenas e personagens" },
   { key: "gerador", title: "Ferramenta", description: "Selecione onde criar" },
   { key: "prompts", title: "Prompts", description: "Revise os comandos" },
-  { key: "cenas", title: "Cenas", description: "Importe e aprove MP4" },
-  { key: "montagem", title: "Montagem", description: "Confira a sequência" },
-  { key: "publicacao", title: "Publicação", description: "Prepare os canais" },
 ] as const;
 export type StoryStage = (typeof STORY_STAGES)[number]["key"];
 export type StoryCharacterStyle = "nao_definido" | "frutinhas" | "infantil" | "pessoas_cabeca_fruta";
