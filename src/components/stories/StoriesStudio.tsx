@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
-import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
+import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
 type Platform = "youtube-create" | "google-flow" | "dreamina";
@@ -135,6 +135,8 @@ export function StoriesStudio() {
   const [scenePromptDrafts, setScenePromptDrafts] = useState<Record<string,string>>({});
   const [sceneDialogueDrafts, setSceneDialogueDrafts] = useState<Record<string,string>>({});
   const [sceneCharacterDrafts, setSceneCharacterDrafts] = useState<Record<string,string>>({});
+  const [globalCharacterBefore, setGlobalCharacterBefore] = useState("");
+  const [globalCharacterAfter, setGlobalCharacterAfter] = useState("");
   const [expandedScene, setExpandedScene] = useState(1);
   const [sceneWorkbenchStep, setSceneWorkbenchStep] = useState<"roteiro"|"personagens"|"prompt">("roteiro");
   const [copiedScenePrompt, setCopiedScenePrompt] = useState<string | null>(null);
@@ -1026,6 +1028,63 @@ export function StoriesStudio() {
     setCharacterNameDrafts(old => { const next = { ...old }; delete next[key]; return next; });
     setError("");
   }
+  async function changeCharacterEverywhere() {
+    if (!project || !user || busy || project.status !== "draft") return;
+    const current = project.characters.find(ch => ch.name === globalCharacterBefore);
+    const entry = characterLibrary.find(ch => ch.id === globalCharacterAfter && ch.user_id === user.id);
+    if (!current || !entry) return setError("Selecione o personagem original e o substituto da biblioteca.");
+    if (project.characters.some(ch => ch.name.toLocaleLowerCase("pt-BR") === entry.name.toLocaleLowerCase("pt-BR") && ch.name !== current.name))
+      return setError("O personagem substituto já participa deste roteiro. Escolha outro.");
+    const pendingNames = Object.keys(sceneCharacterDrafts).some(key => key.startsWith(project.id + ":"));
+    const pendingDialogue = Object.keys(sceneDialogueDrafts).some(key => key.startsWith(project.id + ":"));
+    if ((pendingNames || pendingDialogue) && !window.confirm("Existem campos de personagens ou falas ainda em edição. Salve o roteiro antes da troca para não perder essas edições. Continuar mesmo assim?"))
+      return;
+    const replacement: Character = {
+      name: entry.name, role: current.role,
+      visual: (entry.image_prompt.trim() || entry.description.trim() || "Personagem conforme imagem de referência cadastrada").slice(0, 1100),
+      voice: entry.voice.trim() || current.voice,
+      referenceImagePath: entry.storage_path,
+      referenceImagePrompt: (entry.image_prompt.trim() || entry.description.trim()).slice(0, 1200),
+    };
+    const updated = replaceStoryCharacterGlobally(project.characters, project.scenes, current.name, replacement);
+    if (!window.confirm("Trocar " + current.name + " por " + replacement.name +
+      " em todas as 12 cenas, inclusive nomes nas ações e falas? Os prompts anteriores serão apagados e precisarão ser gerados novamente."))
+      return;
+    const client = getSupabase(); if (!client) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const { data: linkedClips, error: clipsError } = await client.from("mv_story_clips")
+        .select("id").eq("project_id", project.id).eq("user_id", user.id).limit(1);
+      if (clipsError) throw new Error("Não foi possível verificar os vídeos existentes. Troca não realizada.");
+      if (linkedClips?.length) throw new Error("Este roteiro já possui MP4 vinculado. Remova os vídeos antigos antes de trocar o personagem em todas as cenas.");
+      const { error: updateError } = await client.from("mv_story_projects")
+        .update({ characters: updated.characters, scenes: updated.scenes, updated_at: new Date().toISOString() })
+        .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
+      if (updateError) throw new Error("Não foi possível aplicar a troca no roteiro.");
+      const { error: purgeError } = await client.from("mv_story_prompts").delete()
+        .eq("project_id", project.id).eq("user_id", user.id);
+      if (purgeError) {
+        const { error: rollbackError } = await client.from("mv_story_projects")
+          .update({ characters: project.characters, scenes: project.scenes, updated_at: new Date().toISOString() })
+          .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
+        if (rollbackError) throw new Error("Troca aplicada, mas não foi possível limpar prompts antigos nem restaurar o roteiro. Confira o projeto antes de produzir novos vídeos.");
+        throw new Error("Não foi possível invalidar os prompts antigos. A troca foi revertida.");
+      }
+      setProject(previous => previous?.id === project.id ? { ...previous, ...updated } : previous);
+      setScenePromptDrafts({});
+      setPrompts([]);
+      setSceneCharacterDrafts({});
+      setSceneDialogueDrafts({});
+      setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
+      const { data: signed } = await client.storage.from("mv-story-images")
+        .createSignedUrl(entry.storage_path, 600);
+      if (signed?.signedUrl) setCharacterImageUrls(old => ({ ...old, [entry.storage_path]: signed.signedUrl }));
+      setMessage(replacement.name + " substituiu " + current.name +
+        " nas 12 cenas. Prompts antigos invalidados. Revise as ações antes de gerar novos vídeos.");
+      void loadProjects();
+    } catch (e) { setError(plainError(e)); }
+    finally { setBusy(false); }
+  }
   function updateScene(index: number, changes: Partial<Scene>) {
     if (!project || project.status !== "draft") return;
     setProject({ ...project, scenes: project.scenes.map((scene, i) => i === index ? { ...scene, ...changes } : scene) });
@@ -1475,6 +1534,32 @@ export function StoriesStudio() {
             Cena {s.number} {s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
+      {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
+        <h3 className="font-semibold">Alterar personagem</h3>
+        <p className="text-xs text-muted">Substituição para o roteiro inteiro: todas as 12 cenas, diálogos e referências de imagem. Os prompts anteriores serão refeitos.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-xs font-semibold">Personagem atual
+            <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
+              onChange={e => { setGlobalCharacterBefore(e.target.value); setGlobalCharacterAfter(""); }}>
+              <option value="">Escolha quem substituir</option>
+              {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-semibold">Novo personagem da biblioteca
+            <select className={field + " mt-1"} value={globalCharacterAfter} disabled={busy || !globalCharacterBefore}
+              onChange={e => setGlobalCharacterAfter(e.target.value)}>
+              <option value="">Escolha o substituto</option>
+              {characterLibrary.filter(ch => ch.name !== globalCharacterBefore &&
+                !project.characters.some(existing => existing.name.toLocaleLowerCase("pt-BR") === ch.name.toLocaleLowerCase("pt-BR")))
+                .map(ch => <option key={ch.id} value={ch.id}>{ch.name}</option>)}
+            </select>
+          </label>
+        </div>
+        {!characterLibrary.length && <p className="text-xs text-muted">Cadastre imagens na biblioteca de personagens antes de escolher o substituto.</p>}
+        <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+          disabled={busy || !globalCharacterBefore || !globalCharacterAfter}
+          onClick={() => void changeCharacterEverywhere()}>Aplicar troca nas 12 cenas</button>
+      </div>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Etapas da cena selecionada">
           {([
