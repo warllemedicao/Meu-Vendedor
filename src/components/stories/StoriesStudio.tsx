@@ -1850,19 +1850,20 @@ export function StoriesStudio() {
                     <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" className={button}>Abrir Google Flow oficial</a>
                   </div>
                 </div>}
-                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Gerar no YouTube Create">
-                  <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary w-full"}
-                    disabled={busy || !scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES["youtube-create"].absoluteChars}
-                    onClick={() => void prepareYouTubeCreate(s.number, scenePromptText,
-                      s.characters.map(name => project.characters.find(char => char.name === name)).filter((char): char is Character => Boolean(char?.referenceImagePath)).map(char => ({ path: char.referenceImagePath!, name: char.name })))}>
-                    1. Preparar cena para o YouTube Create
-                  </button>
-                  {youtubeReadyScene === s.number && (() => { const launch = youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent); return <>
-                    <a href={launch.href} className={button + " block w-full text-center !bg-primary !text-primary-foreground !border-primary"}>2. {launch.label}</a>
-                    <p className="text-xs text-muted">{launch.kind === "desktop"
-                      ? "O YouTube Create é um aplicativo de celular. Abra este painel no celular para continuar."
-                      : "No app: crie um projeto, anexe até 3 imagens, cole o prompt e toque em gerar. Este botão não gera vídeo automaticamente."}</p>
-                  </>; })()}
+                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir YouTube Create">
+                  {scenePromptText.trim() && countStoryPromptCharacters(scenePromptText) <= PLATFORM_GUIDES["youtube-create"].absoluteChars
+                    ? <a href={youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent).href}
+                        className={button + " block w-full text-center !bg-primary !text-primary-foreground !border-primary"}
+                        onClick={() => {
+                          void navigator.clipboard.writeText(scenePromptText).then(() => {
+                            setCopiedScenePrompt(promptKey(s.number, "youtube-create"));
+                            setMessage("Prompt copiado. Cole no YouTube Create e anexe as imagens da cena.");
+                          }).catch(() => setError("Não foi possível copiar o prompt. Use Copiar prompt antes de abrir o aplicativo."));
+                        }}>
+                        Abrir YouTube Create — copiar prompt
+                      </a>
+                    : <p className="text-xs text-muted">Gere um prompt de até 900 caracteres para habilitar a abertura do YouTube Create.</p>}
+                  <p className="text-xs text-muted">No Android, tenta abrir o aplicativo instalado diretamente. Baixe as imagens da cena pelos botões acima e anexe-as no editor. A geração permanece manual.</p>
                 </div>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
