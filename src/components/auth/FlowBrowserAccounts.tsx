@@ -23,8 +23,15 @@ export function FlowBrowserAccounts() {
       const { data, error } = await supabase.functions.invoke<{ active?: boolean; viewUrl?: string; error?: string; executorStatus?: number; executorDetail?: string }>("hist-flow-browser", { body: { action } });
       if (error || !data || data.error) {
         let code = data?.error;
-        if (!code && error && "context" in error && error.context instanceof Response) {
-          try { code = (await error.context.clone().json() as { error?: string }).error; } catch { /* Keep the original error. */ }
+        let executorStatus = data?.executorStatus;
+        let executorDetail = data?.executorDetail;
+        if (error && "context" in error && error.context instanceof Response) {
+          try {
+            const payload = await error.context.clone().json() as { error?: string; executorStatus?: number; executorDetail?: string };
+            code = code || payload.error;
+            executorStatus = executorStatus ?? payload.executorStatus;
+            executorDetail = executorDetail || payload.executorDetail;
+          } catch { /* Keep the original error. */ }
         }
         const reasons: Record<string, string> = {
           hist_flow_not_configured: "Configuração do executor Modal de Histórias ausente ou inválida no Supabase.",
@@ -35,7 +42,7 @@ export function FlowBrowserAccounts() {
           invalid_view_url: "O endereço de visualização retornado pelo Modal é inválido.",
           hist_flow_unavailable: "A função de Histórias não conseguiu concluir a solicitação."
         };
-        throw new Error(code ? `${reasons[code] || `Falha no navegador de Histórias: ${code}`}${code === "hist_flow_executor_unavailable" && data?.executorStatus ? ` (Modal HTTP ${data.executorStatus}${data.executorDetail ? `, ${data.executorDetail}` : ""}).` : ""}` : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
+        throw new Error(code ? `${reasons[code] || `Falha no navegador de Histórias: ${code}`}${code === "hist_flow_executor_unavailable" && executorStatus ? ` (Modal HTTP ${executorStatus}${executorDetail ? `, ${executorDetail}` : ""}).` : ""}` : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
       }
       setActive(Boolean(data.active));
       if (action === "disconnect") setViewUrl("");
