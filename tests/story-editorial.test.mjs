@@ -173,7 +173,7 @@ test("single scene studio keeps future scenes hidden and avoids duplicate next-s
   assert.match(code, /stage !== "roteiro" && <footer/);
   assert.doesNotMatch(code, /Ir adiante: gerar próxima cena/);
   assert.match(code, /async function advanceToNextScene\(sceneNumber: number\)/);
-  assert.match(code, /await autoSaveScenePrompt\(sceneNumber, provider, promptText\)/);
+  assert.match(code, /if \(promptSaveError\) throw new Error\("Não foi possível salvar o prompt/);
   const nextSceneHandler = code.split("async function advanceToNextScene(sceneNumber: number)")[1]?.split("async function copyScenePrompt(")[0] || "";
   assert.match(nextSceneHandler, /selectWorkbenchScene\(next\.number\)/);
   assert.doesNotMatch(nextSceneHandler, /generateOneBlock|generateNextScene|invokeStory/);
