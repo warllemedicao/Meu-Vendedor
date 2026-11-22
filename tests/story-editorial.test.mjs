@@ -169,12 +169,14 @@ test("single scene studio keeps future scenes hidden and avoids duplicate next-s
   assert.doesNotMatch(code, /Mostrar todas as 12 cenas e pendências/);
   assert.match(code, /sceneWorkbenchStep === "personagens"/);
   assert.match(code, /sceneWorkbenchStep === "prompt"/);
-  assert.match(code, /Concluir preparação · Ir para cena/);
+  assert.match(code, /onClick=\{\(\) => void advanceToNextScene\(s\.number\)\}>Cena \{s\.number \+ 1\}/);
   assert.match(code, /stage !== "roteiro" && <footer/);
   assert.doesNotMatch(code, /Ir adiante: gerar próxima cena/);
   assert.match(code, /async function advanceToNextScene\(sceneNumber: number\)/);
   assert.match(code, /if \(promptSaveError\) throw new Error/);
-  assert.match(code, /await generateOneBlock\(project\)/);
+  const nextSceneHandler = code.split("async function advanceToNextScene(sceneNumber: number)")[1]?.split("async function copyScenePrompt(")[0] || "";
+  assert.match(nextSceneHandler, /selectWorkbenchScene\(next\.number\)/);
+  assert.doesNotMatch(nextSceneHandler, /generateOneBlock|generateNextScene|invokeStory/);
 });
 
 test("advanced generation section contains no incomplete legacy Flash-Lite button", () => {
@@ -195,7 +197,7 @@ test("saved prompts can be reused or explicitly regenerated with Gemini", () => 
 test("story prompt download enforces platform cap and tells the user what to do after copying", () => {
   assert.match(code, /countStoryPromptCharacters\(scenePromptText\) > PLATFORM_GUIDES\[chosenPlatform\]\.absoluteChars/);
   assert.match(code, /copyScenePrompt\(s\.number, chosenPlatform, scenePromptText\)/);
-  assert.match(code, /Prompt copiado\. Agora crie o vídeo/);
+  assert.match(code, /Prompt copiado\. Continue para a próxima cena abaixo/);
   assert.doesNotMatch(code, /Importar MP4 desta cena/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*false\)/);
 });
@@ -253,9 +255,9 @@ test("prompt stage stays compact with visual providers and two explicit generati
   }
 });
 
-test("compact project navigation stays hidden on Themes and Roteiro", () => {
+test("project picker is absent from script editing; page remains on the chosen story", () => {
   assert.match(code, /stage !== "temas" && stage !== "roteiro" && <details/);
-  assert.match(code, /Etapas do projeto/);
+  assert.doesNotMatch(code, /Projetos salvos \(\{projects\.length\}\)/);
   assert.match(code, /STORY_STAGES\.map\(item/);
   assert.doesNotMatch(code, /Estúdio de Histórias|1\. Assuntos e temas|Assunto principal/);
 });
