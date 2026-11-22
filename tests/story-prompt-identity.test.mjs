@@ -26,8 +26,14 @@ test("scene 3 keeps original script and character type for every no-AI platform"
     }
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
-    assert.match(result.text, /óculos pretos redondos/);
-    assert.match(result.text, /macacão azul escuro/);
+    if (platform === "youtube-create") {
+      assert.match(result.text, /FIRST attached image.*Lima/);
+      assert.match(result.text, /SECOND attached image.*Maçã/);
+      assert.doesNotMatch(result.text, /óculos pretos redondos|macacão azul escuro/);
+    } else {
+      assert.match(result.text, /óculos pretos redondos/);
+      assert.match(result.text, /macacão azul escuro/);
+    }
     assert.match(result.text, /Oficina da fábrica à noite/);
     assert.match(result.text, /Não ligue essa máquina antes da revisão/);
   }
@@ -40,8 +46,14 @@ test("long descriptions never replace the character identity with generic role-o
     if (platform !== "youtube-create") assert.match(result.text, /Estilo visual:|Tipo visual da história/);
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
-    assert.match(result.text, /óculos pretos redondos/);
-    assert.match(result.text, /macacão azul escuro/);
+    if (platform === "youtube-create") {
+      assert.match(result.text, /FIRST attached image.*Lima/);
+      assert.match(result.text, /SECOND attached image.*Maçã/);
+      assert.doesNotMatch(result.text, /óculos pretos redondos|macacão azul escuro/);
+    } else {
+      assert.match(result.text, /óculos pretos redondos/);
+      assert.match(result.text, /macacão azul escuro/);
+    }
     assert.match(result.text, /Não ligue essa máquina antes da revisão/);
   }
 });
