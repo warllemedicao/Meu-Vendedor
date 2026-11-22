@@ -146,6 +146,7 @@ test("story character library can upload, reuse, rename, generate optionally and
 test("every completed scene supports separate video provider, prompt and downloads", () => {
   assert.match(code, /selectedPlatformByScene\[s\.number\]/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*false\)/);
+  assert.doesNotMatch(code, /Para gerar o prompt visual do YouTube Create em inglês mantendo as falas em português/);
   assert.match(code, /prepareScenePrompt\(s\.number,\s*true\)/);
   assert.match(code, /aria-label="Copiar prompt e baixar imagens dos personagens"/);
   assert.match(code, /async function autoSaveScenePrompt/);
