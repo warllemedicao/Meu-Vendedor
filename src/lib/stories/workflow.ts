@@ -188,10 +188,13 @@ export function makeLocalYouTubeClipDrafts(
 
   // YouTube Create uses attached images as the ONLY character appearance reference.
   // Do not read visual, role, voice, or image-generation descriptions here.
-  const imageReferences = cast.map((character, index) =>
-    character.name + " = img" + (index + 1) + " anexada" +
-    (character.referenceImagePath ? " (" + storyReferenceFileName(character.name, character.referenceImagePath) + ")" : "")
-  ).join("; ");
+  const orderedCast = scene.characters.map(name => cast.find(ch =>
+    ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
+  const imageReferences = orderedCast.map((character, index) =>
+    "Use the " + ["FIRST", "SECOND", "THIRD"][index] + " attached image as the exact visual reference for " +
+    character.name + (character.referenceImagePath
+      ? " (" + storyReferenceFileName(character.name, character.referenceImagePath) + ")" : "") + "."
+  ).join(" ");
   // Preserve the full approved action. Cutting at the first sentence can change the story.
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
@@ -206,8 +209,7 @@ export function makeLocalYouTubeClipDrafts(
   // A single prompt always includes every dialogue turn, in the exact source order.
   // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
   const variants = [
-    (frame + (sourceIsEnglish ? "Attached image mapping: " : "Imagens anexadas: ") +
-      imageReferences + ". " +
+    (frame + imageReferences + " Keep each character\u0027s appearance consistent with their attached image. " +
       (sourceIsEnglish ? "Action: " : "Ação: ") + actions + "." +
       (dialogue ? " " + (sourceIsEnglish ? "Dialogue: " : "Falas: ") + dialogue : ""))
       .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
