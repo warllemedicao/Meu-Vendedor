@@ -989,6 +989,13 @@ export function StoriesStudio() {
     setCharacterNameDrafts(old => { const next = { ...old }; delete next[key]; return next; });
     setError("");
   }
+  function updateScene(index: number, changes: Partial<Scene>) {
+    setProject(previous => previous && previous.status === "draft" ? {
+      ...previous,
+      scenes: previous.scenes.map((scene, sceneIndex) =>
+        sceneIndex === index ? { ...scene, ...changes } : scene),
+    } : previous);
+  }
   async function changeCharacterInScene() {
     if (!project || !user || busy || project.status !== "draft") return;
     const scene = project.scenes.find(item => item.number === expandedScene);
