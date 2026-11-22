@@ -76,7 +76,7 @@ test("YouTube Create never includes manual image-attachment instructions or quic
   assert.match(voiceover.notice || "",/locução|locucao|Grave a locução/i);
 });
 
-test("YouTube generates two independent natural prompts while preserving the exact dialogue", () => {
+test("YouTube keeps both characters speaking in a single prompt for scene three", () => {
   const people = [
     {name:"Mica",role:"Personagem",visual:"Morango vermelho, folhas verdes, macacão jeans",voice:"português"},
     {name:"Tião",role:"Personagem",visual:"Tatu marrom, capacete amarelo e macacão azul",voice:"português"},
@@ -86,15 +86,13 @@ test("YouTube generates two independent natural prompts while preserving the exa
     characters:["Mica","Tião"],
     dialogue:[{speaker:"Mica",text:"Eu encontrei as pegadas."},{speaker:"Tião",text:"Vamos verificar a porta."}],
     transition:"Corte para depósito"};
-  const clips = makeLocalYouTubeClipDrafts(people,scene,"frutinhas");
-  assert.equal(clips.length,2);
-  assert.ok(clips[0].text.includes('"Eu encontrei as pegadas."'));
-  assert.doesNotMatch(clips[0].text,/Vamos verificar a porta/);
-  assert.ok(clips[1].text.includes('"Vamos verificar a porta."'));
-  assert.doesNotMatch(clips[1].text,/Eu encontrei as pegadas/);
-  for (const clip of clips) {
-    assert.ok(clip.text.length <= 900);
-    assert.doesNotMatch(clip.text,/reference image attached manually|\.\.\.|…|Quick cut|Single action:|Visual style:|Never overlap voices/i);
-    assert.doesNotMatch(clip.text,/Corte para depósito/);
-  }
+  const prompts = makeLocalYouTubeClipDrafts(people,scene,"frutinhas");
+  assert.equal(prompts.length,1);
+  const prompt = prompts[0].text;
+  assert.ok(prompt.includes('"Eu encontrei as pegadas."'));
+  assert.ok(prompt.includes('"Vamos verificar a porta."'));
+  assert.ok(prompt.indexOf("Eu encontrei as pegadas.") < prompt.indexOf("Vamos verificar a porta."));
+  assert.ok(prompt.length <= 900);
+  assert.doesNotMatch(prompt,/reference image attached manually|\.\.\.|…|Quick cut|Single action:|Visual style:|Never overlap voices/i);
+  assert.doesNotMatch(prompt,/Corte para depósito/);
 });
