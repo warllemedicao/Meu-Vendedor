@@ -12,7 +12,6 @@ import { Badge } from "@/components/ui/Badge";
 import { YouTubeConnection } from "./YouTubeConnection";
 import { FacebookConnection } from "./FacebookConnection";
 import { TikTokConnection } from "./TikTokConnection";
-import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { FlowBrowserAccounts } from "./FlowBrowserAccounts";
 import { Camera, Pin, Video, Sparkles, ExternalLink } from "lucide-react";
 
