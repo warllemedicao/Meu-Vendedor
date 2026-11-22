@@ -27,8 +27,8 @@ test("scene 3 keeps original script and character type for every no-AI platform"
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
     if (platform === "youtube-create") {
-      assert.match(result.text, /FIRST attached image.*Lima/);
-      assert.match(result.text, /SECOND attached image.*Maçã/);
+      assert.match(result.text, /Image 1 = Lima/);
+      assert.match(result.text, /Image 2 = Maçã/);
       assert.doesNotMatch(result.text, /óculos pretos redondos|macacão azul escuro/);
     } else {
       assert.match(result.text, /óculos pretos redondos/);
@@ -47,8 +47,8 @@ test("long descriptions never replace the character identity with generic role-o
     assert.match(result.text, /Lima/);
     assert.match(result.text, /Maçã/);
     if (platform === "youtube-create") {
-      assert.match(result.text, /FIRST attached image.*Lima/);
-      assert.match(result.text, /SECOND attached image.*Maçã/);
+      assert.match(result.text, /Image 1 = Lima/);
+      assert.match(result.text, /Image 2 = Maçã/);
       assert.doesNotMatch(result.text, /óculos pretos redondos|macacão azul escuro/);
     } else {
       assert.match(result.text, /óculos pretos redondos/);
