@@ -449,6 +449,10 @@ Deno.serve(async (request) => {
         if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
         return { name, role, visual, voice,
           referenceImageAttached: Boolean(item.referenceImagePath),
+          referenceFileName: item.referenceImagePath ? name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70) + "." +
+            (["png", "jpg", "jpeg", "webp"].includes(String(item.referenceImagePath).split(".").at(-1)?.toLowerCase() || "")
+              ? String(item.referenceImagePath).split(".").at(-1)!.toLowerCase() : "png") : "",
           imageReferencePrompt: clean(item.referenceImagePrompt, 1200) };
       });
       const scene = normalizeScene(body.scene, sceneNumber - 1);
@@ -462,7 +466,7 @@ Deno.serve(async (request) => {
         "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Para YouTube Create, escreva TODAS as instruções visuais, ambiente, ações, câmera e descrições em INGLÊS; mantenha SOMENTE as falas entre aspas em português brasileiro, literalmente, sem tradução. Para as demais plataformas, preserve a linguagem original das descrições e mantenha as falas literalmente em português brasileiro. Não invente nem substitua ações, cenário, personagens ou falas. Preserve a sequência integral da ação desta cena, sem trocar por outra cena. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
-        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para cada personagem com referenceImageAttached=true, mencione que a imagem correspondente deve ser anexada manualmente na plataforma e seguida como referência visual. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
+        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para cada personagem com referenceImageAttached=true, indique explicitamente o nome do personagem e o campo referenceFileName (arquivo que o usuário anexará manualmente); use a imagem como única referência da aparência, sem repetir descrições físicas possivelmente conflitantes. Não presuma que o YouTube associe arquivos automaticamente pelo nome. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: roster.filter(ch => scene.characters.includes(ch.name)) },
         platform === "youtube-create" ? 2800 : 3200, "script");
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
