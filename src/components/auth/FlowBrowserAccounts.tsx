@@ -20,7 +20,7 @@ export function FlowBrowserAccounts() {
     try {
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{ active?: boolean; viewUrl?: string; error?: string }>("hist-flow-browser", { body: { action } });
+      const { data, error } = await supabase.functions.invoke<{ active?: boolean; viewUrl?: string; error?: string; executorStatus?: number; executorDetail?: string }>("hist-flow-browser", { body: { action } });
       if (error || !data || data.error) {
         let code = data?.error;
         if (!code && error && "context" in error && error.context instanceof Response) {
@@ -35,7 +35,7 @@ export function FlowBrowserAccounts() {
           invalid_view_url: "O endereço de visualização retornado pelo Modal é inválido.",
           hist_flow_unavailable: "A função de Histórias não conseguiu concluir a solicitação."
         };
-        throw new Error(code ? (reasons[code] || `Falha no navegador de Histórias: ${code}`) : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
+        throw new Error(code ? `${reasons[code] || `Falha no navegador de Histórias: ${code}`}${code === "hist_flow_executor_unavailable" && data?.executorStatus ? ` (Modal HTTP ${data.executorStatus}${data.executorDetail ? `, ${data.executorDetail}` : ""}).` : ""}` : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
       }
       setActive(Boolean(data.active));
       if (action === "disconnect") setViewUrl("");
