@@ -343,3 +343,13 @@ test("Themes has image-only style cards and hides empty results by default", () 
   assert.match(code, /hidden=\{stage !== "temas" \|\| draftTopics\.length === 0\}/);
   assert.doesNotMatch(code, /Selecione de 5 a 20 temas por geração/);
 });
+
+test("saved complete scripts are listed below saved topics and open at scene one", () => {
+  const topicsPosition = code.indexOf("Filtrar e ver temas salvos");
+  const savedScriptsPosition = code.indexOf("Roteiros salvos com 12 cenas");
+  assert.ok(topicsPosition >= 0 && savedScriptsPosition > topicsPosition);
+  assert.match(code, /p\.scenes\?\.length === 12 && p\.scenes\.every\(s => s\.setting\?\.trim\(\) && s\.action\?\.trim\(\)\)/);
+  assert.match(code, /openProject\(saved, true\)/);
+  assert.match(code, /setExpandedScene\(startAtFirstScene \? 1 :/);
+  assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
+});
