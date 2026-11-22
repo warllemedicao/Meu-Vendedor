@@ -1,3 +1,11 @@
+## 22/11/2026 — Campo Personagens presentes permite digitar vírgulas
+
+- Corrigido o editor **Roteiro → Personagens presentes**: anteriormente o evento `onChange` interpretava e atualizava `scene.characters` a cada tecla, inclusive ao inserir vírgula para separar um nome do próximo.
+- Agora o campo preserva literalmente o que o usuário digita em `sceneCharacterDrafts`, incluindo vírgulas, espaços e nomes parciais; a lista é convertida com `split(",")` somente no `onBlur`.
+- `saveScript` também aplica os rascunhos ainda não efetivados no estado React, evitando salvar a lista anterior caso o usuário clique rapidamente em Salvar.
+- Teste de regressão em `tests/story-editorial.test.mjs` verifica o campo bruto e a aplicação no blur/salvamento. A validação completa do GitHub Actions e a publicação Cloudflare ainda precisam ser confirmadas.
+- Não alterados os geradores de prompts, personagens da biblioteca, robô Flow ou Supabase.
+
 ## 22/11/2026 — CI #45008397730: teste obsoleto bloqueando publicação
 
 - Run `45008397730`, job `137165004323`: 397 testes executados, 396 aprovados e 1 falhou. A falha foi **somente** na verificação `/transições/` em `tests/story-compact-prompts.test.mjs`; as etapas posteriores de lint, typecheck e build foram ignoradas devido à falha em testes. Não houve deploy nesta execução.
