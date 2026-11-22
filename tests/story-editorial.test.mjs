@@ -173,7 +173,7 @@ test("single scene studio keeps future scenes hidden and avoids duplicate next-s
   assert.match(code, /stage !== "roteiro" && <footer/);
   assert.doesNotMatch(code, /Ir adiante: gerar próxima cena/);
   assert.match(code, /async function advanceToNextScene\(sceneNumber: number\)/);
-  assert.match(code, /if \(promptSaveError\) throw new Error/);
+  assert.match(code, /await autoSaveScenePrompt\(sceneNumber, provider, promptText\)/);
   const nextSceneHandler = code.split("async function advanceToNextScene(sceneNumber: number)")[1]?.split("async function copyScenePrompt(")[0] || "";
   assert.match(nextSceneHandler, /selectWorkbenchScene\(next\.number\)/);
   assert.doesNotMatch(nextSceneHandler, /generateOneBlock|generateNextScene|invokeStory/);
@@ -289,7 +289,7 @@ test("saved topics allow scoped individual and bulk deletion without deleting st
 
 test("saved topics stay inside a closed-by-default filter and rows show only title", () => {
   const start = code.indexOf('Filtrar e ver temas salvos');
-  const end = code.indexOf('<section className={panel} hidden={stage !== "roteiro"}>', start);
+  const end = code.indexOf('{stage === "roteiro" && !project && <section', start);
   assert.ok(start >= 0 && end > start);
   const library = code.slice(start, end);
   assert.match(library, /truncate text-sm font-semibold/);
