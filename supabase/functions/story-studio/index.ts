@@ -467,15 +467,14 @@ Deno.serve(async (request) => {
       const sceneRoster = scene.characters.map(name => roster.find(ch => ch.name.toLowerCase() === name.toLowerCase())!);
       const youtubeRoster = sceneRoster.map((ch, index) => ({
         name: ch.name,
-        attachedImage: "img" + (index + 1),
-        referenceFileName: ch.referenceFileName,
-        referenceImageAttached: ch.referenceImageAttached,
+        attachedImage: "Image " + (index + 1),
+        
       }));
       const result = await gemini(
         "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Para YouTube Create, escreva TODAS as instruções visuais, ambiente, ações, câmera e descrições em INGLÊS; mantenha SOMENTE as falas entre aspas em português brasileiro, literalmente, sem tradução. Para as demais plataformas, preserve a linguagem original das descrições e mantenha as falas literalmente em português brasileiro. Não invente nem substitua ações, cenário, personagens ou falas. Preserve a sequência integral da ação desta cena, sem trocar por outra cena. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
-        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para YouTube Create, NÃO descreva aparência, roupas, cor, espécie, idade ou características físicas dos personagens; NÃO invente tais descrições. Use SOMENTE name, attachedImage e referenceFileName para identificar cada personagem da cena, escrevendo em inglês: Use the FIRST attached image as the exact visual reference for [nome] ([arquivo]). Use the SECOND attached image as the exact visual reference for [nome] ([arquivo]). Use the THIRD attached image se houver. Respeite a ordem do elenco recebido e preserve as ações e falas originais. As imagens anexadas pelo usuário definem a aparência. Não presuma associação automática por nome de arquivo. Para outras plataformas, mantenha as fichas completas. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
+        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para YouTube Create, NÃO descreva aparência, roupas, cor, espécie, idade ou características físicas dos personagens; NÃO invente tais descrições. Use SOMENTE name e attachedImage para identificar cada personagem da cena, escrevendo em inglês: References: Image 1 = [first character name]; Image 2 = [second character name]; Image 3 = [third character name, only if present]. Use only the actual attached-image order. Do not include file names or character appearance descriptions. Respeite a ordem do elenco recebido e preserve as ações e falas originais. As imagens anexadas pelo usuário definem a aparência. Não presuma associação automática por nome de arquivo. Para outras plataformas, mantenha as fichas completas. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster },
         platform === "youtube-create" ? 2800 : 3200, "script");
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
