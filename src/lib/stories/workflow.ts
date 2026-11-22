@@ -195,11 +195,9 @@ export function makeLocalYouTubeClipDrafts(
     }
     return character.name + (result ? ", " + result : "");
   };
-  const microAction = cleanStoryText(scene.action).split(
-    /(?<=[.!?;])\s+|,\s*(?:enquanto|quando|while)\s+|\s+(?:depois|em seguida|na sequência|logo após|then|next)\s+/i
-  )[0].trim();
+  // Preserve the full approved action. Cutting at the first sentence can change the story.
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
-  const actions = microAction.replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
@@ -221,7 +219,7 @@ export function makeLocalYouTubeClipDrafts(
   const text = pickStoryCandidate("youtube-create", scene, variants);
   return [{
     scene: scene.number, platform: "youtube-create", text,
-    notice: "Um prompt para a cena inteira, com todas as falas na ordem do roteiro. " +
+    notice: "Prompt local baseado na cena salva, sem tradução automática para inglês. Para instruções visuais em inglês, use Gemini. " +
       "Anexe as imagens no YouTube Create. " +
       (voiceover ? "Modo de locução: as falas continuam salvas no roteiro para gravar no editor." :
         "As falas dos personagens estão juntas neste prompt."),
