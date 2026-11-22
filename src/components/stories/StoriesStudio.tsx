@@ -1037,7 +1037,8 @@ export function StoriesStudio() {
       return setError("O personagem substituto já participa deste roteiro. Escolha outro.");
     const pendingNames = Object.keys(sceneCharacterDrafts).some(key => key.startsWith(project.id + ":"));
     const pendingDialogue = Object.keys(sceneDialogueDrafts).some(key => key.startsWith(project.id + ":"));
-    if ((pendingNames || pendingDialogue) && !window.confirm("Existem campos de personagens ou falas ainda em edição. Salve o roteiro antes da troca para não perder essas edições. Continuar mesmo assim?"))
+    const pendingCharacterNames = Object.keys(characterNameDrafts).some(key => key.startsWith(project.id + ":"));
+    if ((pendingNames || pendingDialogue || pendingCharacterNames) && !window.confirm("Existem campos de personagens ou falas ainda em edição. Salve o roteiro antes da troca para não perder essas edições. Continuar mesmo assim?"))
       return;
     const replacement: Character = {
       name: entry.name, role: current.role,
@@ -1059,7 +1060,7 @@ export function StoriesStudio() {
       if (linkedClips?.length) throw new Error("Este roteiro já possui MP4 vinculado. Remova os vídeos antigos antes de trocar o personagem em todas as cenas.");
       const { error: updateError } = await client.from("mv_story_projects")
         .update({ characters: updated.characters, scenes: updated.scenes, updated_at: new Date().toISOString() })
-        .eq("id", project.id).eq("user_id", user.id).eq("status", "draft");
+        .eq("id", project.id).eq("user_id", user.id).eq("status", "draft").select("id").single();
       if (updateError) throw new Error("Não foi possível aplicar a troca no roteiro.");
       const { error: purgeError } = await client.from("mv_story_prompts").delete()
         .eq("project_id", project.id).eq("user_id", user.id);
@@ -1075,6 +1076,7 @@ export function StoriesStudio() {
       setPrompts([]);
       setSceneCharacterDrafts({});
       setSceneDialogueDrafts({});
+      setCharacterNameDrafts({});
       setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
       const { data: signed } = await client.storage.from("mv-story-images")
         .createSignedUrl(entry.storage_path, 600);
