@@ -204,16 +204,17 @@ export function makeLocalYouTubeClipDrafts(
   const visualStyle = _characterStyle === "infantil" ? (sourceIsEnglish ? "colorful animated" : "animação colorida") :
     (sourceIsEnglish ? "3D animated" : "animação 3D");
   const frame = sourceIsEnglish
-    ? "Steady medium shot of a " + visualStyle + " scene in " + setting + ". "
-    : "Plano médio com câmera estável de " + visualStyle + " em " + setting + ". ";
+    ? "3D animation. Steady medium shot. Setting: " + setting + ". "
+    : "Animação 3D. Plano médio estável. Ambiente: " + setting + ". ";
   const dialogue = voiceover ? "" : scene.dialogue.map(line =>
-    sourceIsEnglish ? line.speaker + ' speaks: "' + line.text + '"' :
-      line.speaker + ' diz: "' + line.text + '"').join(" ");
+    line.speaker + ' (' + (sourceIsEnglish ? "Brazilian Portuguese" : "português brasileiro") + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
   // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
   const variants = [130, 95, 65, 40, 0].map(limit => {
     const subjects = cast.map(ch => identity(ch, limit)).join("; ");
-    return (frame + subjects + ". " + actions + "." + (dialogue ? " " + dialogue : ""))
+    return (frame + (subjects ? (sourceIsEnglish ? "Characters: " : "Personagens: ") + subjects + ". " : "") +
+      (sourceIsEnglish ? "Action: " : "Ação: ") + actions + "." +
+      (dialogue ? " " + (sourceIsEnglish ? "Dialogue: " : "Falas: ") + dialogue : ""))
       .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
   });
   const text = pickStoryCandidate("youtube-create", scene, variants);
