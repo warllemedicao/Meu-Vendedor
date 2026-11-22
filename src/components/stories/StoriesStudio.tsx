@@ -1473,7 +1473,7 @@ export function StoriesStudio() {
       </nav>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
         <h3 className="font-semibold">Alterar personagem</h3>
-        <p className="text-xs text-muted">Substituição para o roteiro inteiro: todas as 12 cenas, diálogos e referências de imagem. Os prompts anteriores serão refeitos.</p>
+        <p className="text-xs text-muted">A troca vale para todas as 12 cenas. Os prompts antigos serão refeitos.</p>
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="text-xs font-semibold">Personagem atual
             <select className={field + " mt-1"} value={globalCharacterBefore} disabled={busy}
@@ -1810,7 +1810,9 @@ export function StoriesStudio() {
                   onClick={() => void advanceToNextScene(s.number)}>Concluir preparação · Ir para cena {s.number + 1}</button>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
-                <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
+                <details className="rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
+                  <summary className="cursor-pointer text-xs font-semibold">Dicas da plataforma</summary>
+                  <div className="space-y-2 pt-2">
                   {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
                     YouTube Create: até 900 caracteres no prompt da cena. Anexe as imagens de referência no editor e configure 9:16 no aplicativo. Todas as falas da cena ficam juntas no mesmo prompt.
                   </p>}
@@ -1831,7 +1833,8 @@ export function StoriesStudio() {
                     Dreamina: associe @Imagem 1, @Imagem 2 etc. aos arquivos anexados. Use Sujeito 1, Sujeito 2 sem trocar os rótulos.
                   </p>}
                   <p className="text-xs text-muted">{PLATFORM_GUIDES[chosenPlatform].workflow} Até {PLATFORM_GUIDES[chosenPlatform].absoluteChars} caracteres.</p>
-                </div>
+                  </div>
+                </details>
                 <div className="flex flex-wrap gap-2 border-t border-border pt-3" aria-label="Voltar às etapas anteriores">
                   <button type="button" className={button + " !text-xs"} onClick={() => setSceneWorkbenchStep("personagens")}>
                     Voltar às imagens
@@ -1854,7 +1857,7 @@ export function StoriesStudio() {
 
     {stage === "gerador" && <section className={panel}>
       <h2 className="text-lg font-semibold">3. Escolha a ferramenta geradora de vídeo</h2>
-      <p className="text-sm text-muted">Cada ferramenta tem um agente próprio para adaptar os prompts ao roteiro e à Bíblia de Personagens. Os agentes organizam textos; não executam o navegador ou geram MP4.</p>
+      <p className="text-sm text-muted">Escolha onde usar seus prompts.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {platformOptions.map(option => { const guide = PLATFORM_GUIDES[option.value]; return <button key={option.value}
           type="button" aria-pressed={platform === option.value}
@@ -1866,18 +1869,14 @@ export function StoriesStudio() {
           <span className="block text-xs font-semibold">{platform === option.value ? "Selecionado ✓" : "Escolher ferramenta"}</span>
         </button>; })}
       </div>
-      <div className="rounded-xl border border-border p-3 space-y-2">
-        <h3 className="font-semibold">Agente {PLATFORM_GUIDES[platform].name}</h3>
-        <p className="text-sm">{PLATFORM_GUIDES[platform].workflow}</p>
-        <p className="text-xs text-muted">Meta: {PLATFORM_GUIDES[platform].targetChars} caracteres. Teto de validação: {PLATFORM_GUIDES[platform].absoluteChars}.</p>
-      </div>
-      {project?.status === "draft" ? <p className="text-sm text-muted">Você já pode preparar prompts das cenas preenchidas dentro da etapa Roteiro, sem aguardar as 12 cenas. A aprovação completa libera a biblioteca geral de prompts.</p> :
+
+      {project?.status === "draft" ? <p className="text-sm text-muted">Gere os prompts diretamente em cada cena do roteiro.</p> :
         !project ? <p className="text-sm text-muted">Crie um roteiro antes de continuar.</p> :
         <button className={button} onClick={() => setStage("prompts")}>Continuar para prompts</button>}
     </section>}
     {stage === "prompts" && (!project || project.status === "draft") && <section className={panel}>
       <h2 className="font-semibold">4. Prompts por cena</h2>
-      <p className="text-sm text-muted">Enquanto o roteiro está em desenvolvimento, abra a cena desejada na etapa Roteiro para escolher imagens, plataforma, gerar ou montar o prompt e baixar os arquivos imediatamente.</p>
+      <p className="text-sm text-muted">Abra a cena no roteiro para gerar e copiar o prompt.</p>
       <button className={button} onClick={() => setStage(project ? "roteiro" : "temas")}>Ir para o roteiro</button>
     </section>}
     {stage === "prompts" && project && user && project.user_id === user.id && project.status !== "draft" && <section className={panel}>
@@ -1887,8 +1886,6 @@ export function StoriesStudio() {
           {platformOptions.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
         </select>
       </label>
-      <p className="text-sm text-muted">{PLATFORM_GUIDES[platform].workflow} {PLATFORM_GUIDES[platform].reminder}</p>
-      <p className="text-xs text-muted">Motor interno: gera e salva os 12 prompts sem API nem consumo de tokens. Os prompts já salvos não são sobrescritos.</p>
       <div className="flex flex-wrap gap-2">
         <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void previewLocalPrompts()}>Gerar e salvar 12 prompts sem IA</button>
         <button className={button} disabled={busy} onClick={() => void loadPlatformPrompts(platform)}>Reabrir prompts salvos</button>
@@ -1897,7 +1894,7 @@ export function StoriesStudio() {
         <summary className="cursor-pointer text-xs font-semibold">Opção avançada: gerar prompts com IA</summary>
         <button className={button + " mt-2"} disabled={busy} onClick={() => void generatePrompts()}>{busy && sceneProgress ? sceneProgress : "Gerar os 12 prompts com Gemini (1 chamada)"}</button>
       </details>
-      {!prompts.length && <p className="rounded-xl border border-border p-3 text-sm text-muted">Nenhum prompt desta ferramenta foi carregado. Use a Gemini ou o gerador local de rascunhos para preencher as 12 cenas.</p>}
+      {!prompts.length && <p className="rounded-xl border border-border p-3 text-sm text-muted">Nenhum prompt gerado nesta ferramenta.</p>}
       {prompts.map(p => <div className="rounded-xl border border-border p-3 space-y-2" key={p.scene}>
         <h3 className="font-semibold">Prompt da cena {p.scene}</h3>
         <textarea aria-label={"Prompt da cena " + p.scene} className={field} rows={5} value={p.text}
