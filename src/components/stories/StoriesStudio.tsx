@@ -409,11 +409,11 @@ export function StoriesStudio() {
     setCopiedScenePrompt(null);
     setError("");
   }
-  async function openProject(selected: Project) {
+  async function openProject(selected: Project, startAtFirstScene = false) {
     if (!user) return;
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-    setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
+    setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(startAtFirstScene ? 1 : Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
     const promptResult = await client.from("mv_story_prompts").select("scene_number,prompt,platform")
       .eq("user_id", user.id).eq("project_id", selected.id).eq("platform", platform).order("scene_number");
@@ -1400,6 +1400,29 @@ export function StoriesStudio() {
         {!visibleTopics.length && <p className="text-sm text-muted">Nenhum tema encontrado.</p>}
       </div>
 
+        </div>
+      </details>
+    </section>
+
+    <section hidden={stage !== "temas"}>
+      <details className="rounded-xl border border-border bg-surface p-3">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Roteiros salvos com 12 cenas ({projects.filter(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).length})
+        </summary>
+        <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
+          {projects.filter(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).map(saved => (
+            <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold" title={saved.title}>{saved.title}</p>
+                <p className="text-xs text-muted">12 cenas preenchidas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
+              </div>
+              <button type="button" className={button + " shrink-0 !px-3 !py-2 !text-xs"} disabled={busy}
+                onClick={() => void openProject(saved, true)}>Selecionar roteiro</button>
+            </div>
+          ))}
+          {!projects.some(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())) && (
+            <p className="text-sm text-muted">Nenhum roteiro completo com 12 cenas salvo ainda.</p>
+          )}
         </div>
       </details>
     </section>
