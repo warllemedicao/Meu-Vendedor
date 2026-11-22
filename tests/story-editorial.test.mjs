@@ -66,7 +66,9 @@ test("Histórias removes MP4 upload, clip review and publication UI without dele
 test("script generates twelve scenes in persisted Gemini blocks", () => {
   assert.match(code, /await generateFullScript\(data as Project, topic\.synopsis\)/);
   assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
-  assert.match(code, /setExpandedScene\(startScene\)/);
+  const backgroundBlock = code.split("async function generateOneBlock(working: Project")[1]?.split("async function generateRemainingBlocks(")[0] || "";
+  assert.match(backgroundBlock, /setProject\(updated\)/);
+  assert.doesNotMatch(backgroundBlock, /setExpandedScene\(startScene\)|setSceneWorkbenchStep\("roteiro"\)/);
   assert.match(code, /selected\.scenes\.reduce\(\(last, s\)/);
 });
 
