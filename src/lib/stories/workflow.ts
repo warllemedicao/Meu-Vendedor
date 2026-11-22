@@ -173,38 +173,31 @@ export function makeLocalYouTubeClipDrafts(
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const actions = microAction.replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
-  const turns = scene.dialogue.filter(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador");
-  const clips: (StoryDialogue | null)[] = turns.length && !voiceover ? turns : [null];
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
   const visualStyle = _characterStyle === "infantil" ? (sourceIsEnglish ? "colorful animated" : "animação colorida") :
     (sourceIsEnglish ? "3D animated" : "animação 3D");
-  const singleShot = sourceIsEnglish ? "Steady medium shot" : "Plano médio com câmera estável";
-  return clips.map((turn, clipIndex) => {
-    const ordered = turn
-      ? [...cast].sort((a,b) => Number(b.name.toLocaleLowerCase("pt-BR") === turn.speaker.toLocaleLowerCase("pt-BR")) -
-          Number(a.name.toLocaleLowerCase("pt-BR") === turn.speaker.toLocaleLowerCase("pt-BR")))
-      : cast;
-    const frame = sourceIsEnglish
-      ? singleShot + " of a " + visualStyle + " scene in " + setting + ". "
-      : singleShot + " de " + visualStyle + " em " + setting + ". ";
-    const speech = turn ? (sourceIsEnglish ? " " + turn.speaker + ' speaks: "' + turn.text + '"' :
-      " " + turn.speaker + ' diz: "' + turn.text + '"') : "";
-    const variants = [130, 95, 65, 40, 0].map(limit => {
-      const subjects = ordered.map(ch => identity(ch, limit)).join("; ");
-      const movement = " " + actions + ".";
-      const sentence = frame + subjects + "." + movement + speech;
-      return sentence.trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
-    });
-    const text = pickStoryCandidate("youtube-create", scene, variants);
-    return {
-      scene: scene.number, platform: "youtube-create" as const, text,
-      notice: "Clipe " + (clipIndex + 1) + "/" + clips.length + ". " +
-        "Anexe as imagens na ferramenta. As transições e as outras ações ficam no roteiro. " +
-        (voiceover ? "Grave a locução no editor; as falas originais permanecem no roteiro." :
-          "Este clipe contém apenas a fala indicada."),
-    };
+  const frame = sourceIsEnglish
+    ? "Steady medium shot of a " + visualStyle + " scene in " + setting + ". "
+    : "Plano médio com câmera estável de " + visualStyle + " em " + setting + ". ";
+  const dialogue = voiceover ? "" : scene.dialogue.map(line =>
+    sourceIsEnglish ? line.speaker + ' speaks: "' + line.text + '"' :
+      line.speaker + ' diz: "' + line.text + '"').join(" ");
+  // A single prompt always includes every dialogue turn, in the exact source order.
+  // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
+  const variants = [130, 95, 65, 40, 0].map(limit => {
+    const subjects = cast.map(ch => identity(ch, limit)).join("; ");
+    return (frame + subjects + ". " + actions + "." + (dialogue ? " " + dialogue : ""))
+      .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " ");
   });
+  const text = pickStoryCandidate("youtube-create", scene, variants);
+  return [{
+    scene: scene.number, platform: "youtube-create", text,
+    notice: "Um prompt para a cena inteira, com todas as falas na ordem do roteiro. " +
+      "Anexe as imagens no YouTube Create. " +
+      (voiceover ? "Modo de locução: as falas continuam salvas no roteiro para gravar no editor." :
+        "As falas dos personagens estão juntas neste prompt."),
+  }];
 }
 
 /** One scene => one prompt. Essential dialogue remains verbatim. */
