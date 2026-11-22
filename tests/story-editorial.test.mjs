@@ -107,17 +107,18 @@ test("dialogue editing retains raw whitespace and checks incomplete lines before
   assert.doesNotMatch(code, /value=\{s\.dialogue\.map\(d => d\.speaker \+ ": " \+ d\.text\)\.join\("\\n"\)\}/);
 });
 
-test("scene characters input preserves comma while typing and parses only on blur or save", () => {
-  assert.match(code, /const \[sceneCharacterDrafts, setSceneCharacterDrafts\] = useState/);
-  const start = code.indexOf('>Personagens presentes');
+test("scene cast checkboxes allow choosing up to four original characters and adding their dialogue", () => {
+  const start = code.indexOf('>Personagens presentes nesta cena (até 4)');
   const end = code.indexOf('>Transição e ligação com a próxima cena', start);
   const field = code.slice(start, end);
   assert.ok(start > 0 && end > start);
-  assert.match(field, /value=\{sceneCharacterDrafts\[project\.id/);
-  assert.match(field, /setSceneCharacterDrafts\(old => \(\{ \.\.\.old, \[project\.id \+ ":" \+ s\.number\]: raw \}\)\)/);
-  assert.doesNotMatch(field, /updateScene\(i, \{ characters: raw\.split/);
-  assert.match(field, /onBlur=\{e => updateScene\(i, \{/);
-  assert.match(field, /e\.currentTarget\.value\.split\(","\)/);
+  assert.match(field, /project\.characters\.map\(ch =>/);
+  assert.match(field, /type="checkbox" checked=\{selected\}/);
+  assert.match(field, /s\.characters\.includes\(ch\.name\)/);
+  assert.match(field, /updateScene\(i, \{ characters: next \}\)/);
+  assert.match(field, /Adicionar fala de um personagem/);
+  assert.match(field, /setSceneDialogueDrafts\(old =>/);
+  assert.match(field, /project\.characters\.map\(ch => <option/);
   assert.match(code, /const raw = sceneCharacterDrafts\[working\.id \+ ":" \+ scene\.number\]/);
 });
 
