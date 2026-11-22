@@ -1794,10 +1794,10 @@ export function StoriesStudio() {
                   <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
                     disabled={!scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
                     onClick={() => void copyScenePrompt(s.number, chosenPlatform, scenePromptText)}>Copiar prompt</button>
-                  {project.characters.filter(char => s.characters.includes(char.name) && char.referenceImagePath).map(char =>
+                  {s.characters.map(name => project.characters.find(char => char.name === name)).filter((char): char is Character => Boolean(char?.referenceImagePath)).map((char, imageIndex) =>
                     <button key={char.name} type="button" className={button + " !text-xs"} disabled={busy}
                       onClick={() => void downloadReference(char.referenceImagePath!,char.name)}>
-                      Baixar imagem · {char.name}
+                      Baixar imagem {imageIndex + 1} · {char.name}
                     </button>)}
                 </div>
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
