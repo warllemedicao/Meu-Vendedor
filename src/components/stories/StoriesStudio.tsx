@@ -14,7 +14,6 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[] };
 type Prompt = { scene: number; text: string; platform: Platform };
-type Clip = { id: string; scene_number: number; storage_path: string; approved: boolean };
 type LibraryCharacter = { id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
 
 const genres: { value: Genre; label: string }[] = [
@@ -102,8 +101,6 @@ export function StoriesStudio() {
   const [characterStyleFilter, setCharacterStyleFilter] = useState<StoryCharacterStyle | "todos">("todos");
   const [draftTopics, setDraftTopics] = useState<TopicDraft[]>([]);
   const [savingTopic, setSavingTopic] = useState<string | null>(null);
-  const [destination, setDestination] = useState<"youtube" | "tiktok" | "kwai">("youtube");
-  const [publishTitle, setPublishTitle] = useState("");
   const [publishDescription, setPublishDescription] = useState("");
   const [topics, setTopics] = useState<Topic[]>([]);
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
@@ -113,7 +110,6 @@ export function StoriesStudio() {
   const [project, setProject] = useState<Project | null>(null);
   const [platform, setPlatform] = useState<Platform>("youtube-create");
   const [prompts, setPrompts] = useState<Prompt[]>([]);
-  const [clips, setClips] = useState<Clip[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sceneProgress, setSceneProgress] = useState("");
@@ -431,12 +427,10 @@ export function StoriesStudio() {
     if (!user) return;
     setSceneDialogueDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-    setError(""); setProject(selected); setActiveTopic(null); setPublishTitle(selected.title); setPublishDescription(""); setExpandedScene(Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
+    setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
-    const [clipsResult, promptResult] = await Promise.all([
-      client.from("mv_story_clips").select("id,scene_number,storage_path,approved").eq("user_id", user.id).eq("project_id", selected.id),
-      client.from("mv_story_prompts").select("scene_number,prompt,platform").eq("user_id", user.id).eq("project_id", selected.id).eq("platform", platform).order("scene_number"),
-    ]);
+    const promptResult = await client.from("mv_story_prompts").select("scene_number,prompt,platform")
+      .eq("user_id", user.id).eq("project_id", selected.id).eq("platform", platform).order("scene_number");
     if (selected.topic_id) {
       const { data: sourceTopic } = await client.from("mv_story_topics")
         .select("id,user_id,subject,title,synopsis,genre,character_style,saved")
@@ -456,7 +450,6 @@ export function StoriesStudio() {
     const { data: allPrompts } = await client.from("mv_story_prompts").select("scene_number,platform,prompt")
       .eq("project_id", selected.id).eq("user_id", user.id);
     setScenePromptDrafts(Object.fromEntries((allPrompts || []).map(p => [promptKey(p.scene_number,p.platform as Platform),p.prompt])));
-    setClips((clipsResult.data || []) as Clip[]);
     setPrompts((promptResult.data || []).map(p => ({ scene: p.scene_number as number, text: p.prompt as string, platform: p.platform as Platform })));
   }
   async function uploadCharacterBatch(files: FileList | null) {
@@ -814,8 +807,8 @@ export function StoriesStudio() {
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-      setActiveTopic(topic); setProject(data as Project); setPrompts([]); setClips([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
-      setPublishTitle(topic.title); setPublishDescription(topic.synopsis);
+      setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
+      setPublishDescription(topic.synopsis);
       void loadProjects();
       setSceneProgress("Gerando roteiro Gemini em três blocos de quatro cenas...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
@@ -929,7 +922,7 @@ export function StoriesStudio() {
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setClips([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
-      setPublishTitle(title.trim()); setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
+      setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
       setMessage("Rascunho manual criado com 12 cenas vazias. Preencha e aprove antes de gerar prompts.");
       void loadProjects();
     } catch (e) { setError(plainError(e)); }
@@ -968,25 +961,6 @@ export function StoriesStudio() {
         (flagged.length ? "Revise movimento ou falas nas cenas " + flagged.join(", ") + "." : "Confira os prompts antes de produzir os vídeos."));
     } catch (e) { setError(plainError(e)); }
     finally { setBusy(false); }
-  }
-  function downloadProductionPlan() {
-    if (!project) return;
-    const data = { format: "Plano editorial — nenhum vídeo gerado",
-      title: project.title, aspectRatio: "9:16", targetSeconds: 120,
-      characterStyle: project.character_style || "nao_definido",
-      generator: platform, characters: project.characters.map(({ referenceImagePath, ...rest }) => ({
-        ...rest, referenceImage: referenceImagePath ? "Referência privada vinculada" : "Não enviada",
-      })), scenes: project.scenes,
-      prompts: prompts.map(({ scene, platform, text }) => ({ scene, platform, text })),
-      clips: project.scenes.map(scene => ({ scene: scene.number,
-        status: clips.find(clip => clip.scene_number === scene.number)?.approved ? "approved" :
-          clips.some(clip => clip.scene_number === scene.number) ? "uploaded" : "missing" })),
-      publication: { destination, title: publishTitle, description: publishDescription },
-    };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    const anchor = document.createElement("a");
-    anchor.href = url; anchor.download = "historia-" + project.id.slice(0, 8) + "-planejamento.json";
-    anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 500);
   }
   function syncDialogueSpeakerDrafts(projectId: string, previousName: string, nextName: string) {
     if (previousName === nextName) return;
@@ -1221,41 +1195,6 @@ export function StoriesStudio() {
     if (dbError) return setError("Não foi possível salvar a versão editada.");
     setMessage("Prompt da cena " + scene + " salvo.");
   }
-  async function approveClip(sceneNumber: number, approved: boolean) {
-    if (!user || !project) return;
-    const clip = clips.find(c => c.scene_number === sceneNumber); if (!clip) return;
-    const client = getSupabase(); if (!client) return;
-    const { error: dbError } = await client.from("mv_story_clips").update({ approved })
-      .eq("id", clip.id).eq("project_id", project.id).eq("user_id", user.id);
-    if (dbError) return setError("Não foi possível atualizar a aprovação do clipe.");
-    setClips(old => old.map(c => c.id === clip.id ? { ...c, approved } : c));
-  }
-  async function previewClip(sceneNumber: number) {
-    const clip = clips.find(c => c.scene_number === sceneNumber);
-    const client = getSupabase(); if (!clip || !client) return;
-    const { data, error: storageError } = await client.storage.from("mv-story-clips")
-      .createSignedUrl(clip.storage_path, 90);
-    if (storageError || !data?.signedUrl) return setError("Não foi possível abrir este clipe privado.");
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
-  }
-  async function uploadClip(sceneNumber: number, file?: File) {
-    if (!file || !user || !project) return;
-    if (file.type !== "video/mp4" || file.size > 100 * 1024 * 1024) return setError("Use um MP4 com até 100 MB.");
-    const client = getSupabase(); if (!client) return;
-    setBusy(true); setError("");
-    try {
-      const path = user.id + "/" + project.id + "/scene-" + sceneNumber + "-" + crypto.randomUUID() + ".mp4";
-      const { error: storageError } = await client.storage.from("mv-story-clips").upload(path, file, { contentType: "video/mp4", upsert: false });
-      if (storageError) throw new Error("Falha ao enviar o MP4 para o armazenamento privado.");
-      const { data, error: dbError } = await client.from("mv_story_clips")
-        .upsert({ user_id: user.id, project_id: project.id, scene_number: sceneNumber, storage_path: path, approved: false },
-          { onConflict: "project_id,scene_number" }).select("*").single();
-      if (dbError || !data) throw new Error("O vídeo foi enviado, mas não foi possível vinculá-lo à cena.");
-      setClips(old => [...old.filter(c => c.scene_number !== sceneNumber), data as Clip]);
-      setMessage("MP4 da cena " + sceneNumber + " salvo. A montagem final ainda não está habilitada.");
-    } catch (e) { setError(plainError(e)); }
-    finally { setBusy(false); }
-  }
   const visibleTopics = topics.filter(t => user && t.user_id === user.id && (!onlySaved || t.saved) &&
     (!subjectFilter || t.subject === subjectFilter) && (genreFilter === "geral" || t.genre === genreFilter) &&
     (characterStyleFilter === "todos" || (t.character_style || "nao_definido") === characterStyleFilter) &&
@@ -1266,7 +1205,6 @@ export function StoriesStudio() {
   const maxPrompt = platformOptions.find(p => p.value === platform)?.maximum;
 
   const currentStage = STORY_STAGES.findIndex(item => item.key === stage);
-  const approvedCount = clips.filter(clip => clip.approved).length;
   return <div className="space-y-6">
     {stage !== "temas" && stage !== "roteiro" && <details className="rounded-lg border border-border p-2">
       <summary className="cursor-pointer text-xs font-semibold">Etapas do projeto</summary>
@@ -1870,18 +1808,6 @@ export function StoriesStudio() {
                     </button>)}
                 </div>
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Agora crie o vídeo na plataforma escolhida; depois avance para a próxima cena usando o botão abaixo.</p>}
-                <div className="rounded-xl border border-border bg-surface-secondary/40 p-3 space-y-2">
-                  <p className="text-xs font-semibold">Vídeo pronto na plataforma?</p>
-                  <label className="block text-xs">Importar MP4 desta cena (opcional, até 100 MB)
-                    <input className="mt-1 block w-full text-xs" type="file" accept="video/mp4" disabled={busy}
-                      onChange={e => {
-                        const file = e.currentTarget.files?.[0];
-                        void uploadClip(s.number, file);
-                        e.currentTarget.value = "";
-                      }}/>
-                  </label>
-                  <p className="text-xs text-muted">{clips.find(clip => clip.scene_number === s.number) ? "MP4 salvo no projeto. Você pode seguir para outra cena." : "Você pode avançar sem importar o vídeo agora e voltar depois."}</p>
-                </div>
                 {s.number < 12 && project.status === "draft" && <button className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
                   disabled={busy || !scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES[chosenPlatform].absoluteChars}
                   onClick={() => void advanceToNextScene(s.number)}>Concluir preparação · Ir para cena {s.number + 1}</button>}
@@ -1993,92 +1919,10 @@ export function StoriesStudio() {
       </div>)}
     </section>}
 
-    {stage === "cenas" && !project && <section className={panel}>
-      <h2 className="font-semibold">5. Biblioteca de cenas</h2>
-      <p className="text-sm text-muted">Os 12 espaços de vídeo serão associados à história criada na etapa Roteiro.</p>
-      <button className={button} onClick={() => setStage("roteiro")}>Ir para o roteiro</button>
-    </section>}
-    {stage === "cenas" && project && user && project.user_id === user.id && <section className={panel}>
-      <h2 className="text-lg font-semibold">5. Biblioteca de clipes e aprovação</h2>
-      <p className="text-sm text-muted">Importe um MP4 de cada cena. Os arquivos ficam em Storage privado. Montagem em 2 minutos e publicação serão habilitadas em uma etapa própria de integração.</p>
-      <p className="text-sm font-semibold">{clips.filter(c => c.approved).length}/12 clipes aprovados</p>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {project.scenes.map(s => {const clip = clips.find(c => c.scene_number === s.number); return <div key={s.number}
-          className="rounded-xl border border-border p-3 space-y-2 text-sm">
-          <p className="font-semibold">Cena {s.number} — {s.title}</p>
-          <p className="text-xs text-muted">{clip ? clip.approved ? "Aprovado" : "Enviado · aguardando revisão" : "Vídeo pendente"}</p>
-          <label className="block">Selecionar MP4
-            <input className="mt-2 block w-full text-xs" type="file" accept="video/mp4" disabled={busy}
-              onChange={e => {const file=e.currentTarget.files?.[0];void uploadClip(s.number,file);e.currentTarget.value="";}}/>
-          </label>
-          {clip && <div className="flex flex-wrap gap-2">
-            <button className={button} onClick={() => void previewClip(s.number)}>Visualizar</button>
-            <button className={button} disabled={busy} onClick={() => void approveClip(s.number, !clip.approved)}>
-              {clip.approved ? "Retirar aprovação" : "Aprovar clipe"}
-            </button>
-          </div>}
-        </div>})}
-      </div>
-    </section>}
-
-    {stage === "montagem" && <section className={panel}>
-      <h2 className="text-lg font-semibold">6. Montagem — linha do tempo de 2 minutos</h2>
-      <p className="text-sm text-muted">Ordem fixa de 12 cenas para preservar a história. Nesta fase, o Meu Vendedor organiza e verifica os clipes; o renderizador MP4 final será conectado posteriormente.</p>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {(project?.scenes || makeEmptyStoryScenes()).map(scene => {
-          const clip = clips.find(item => item.scene_number === scene.number);
-          return <div key={scene.number} className="rounded-xl border border-border bg-surface p-3 space-y-2 text-sm">
-            <p className="font-bold">Cena {String(scene.number).padStart(2, "0")}</p>
-            <p className="text-xs text-muted">{(scene.number - 1) * 10}s – {scene.number * 10}s</p>
-            <p className="text-xs">{clip ? clip.approved ? "Aprovada" : "Aguardando aprovação" : "Sem MP4"}</p>
-            {clip && <button className={button} onClick={() => void previewClip(scene.number)}>Ver MP4</button>}
-          </div>;
-        })}
-      </div>
-      <div className="rounded-xl border border-border p-3 space-y-2">
-        <div className="flex flex-wrap justify-between gap-2 text-sm">
-          <span>{approvedCount} de 12 cenas aprovadas</span><strong>{approvedCount === 12 ? "Clipes prontos para montagem futura" : "Montagem pendente"}</strong>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso dos clipes aprovados">
-          <div className="h-full bg-primary" style={{ width: (approvedCount / 12 * 100) + "%" }}/>
-        </div>
-        <p className="text-xs text-muted">Exportação planejada: MP4, H.264/AAC, 1080 × 1920, 9:16, alvo de 120 segundos. Não há renderização em segundo plano.</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <button className={button} disabled={!project} onClick={downloadProductionPlan}>Baixar plano de produção (JSON)</button>
-        <button className={button} onClick={() => setStage("cenas")}>Revisar clipes</button>
-        <button className={button} onClick={() => setStage("publicacao")}>Preparar publicação</button>
-      </div>
-    </section>}
-    <section className={panel} hidden={stage !== "publicacao"}>
-      <h2 className="text-lg font-semibold">7. Preparação para YouTube, TikTok e Kwai</h2>
-      <p className="text-sm text-muted">Vídeo final planejado: 12 cenas de 10s, 2 minutos, MP4 9:16 (1080 × 1920). A montagem automática e o envio direto às plataformas ainda não estão habilitados.</p>
-      <label className="block text-sm">Rede de destino
-        <select className={field + " mt-1"} value={destination} onChange={e => setDestination(e.target.value as "youtube" | "tiktok" | "kwai")}>
-          <option value="youtube">YouTube Shorts</option><option value="tiktok">TikTok</option><option value="kwai">Kwai</option>
-        </select>
-      </label>
-      <label className="block text-sm">Título da publicação
-        <input className={field + " mt-1"} maxLength={220} value={publishTitle} onChange={e => setPublishTitle(e.target.value)}/>
-      </label>
-      <label className="block text-sm">Descrição e hashtags
-        <textarea className={field + " mt-1"} rows={4} value={publishDescription} onChange={e => setPublishDescription(e.target.value)}/>
-      </label>
-      <button className={button} onClick={() => void navigator.clipboard.writeText(
-        [publishTitle, publishDescription].filter(Boolean).join("\n\n")
-      )}>Copiar título e descrição</button>
-      <div className="rounded-xl border border-border p-3 space-y-2 text-sm">
-        <p className="font-semibold">{destination === "youtube" ? "YouTube Shorts" : destination === "tiktok" ? "TikTok" : "Kwai"} — preparação</p>
-        <p>{destination === "youtube" ? "O upload por YouTube Data API depende de autorização e integração específicas." :
-          destination === "tiktok" ? "Publicação direta exige aprovação e permissões da Content Posting API; sem elas, conclua no aplicativo." :
-          "Publicação automatizada no Kwai Brasil ainda não foi confirmada; prepare e compartilhe manualmente."}</p>
-        <p className="text-muted">O botão de copiar não publica nada na rede social. A publicação automática depende de integrações e permissões futuras.</p>
-      </div>
-    </section>
     {stage !== "roteiro" && <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
       <button className={button} disabled={currentStage === 0}
         onClick={() => setStage(STORY_STAGES[Math.max(0, currentStage - 1)].key)}>Etapa anterior</button>
-      <span className="text-sm text-muted">Etapa {currentStage + 1} de 7 — {STORY_STAGES[currentStage].title}</span>
+      <span className="text-sm text-muted">Etapa {currentStage + 1} de {STORY_STAGES.length} — {STORY_STAGES[currentStage].title}</span>
       <button className={button} disabled={currentStage === STORY_STAGES.length - 1}
         onClick={() => setStage(STORY_STAGES[Math.min(STORY_STAGES.length - 1, currentStage + 1)].key)}>Próxima etapa</button>
     </footer>}
