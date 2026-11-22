@@ -41,13 +41,16 @@ test("global change rejects a target already in the story",()=>{
     {...other}),/já participa do roteiro/);
 });
 
-test("UI keeps the global character selector, invalidates old prompts and leaves legacy files untouched",()=>{
+test("UI swaps only the selected scene using two cast filters",()=>{
   assert.match(studio,/aria-label="Alterar personagem"/);
-  assert.match(studio,/Aplicar troca nas 12 cenas/);
-  assert.match(studio,/replaceStoryCharacterGlobally\(project\.characters, project\.scenes/);
+  assert.match(studio,/Personagem que vai entrar/);
+  assert.match(studio,/Personagem que vai sair/);
+  assert.match(studio,/Trocar nesta cena/);
+  assert.match(studio,/async function changeCharacterInScene/);
+  assert.match(studio,/project\.scenes\.map\(item => item\.number === expandedScene \? revised : item\)/);
+  assert.match(studio,/\.eq\("scene_number", expandedScene\)/);
+  assert.doesNotMatch(studio,/Aplicar troca nas 12 cenas/);
+  assert.doesNotMatch(studio,/changeCharacterEverywhere/);
   assert.doesNotMatch(studio,/\.from\("mv_story_clips"\)/);
   assert.doesNotMatch(studio,/uploadClip|Importar MP4/);
-  assert.match(studio,/\.from\("mv_story_prompts"\)\.delete\(\)/);
-  assert.match(studio,/setScenePromptDrafts\(\{\}\)/);
-  assert.match(studio,/setSceneDialogueDrafts\(\{\}\)/);
 });
