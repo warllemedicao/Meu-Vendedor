@@ -1779,10 +1779,6 @@ export function StoriesStudio() {
                     </button>)}
                 </div>
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
-                {s.number < 12 && copiedScenePrompt === promptKey(s.number, chosenPlatform) &&
-                  <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
-                    disabled={busy}
-                    onClick={() => void advanceToNextScene(s.number)}>Cena {s.number + 1}</button>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
                 <details className="rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
@@ -1818,6 +1814,14 @@ export function StoriesStudio() {
                     Voltar para roteiro
                   </button>
                 </div>
+                {s.number < 12 && copiedScenePrompt === promptKey(s.number, chosenPlatform) && (
+                  <div className="border-t border-border pt-4" aria-label="Avançar para a próxima cena">
+                    <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
+                      disabled={busy} onClick={() => void advanceToNextScene(s.number)}>
+                      Próxima cena — Cena {s.number + 1}
+                    </button>
+                  </div>
+                )}
 
               </div>}
             </div>}
