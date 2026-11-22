@@ -169,7 +169,9 @@ test("single scene studio keeps future scenes hidden and avoids duplicate next-s
   assert.doesNotMatch(code, /Mostrar todas as 12 cenas e pendências/);
   assert.match(code, /sceneWorkbenchStep === "personagens"/);
   assert.match(code, /sceneWorkbenchStep === "prompt"/);
-  assert.match(code, /onClick=\{\(\) => void advanceToNextScene\(s\.number\)\}>Cena \{s\.number \+ 1\}/);
+  assert.match(code, /onClick=\{\(\) => void advanceToNextScene\(s\.number\)\}/);
+  assert.match(code, /Próxima cena — Cena \{s\.number \+ 1\}/);
+  assert.match(code, /aria-label="Avançar para a próxima cena"/);
   assert.match(code, /stage !== "roteiro" && <footer/);
   assert.doesNotMatch(code, /Ir adiante: gerar próxima cena/);
   assert.match(code, /async function advanceToNextScene\(sceneNumber: number\)/);
