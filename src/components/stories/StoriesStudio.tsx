@@ -132,7 +132,6 @@ export function StoriesStudio() {
   const [addingCharacterImageIndex, setAddingCharacterImageIndex] = useState<number | null>(null);
   const [selectedPlatformByScene, setSelectedPlatformByScene] = useState<Record<number,Platform>>({});
   const [youtubeVoiceoverByScene, setYoutubeVoiceoverByScene] = useState<Record<number,boolean>>({});
-  const [youtubeClipDrafts, setYoutubeClipDrafts] = useState<Record<number,string[]>>({});
   const [scenePromptDrafts, setScenePromptDrafts] = useState<Record<string,string>>({});
   const [sceneDialogueDrafts, setSceneDialogueDrafts] = useState<Record<string,string>>({});
   const [expandedScene, setExpandedScene] = useState(1);
@@ -343,7 +342,6 @@ export function StoriesStudio() {
       if (countStoryPromptCharacters(draft) > limit) throw new Error("A resposta excede " + limit +
         " caracteres de " + PLATFORM_GUIDES[provider].name + ". Revise o prompt antes de usar.");
       setScenePromptDrafts(old => ({ ...old, [key]: draft }));
-      if (provider === "youtube-create") setYoutubeClipDrafts(old => ({...old, [sceneNumber]: youtubeClips?.map(c => c.text) || [draft]}));
       await autoSaveScenePrompt(sceneNumber, provider, draft);
       setSceneWorkbenchStep("prompt");
       const localNotice = !useGemini ? youtubeClips?.map(c => c.notice).filter(Boolean).join(" ") ||
@@ -1734,7 +1732,7 @@ export function StoriesStudio() {
                       onChange={e => setYoutubeVoiceoverByScene(old => ({ ...old, [s.number]: e.target.checked }))}/>
                     Vídeo sem falas geradas (fazer locução no editor)
                   </label>
-                  <p className="text-xs text-muted">O modo normal cria um clipe por fala. Se preferir narrar depois, marque a opção e gere novamente o prompt sem IA. As falas originais permanecem no roteiro.</p>
+                  <p className="text-xs text-muted">O modo normal reúne todas as falas da cena no mesmo prompt. A locução manual é opcional. O roteiro original permanece salvo.</p>
                   {youtubeVoiceoverByScene[s.number] && s.dialogue.length > 0 && <div className="text-xs">
                     <p className="font-semibold">Falas para gravar no editor:</p>
                     {s.dialogue.map((line,i) => <p key={i}>{line.speaker}: “{line.text}”</p>)}
@@ -1747,7 +1745,7 @@ export function StoriesStudio() {
                     onClick={() => void prepareScenePrompt(s.number,true)}>Gerar prompt com Gemini</button>
                 </div>
                 {scenePromptText.trim() && <>
-                <label className="block text-xs font-semibold">{chosenPlatform === "youtube-create" && (youtubeClipDrafts[s.number]?.length || 0) > 1 ? "Clipe 1 — cena " + s.number : "Prompt completo — cena " + s.number}
+                <label className="block text-xs font-semibold">Prompt completo — cena {s.number}
                   <textarea className={field + " mt-1 resize-y"} rows={4} value={scenePromptText}
                     onChange={e => {
                       setScenePromptDrafts(old => ({ ...old, [promptKey(s.number, chosenPlatform)]: e.target.value }));
@@ -1769,23 +1767,6 @@ export function StoriesStudio() {
                       Baixar imagem · {char.name}
                     </button>)}
                 </div>
-                {chosenPlatform === "youtube-create" && (youtubeClipDrafts[s.number]?.length || 0) > 1 &&
-                  <div className="space-y-3 rounded-lg border border-border p-3" aria-label="Clipes adicionais da cena">
-                    <p className="text-sm font-semibold">{youtubeClipDrafts[s.number].length} clipes para esta cena</p>
-                    <p className="text-xs text-muted">Cada clipe corresponde a uma fala. Copie os clipes adicionais antes de sair desta tela; eles podem ser gerados novamente sem IA. Crie-os separadamente e junte-os na linha do tempo do YouTube Create.</p>
-                    {youtubeClipDrafts[s.number].slice(1).map((clipText,clipIndex) =>
-                      <div key={clipIndex} className="space-y-2">
-                        <label className="block text-xs font-semibold">Clipe {clipIndex + 2} · {s.dialogue[clipIndex+1]?.speaker || "Personagem"}
-                          <textarea className={field + " mt-1 resize-y"} rows={4} value={clipText}
-                            onChange={e => setYoutubeClipDrafts(old => ({...old, [s.number]:
-                              (old[s.number] || []).map((t,i) => i === clipIndex + 1 ? e.target.value : t)}))}/>
-                        </label>
-                        <button type="button" className={button} disabled={!clipText.trim() || clipText.length > 900}
-                          onClick={() => void copyScenePrompt(s.number, "youtube-create", clipText)}>
-                          Copiar prompt · Clipe {clipIndex + 2}
-                        </button>
-                      </div>)}
-                  </div>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Agora crie o vídeo na plataforma escolhida; depois avance para a próxima cena usando o botão abaixo.</p>}
                 <div className="rounded-xl border border-border bg-surface-secondary/40 p-3 space-y-2">
                   <p className="text-xs font-semibold">Vídeo pronto na plataforma?</p>
@@ -1806,7 +1787,7 @@ export function StoriesStudio() {
                 </>}
                 <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
                   {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
-                    YouTube Create: até 900 caracteres por clipe. Anexe as imagens de referência no editor; configure 9:16 no aplicativo. Uma fala por clipe, com a montagem realizada na linha do tempo.
+                    YouTube Create: até 900 caracteres no prompt da cena. Anexe as imagens de referência no editor e configure 9:16 no aplicativo. Todas as falas da cena ficam juntas no mesmo prompt.
                   </p>}
                   {chosenPlatform === "google-flow" && <div className="space-y-2">
                     <p className="text-xs text-muted">Flow: crie Elementos/Ingredientes com os mesmos nomes das menções @.</p>
