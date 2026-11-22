@@ -425,7 +425,7 @@ export function StoriesStudio() {
   }
   async function openProject(selected: Project) {
     if (!user) return;
-    setSceneDialogueDrafts({});
+    setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
     setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
@@ -806,7 +806,7 @@ export function StoriesStudio() {
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(), status: "draft",
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
-      setSceneDialogueDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
+      setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       setPublishDescription(topic.synopsis);
       void loadProjects();
@@ -920,7 +920,7 @@ export function StoriesStudio() {
         genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
       }).select("id,user_id,title,status,character_style,characters,scenes").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
-      setSceneDialogueDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
+      setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
       setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
       setMessage("Rascunho manual criado com 12 cenas vazias. Preencha e aprove antes de gerar prompts.");
