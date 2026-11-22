@@ -24,6 +24,37 @@ export const STORY_CHARACTER_STYLE_INSTRUCTIONS: Record<StoryCharacterStyle, str
 export type StoryPlatform = "youtube-create" | "google-flow" | "dreamina";
 export type StoryCharacter = { name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
 export type StoryDialogue = { speaker: string; text: string };
+/** Replace one character throughout the entire story, not only the current scene. */
+export function replaceStoryCharacterGlobally(
+  characters: StoryCharacter[], scenes: StoryScene[], previousName: string, replacement: StoryCharacter,
+): { characters: StoryCharacter[]; scenes: StoryScene[] } {
+  const source = characters.find(ch => ch.name === previousName);
+  if (!source || !replacement.name.trim()) throw new Error("Selecione personagens válidos para a troca.");
+  if (characters.some(ch => ch.name.toLocaleLowerCase("pt-BR") === replacement.name.toLocaleLowerCase("pt-BR") && ch.name !== previousName))
+    throw new Error("Este personagem já participa do roteiro. Selecione outro para substituir.");
+  const replaceMention = (text: string) => {
+    // Replace only full names; never turn Mica into Micaela by substring replacement.
+    const escaped = previousName.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\export type StoryDialogue = { speaker: string; text: string };");
+    return text.replace(new RegExp("(^|[^\\p{L}\\p{N}_])(" + escaped + ")(?=$|[^\\p{L}\\p{N}_])", "gu"),
+      (_, prefix: string) => prefix + replacement.name);
+  };
+  return {
+    characters: characters.map(ch => ch.name === previousName ? { ...replacement } : ch),
+    scenes: scenes.map(scene => ({
+      ...scene,
+      characters: [...new Set(scene.characters.map(name => name === previousName ? replacement.name : name))],
+      dialogue: scene.dialogue.map(line => ({
+        speaker: line.speaker === previousName ? replacement.name : line.speaker,
+        text: replaceMention(line.text),
+      })),
+      title: replaceMention(scene.title),
+      setting: replaceMention(scene.setting),
+      action: replaceMention(scene.action),
+      transition: replaceMention(scene.transition),
+    })),
+  };
+}
+
 /** Parse a free-form multiline dialogue without rewriting the textarea during typing.
  * Incomplete lines are preserved in the editor and must be corrected before saving. */
 export function parseStoryDialogueDraft(raw: string): { dialogue: StoryDialogue[]; invalidLines: number[] } {
