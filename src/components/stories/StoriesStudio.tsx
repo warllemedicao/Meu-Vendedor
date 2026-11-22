@@ -1814,12 +1814,18 @@ export function StoriesStudio() {
                     Voltar para roteiro
                   </button>
                 </div>
-                {s.number < 12 && copiedScenePrompt === promptKey(s.number, chosenPlatform) && (
-                  <div className="border-t border-border pt-4" aria-label="Avançar para a próxima cena">
+                {s.number < 12 && (
+                  <div className="space-y-2 border-t border-border pt-4" aria-label="Avançar para a próxima cena">
                     <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
-                      disabled={busy} onClick={() => void advanceToNextScene(s.number)}>
+                      disabled={busy || copiedScenePrompt !== promptKey(s.number, chosenPlatform)}
+                      onClick={() => void advanceToNextScene(s.number)}>
                       Próxima cena — Cena {s.number + 1}
                     </button>
+                    {copiedScenePrompt !== promptKey(s.number, chosenPlatform) && (
+                      <p className="text-center text-xs text-muted" role="status">
+                        Gere e copie o prompt da cena {s.number} para liberar a próxima cena.
+                      </p>
+                    )}
                   </div>
                 )}
 
