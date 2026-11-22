@@ -130,8 +130,8 @@ test("local YouTube prompt separates setting, complete action and Portuguese dia
 test("YouTube references use accent-free downloaded filenames, not conflicting physical descriptions", () => {
   assert.equal(storyReferenceFileName("Tião", "private/123.png"), "Tiao.png");
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /FIRST attached image as the exact visual reference for Limonada \(Limonada\.png\)/);
-  assert.match(prompt.text, /SECOND attached image as the exact visual reference for Morcegão \(Morcegao\.png\)/);
+  assert.match(prompt.text, /Image 1 = Limonada/);
+  assert.match(prompt.text, /Image 2 = Morcegão/);
   assert.doesNotMatch(prompt.text, /Limão antropomórfico verde vivo|Personagem original escuro/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
 });
