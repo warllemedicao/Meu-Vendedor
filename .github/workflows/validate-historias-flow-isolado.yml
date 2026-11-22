@@ -1,0 +1,22 @@
+name: Validate isolated Histórias Flow (no deployment)
+on:
+  push:
+    branches:
+      - feat/historias-flow-isolado
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: node --experimental-strip-types --test tests/youtube-create-launch.test.mjs tests/robo-historia-flow-isolation.test.mjs
+      - run: npx tsc --noEmit
+      - run: npx eslint src/components/stories/StoriesStudio.tsx src/lib/stories/youtube-create-launch.ts

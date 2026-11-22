@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
+import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -136,6 +137,7 @@ export function StoriesStudio() {
   const [expandedScene, setExpandedScene] = useState(1);
   const [sceneWorkbenchStep, setSceneWorkbenchStep] = useState<"roteiro"|"personagens"|"prompt">("roteiro");
   const [copiedScenePrompt, setCopiedScenePrompt] = useState<string | null>(null);
+  const [youtubeReadyScene, setYoutubeReadyScene] = useState<number | null>(null);
   const stopSceneQueue = useRef(false);
   const startingScriptRef = useRef(false);
   const [error, setError] = useState("");
@@ -400,13 +402,28 @@ export function StoriesStudio() {
       setMessage("Prompt da cena " + sceneNumber + " copiado. Use Cena " + (sceneNumber + 1) + " para continuar.");
     } catch { setError("O navegador não conseguiu copiar o prompt. Confira a permissão da área de transferência."); }
   }
+  async function prepareYouTubeCreate(sceneNumber: number, prompt: string, images: { path: string; name: string }[]) {
+    if (countStoryPromptCharacters(prompt) > PLATFORM_GUIDES["youtube-create"].absoluteChars) {
+      setError("O prompt excede o limite de " + PLATFORM_GUIDES["youtube-create"].absoluteChars + " caracteres."); return;
+    }
+    setYoutubeReadyScene(null); setError("");
+    try { await navigator.clipboard.writeText(prompt); }
+    catch { setError("Não foi possível copiar o prompt."); return; }
+    for (const image of images.slice(0, 3)) {
+      await downloadReference(image.path, image.name);
+      await new Promise(resolve => window.setTimeout(resolve, 400));
+    }
+    setCopiedScenePrompt(promptKey(sceneNumber, "youtube-create"));
+    setYoutubeReadyScene(sceneNumber);
+    setMessage("Cena " + sceneNumber + " preparada. Anexe as imagens no YouTube Create e cole o prompt.");
+  }
   function selectWorkbenchScene(sceneNumber: number) {
     setExpandedScene(sceneNumber);
     setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
     setSceneWorkbenchStep("roteiro");
     setEditingCharacterIndex(null);
     setAddingCharacterImageIndex(null);
-    setCopiedScenePrompt(null);
+    setCopiedScenePrompt(null); setYoutubeReadyScene(null);
     setError("");
   }
   async function openProject(selected: Project, startAtFirstScene = false) {
@@ -1826,6 +1843,20 @@ export function StoriesStudio() {
                       Baixar imagem {imageIndex + 1} · {char.name}
                     </button>)}
                 </div>
+                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Gerar no YouTube Create">
+                  <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary w-full"}
+                    disabled={busy || !scenePromptText.trim() || countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES["youtube-create"].absoluteChars}
+                    onClick={() => void prepareYouTubeCreate(s.number, scenePromptText,
+                      s.characters.map(name => project.characters.find(char => char.name === name)).filter((char): char is Character => Boolean(char?.referenceImagePath)).map(char => ({ path: char.referenceImagePath!, name: char.name })))}>
+                    1. Preparar cena para o YouTube Create
+                  </button>
+                  {youtubeReadyScene === s.number && (() => { const launch = youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent); return <>
+                    <a href={launch.href} className={button + " block w-full text-center !bg-primary !text-primary-foreground !border-primary"}>2. {launch.label}</a>
+                    <p className="text-xs text-muted">{launch.kind === "desktop"
+                      ? "O YouTube Create é um aplicativo de celular. Abra este painel no celular para continuar."
+                      : "No app: crie um projeto, anexe até 3 imagens, cole o prompt e toque em gerar. Este botão não gera vídeo automaticamente."}</p>
+                  </>; })()}
+                </div>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
