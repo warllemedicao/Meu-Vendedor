@@ -23,28 +23,50 @@ def authorize(request, variable):
 
 @asynccontextmanager
 async def lifespan(app):
+    # Chrome starts as an independent OS process; Playwright only attaches
+    # afterward to provide the authenticated remote screen and input.
     display = subprocess.Popen(['Xvfb', ':99', '-screen', '0', '1280x900x24'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     os.environ['DISPLAY'] = ':99'
+    os.environ['LANG'] = 'pt_BR.UTF-8'
     await asyncio.sleep(.5)
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch(headless=False, channel='chrome', args=['--no-sandbox', '--disable-dev-shm-usage'])
-        context = await browser.new_context(viewport={'width':1280, 'height':900}, locale='pt-BR', accept_downloads=True, service_workers='block')
-        async def guard(route):
-            if allowed(route.request.url): await route.continue_()
-            else: await route.abort()
-        await context.route('**/*', guard)
-        page = await context.new_page()
-        app.state.context = context
-        app.state.page = page
-        app.state.lock = asyncio.Lock()
+    chrome = subprocess.Popen([
+        '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
+        '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
+        '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
+        '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
+    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        async with async_playwright() as pw:
+            browser = None
+            for _ in range(40):
+                if chrome.poll() is not None:
+                    raise RuntimeError('chrome_process_exited')
+                try:
+                    browser = await pw.chromium.connect_over_cdp('http://127.0.0.1:9222', timeout=1500)
+                    break
+                except Exception:
+                    await asyncio.sleep(.5)
+            if browser is None:
+                raise RuntimeError('chrome_cdp_not_ready')
+            try:
+                context = browser.contexts[0]
+                async def guard(route):
+                    if allowed(route.request.url): await route.continue_()
+                    else: await route.abort()
+                await context.route('**/*', guard)
+                app.state.context = context
+                app.state.page = context.pages[0] if context.pages else await context.new_page()
+                app.state.lock = asyncio.Lock()
+                yield
+            finally:
+                await browser.close()  # Disconnect the controller, not the Chrome process.
+    finally:
+        chrome.terminate()
         try:
-            await page.goto('https://flow.google.com/', wait_until='domcontentloaded', timeout=45000)
-        except Exception:
-            pass  # A navigation failure is inspected by the controller, never reported as connected.
-        yield
-        await context.close()
-        await browser.close()
-    display.terminate()
+            await asyncio.to_thread(chrome.wait, timeout=5)
+        except subprocess.TimeoutExpired:
+            chrome.kill()
+        display.terminate()
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
