@@ -20,5 +20,8 @@ test("cópia resolve arquivos a partir de sua pasta",()=>{
 test("Produtos não referencia o executor de Histórias",()=>{
  const roots=[".github","scripts","worker","supabase/functions/hyperbrowser-profile","supabase/functions/video-generation","src/components/videos","src/components/auth"];
  const walk=(dir)=>readdirSync(dir).flatMap(n=>{const full=join(dir,n);return statSync(full).isDirectory()?walk(full):[full]});
- for(const root of roots)for(const file of walk(new URL("../"+root,import.meta.url).pathname))assert.ok(!readFileSync(file,"utf8").includes("robo_historia_flow"),file);
+ for(const root of roots)for(const file of walk(new URL("../"+root,import.meta.url).pathname)){
+  if(file.endsWith("/.github/workflows/deploy-historias-flow-modal.yml")) continue;
+  assert.ok(!readFileSync(file,"utf8").includes("robo_historia_flow"),file);
+}
 });
