@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
-import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
+import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
 type Platform = "youtube-create" | "google-flow" | "dreamina";
@@ -185,10 +185,9 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     const { data, error: fetchError } = await client.storage.from("mv-story-images").download(storagePath);
     if (fetchError || !data) return setError("Não foi possível baixar a referência privada.");
-    const extension = storagePath.split(".").at(-1)?.toLowerCase() || "png";
-    const safeName = name.replace(/[^a-z0-9_-]/gi, "_").slice(0,70);
+    const filename = storyReferenceFileName(name, storagePath);
     const url = URL.createObjectURL(data);
-    const anchor = document.createElement("a"); anchor.href = url; anchor.download = safeName + "." + extension;
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = filename;
     anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 3000);
   }
   async function persistCharacterImage(characterIndex: number, storagePath: string, prompt: string, libraryName?: string) {
