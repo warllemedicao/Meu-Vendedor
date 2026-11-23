@@ -61,3 +61,18 @@ test("A visualização não encerra o Chrome ao mudar seu tamanho", () => {
   assert.ok(!ui.includes("onClick={() => setViewerExpanded"));
   assert.match(ui, /Encerrar e salvar login/);
 });
+
+test("Relatório diferencia clique solicitado, navegação e erro 409 específico", () => {
+  const bridge = read("executors/historia_flow/compat_control.py");
+  const edge = read("supabase/functions/hist-flow-browser/index.ts");
+  const frontend = read("src/components/auth/FlowBrowserAccounts.tsx");
+  assert.match(bridge, /recent_stage_events/);
+  assert.match(bridge, /stage_diagnostic/);
+  assert.match(bridge, /flow_project_not_active/);
+  assert.match(bridge, /new_project_button_not_found/);
+  assert.match(edge, /lastAction/);
+  assert.match(edge, /failed:/);
+  assert.match(frontend, /Última ação registrada/);
+  assert.match(frontend, /isso não prova um clique errado/);
+  assert.match(frontend, /marcou tentativa de clique/);
+});

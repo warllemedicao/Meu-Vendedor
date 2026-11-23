@@ -7,6 +7,48 @@ import { Clapperboard, Film } from "lucide-react";
 
 type FlowModule = "products" | "stories";
 
+/** Event labels express observations, not proof that a click actually landed. */
+const flowEventLabels: Record<string, string> = {
+  stage_started: "Iniciou a preparação da cena",
+  click_new_project: "Localizou Novo projeto e marcou tentativa de clique (ainda não confirma abertura)",
+  click_prompt: "Localizou o campo de prompt e marcou tentativa de clique",
+  stage_prompt_filled: "Preencheu o prompt",
+  click_add_elements: "Tentou abrir Adicionar elementos",
+  click_upload: "Tentou enviar as imagens",
+  click_rights: "Tentou confirmar os direitos das imagens",
+  click_reference: "Tentou selecionar uma imagem de referência",
+  click_include: "Tentou incluir referências no comando",
+  click_settings: "Tentou configurar a geração",
+  click_generate: "Tentou iniciar a geração",
+  reference_wait_started: "Aguardando referências",
+  reference_click_confirmed: "Seleção de referência confirmada pelo robô",
+  reference_selection_finished: "Seleção de referências encerrada",
+  include_button_ready: "Botão Incluir no comando disponível",
+  stage_failed: "A preparação encontrou uma falha",
+  stage_completed: "Preparação concluída",
+};
+const flowPhaseLabels: Record<string, string> = {
+  new_project_locator: "Localização do botão Novo projeto",
+  project_navigation: "Abertura e confirmação do projeto",
+  flow_tab: "Identificação da aba Google Flow",
+  prompt_locator: "Localização do campo de prompt",
+  prompt: "Preenchimento do prompt",
+  references_or_settings: "Referências ou configurações",
+  settings: "Configurações de geração",
+  generation: "Geração",
+  project_discovery: "Identificação do projeto",
+};
+const flowFailureLabels: Record<string, string> = {
+  new_project_button_not_found: "O robô não encontrou um botão Novo projeto válido. Investigar seletor e estado da página.",
+  flow_project_not_active: "O robô não confirmou a abertura do editor após a tentativa de Novo projeto. Investigar navegação e carregamento; isso não prova um clique errado.",
+  flow_page_not_active: "Nenhuma aba Google Flow foi identificada.",
+  prompt_field_not_unique: "O editor abriu, mas o campo de prompt não foi identificado de maneira única.",
+  flow_interaction_failed: "Ocorreu uma falha não classificada na interação. Confira a última ação registrada.",
+  hist_flow_native_operation_failed: "O controlador devolveu um erro não reconhecido. É necessário consultar os logs do Modal.",
+  browser_not_running: "O Chrome não estava em execução.",
+};
+
+
 /** Product and story sessions must never share an executor or browser profile. */
 export function FlowBrowserAccounts() {
   const [module, setModule] = useState<FlowModule>("products");
@@ -120,7 +162,7 @@ export function FlowBrowserAccounts() {
       }));
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string; events?: Array<{code:string;reason?:string;images?:number;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;visibleImages?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean}> }>("hist-flow-browser", {
+      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; failed?: boolean; lastAction?: string | null; detail?: string; events?: Array<{code:string;at?:number;reason?:string;images?:number;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;visibleImages?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean}> }>("hist-flow-browser", {
         body: { action: "run-test", prompt: robotPrompt.trim(), images, imageRightsConfirmed: true, generateConfirmed: true }
       });
       let result = data;
@@ -132,8 +174,37 @@ export function FlowBrowserAccounts() {
         const suffix = response?.executorStatus ? ` (Modal HTTP ${response.executorStatus}${response.executorDetail ? `, ${response.executorDetail}` : ""})` : "";
         throw new Error((response?.executorDetail || result?.detail || result?.error || "O teste não retornou resposta.") + suffix);
       }
-      setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") + (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "") + (e.status ? " [" + e.status + "]" : "") + (typeof e.expected === "number" ? " esperadas=" + e.expected : "") + (typeof e.selectedExpected === "number" ? " selecionadas=" + e.selectedExpected : "") + (typeof e.attachmentMatches === "number" ? " anexos_detectados=" + e.attachmentMatches : "") + (typeof e.visibleImages === "number" ? " miniaturas_visíveis=" + e.visibleImages : "") + (typeof e.referencesIncluded === "boolean" ? " incluídas=" + e.referencesIncluded : "") + (typeof e.referencesVerified === "boolean" ? " verificadas=" + e.referencesVerified : "") + (typeof e.composerFound === "boolean" ? " editor_detectado=" + e.composerFound : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
-      setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste interrompido na etapa: " + (result.stage || "não informada") + (result.detail ? ". Motivo: " + result.detail : "") + ". Confira o Chrome.");
+      const recorded = (result.events || []).map(e =>
+        (typeof e.at === "number" ? "[" + new Date(e.at * 1000).toLocaleTimeString("pt-BR") + "] " : "") +
+        (flowEventLabels[e.code] || e.code) + " [" + e.code + "]" +
+        (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") +
+        (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "") +
+        (e.status ? " [" + e.status + "]" : "") +
+        (typeof e.expected === "number" ? " esperadas=" + e.expected : "") +
+        (typeof e.selectedExpected === "number" ? " selecionadas=" + e.selectedExpected : "") +
+        (typeof e.attachmentMatches === "number" ? " anexos_detectados=" + e.attachmentMatches : "") +
+        (typeof e.visibleImages === "number" ? " miniaturas_visíveis=" + e.visibleImages : "") +
+        (typeof e.referencesIncluded === "boolean" ? " incluídas=" + e.referencesIncluded : "") +
+        (typeof e.referencesVerified === "boolean" ? " verificadas=" + e.referencesVerified : "") +
+        (typeof e.composerFound === "boolean" ? " editor_detectado=" + e.composerFound : "")
+      );
+      const phase = flowPhaseLabels[result.stage || ""] || result.stage || "não identificada";
+      const failure = result.detail ? (flowFailureLabels[result.detail] || result.detail) : "Sem código de falha";
+      setRobotLog(current => [
+        ...current, ...recorded,
+        ...(result.lastAction ? ["Última ação registrada: " + (flowEventLabels[result.lastAction] || result.lastAction) + " [" + result.lastAction + "]"] : []),
+        "Etapa alcançada: " + phase,
+        result.failed
+          ? "FALHA IDENTIFICADA: " + failure + (result.detail ? " [" + result.detail + "]" : "")
+          : result.generated
+            ? "Geração acionada"
+            : "Preparação finalizada sem comprovação de vídeo: " + (result.detail || "sem confirmação"),
+      ]);
+      setMessage(result.failed
+        ? "Falha na etapa: " + phase + ". " + failure
+        : result.generated
+          ? "Robô acionou a geração. Confira o Chrome de Histórias."
+          : "Preparação retornou: " + phase + ". " + (result.detail || "Sem geração confirmada") + ".");
     } catch (e) { const reason = e instanceof Error ? e.message : "Falha no teste."; setRobotLog(current => [...current, "Falha de comunicação: " + reason]); setMessage(reason); }
     finally { setBusy(false); }
   }
