@@ -123,7 +123,7 @@ export function FlowBrowserAccounts() {
       }));
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string; events?: Array<{code:string;reason?:string;images?:number}> }>("hist-flow-browser", {
+      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string; events?: Array<{code:string;reason?:string;images?:number;verified?:boolean}> }>("hist-flow-browser", {
         body: { action: "run-test", prompt: robotPrompt.trim(), images, imageRightsConfirmed: true, generateConfirmed: true }
       });
       let result = data;
@@ -131,7 +131,7 @@ export function FlowBrowserAccounts() {
         try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve error. */ }
       }
       if (error || !result || result.error) throw new Error(result?.detail || result?.error || "O teste não retornou resposta.");
-      setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
+      setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") + (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
       setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste interrompido na etapa: " + (result.stage || "não informada") + (result.detail ? ". Motivo: " + result.detail : "") + ". Confira o Chrome.");
     } catch (e) { const reason = e instanceof Error ? e.message : "Falha no teste."; setRobotLog(current => [...current, "Falha de comunicação: " + reason]); setMessage(reason); }
     finally { setBusy(false); }
@@ -185,7 +185,7 @@ export function FlowBrowserAccounts() {
           <ol className="mt-2 max-h-60 list-decimal space-y-1 overflow-auto pl-5 font-mono text-xs" aria-live="polite">
             {robotLog.map((event, index) => <li key={index}>{event}</li>)}
           </ol>
-          <button type="button" className="mt-2 rounded border border-border px-2 py-1 text-xs" onClick={() => void navigator.clipboard.writeText(robotLog.join("\\n"))}>Copiar relatório</button>
+          <button type="button" className="mt-2 rounded border border-border px-2 py-1 text-xs" onClick={() => void navigator.clipboard.writeText(robotLog.join("\n"))}>Copiar relatório</button>
         </details>}
         {message && <p role="status" className="text-sm">{message}</p>}
         {viewUrl && <div className="space-y-2">
