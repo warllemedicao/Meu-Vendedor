@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["MV_BROWSER_CONTROL_SECRET"] = "unit-test-hist-flow-control-only-01234567890"
 os.environ["MV_BROWSER_PUBLIC_ORIGIN"] = "https://historia.example.modal.run"
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, HTTPException
 from fastapi.testclient import TestClient
 from compat_control import register_compat
 
@@ -29,6 +29,8 @@ class BridgeTests(unittest.TestCase):
         self.app = FastAPI()
         self.running = {"value": False}
         self.submitted = {"value": False}
+        self.stage_failure = None
+        self.stage_events = [{"code": "stage_started"}]
 
         @self.app.get("/health")
         async def health():
@@ -45,7 +47,7 @@ class BridgeTests(unittest.TestCase):
 
         @self.app.get("/session/status")
         async def status():
-            return {"running": self.running["value"], "diagnostics": {"events": [{"code": "stage_started"}]}}
+            return {"running": self.running["value"], "diagnostics": {"events": self.stage_events}}
 
         @self.app.get("/session/inspect")
         async def inspect():
@@ -54,6 +56,8 @@ class BridgeTests(unittest.TestCase):
         @self.app.post("/session/stage")
         async def stage(request: Request):
             data = await request.json()
+            if self.stage_failure:
+                raise HTTPException(409, self.stage_failure)
             self.submitted["value"] = data["imageRightsConfirmed"] is True
             return {"generationStarted": True, "referencesIncluded": True}
 
@@ -107,6 +111,47 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(saved["loginSaved"])
         self.assertFalse(saved["active"])
         self.assertFalse(self.running["value"])
+
+    def test_failure_reports_original_code_click_trace_and_navigation_phase(self):
+        self.request("start")
+        self.stage_failure = "flow_project_not_active"
+        self.stage_events = [
+            {"code": "stage_started", "at": 1795474080},
+            {"code": "click_new_project", "at": 1795474081},
+            {"code": "stage_failed", "at": 1795474086},
+        ]
+        result = self.request("run-test", prompt="Cena teste", images=[],
+                              generateConfirmed=True).json()
+        self.assertTrue(result["failed"])
+        self.assertEqual(result["stage"], "project_navigation")
+        self.assertEqual(result["detail"], "flow_project_not_active")
+        self.assertEqual(result["lastAction"], "click_new_project")
+        self.assertEqual([e["code"] for e in result["events"]],
+                         ["stage_started", "click_new_project", "stage_failed"])
+        self.assertFalse(result["generated"])
+        self.assertNotIn(os.environ["MV_BROWSER_CONTROL_SECRET"], str(result))
+
+    def test_failure_before_new_project_click_reports_locator(self):
+        self.request("start")
+        self.stage_failure = "new_project_button_not_found"
+        self.stage_events = [
+            {"code": "stage_started"},
+            {"code": "stage_failed"},
+        ]
+        result = self.request("run-test", prompt="Cena teste", images=[],
+                              generateConfirmed=True).json()
+        self.assertTrue(result["failed"])
+        self.assertEqual(result["stage"], "new_project_locator")
+        self.assertEqual(result["detail"], "new_project_button_not_found")
+        self.assertIsNone(result["lastAction"])
+
+    def test_unrecognized_native_error_remains_redacted(self):
+        self.request("start")
+        self.stage_failure = "private_google_account@example.test"
+        result = self.request("run-test", prompt="Cena teste", images=[],
+                              generateConfirmed=True).json()
+        self.assertEqual(result["detail"], "hist_flow_native_operation_failed")
+        self.assertNotIn("private_google_account", str(result))
 
 
 if __name__ == "__main__":

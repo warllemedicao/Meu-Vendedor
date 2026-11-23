@@ -1,3 +1,12 @@
+
+## 23/11/2026 — Rastreio de cliques do robô Histórias: 409 com código da etapa
+
+- A falha relatada `hist_flow_native_operation_failed (Modal HTTP 409)` ocorre depois que a Edge Function recebe um 409 do Modal. O controlador treinado em `executors/historia_flow/app.py` retorna códigos específicos (`new_project_button_not_found`, `flow_project_not_active`, `prompt_field_not_unique`, `flow_interaction_failed` etc.) e mantém últimos eventos `stage_started`, `click_new_project`, `stage_failed`. A ponte anterior descartava os códigos sem prefixo `flow_` e interrompia a leitura do histórico quando a etapa falhava.
+- Mudança SOMENTE na ponte `compat_control.py`, Edge Function `hist-flow-browser` e painel `FlowBrowserAccounts.tsx`: allowlist explícita dos códigos do treinamento; em erro consulta `/session/status`, entrega eventos sanitizados, `lastAction`, `stage`, `failed`, `detail` com resposta estruturada (sem HTTP 502 genérico para falhas controladas). Relatório legível em português, preservando código, horário e a distinção entre tentativa de clique e clique efetivamente confirmado.
+- `click_new_project` é emitido ANTES de `candidate.click()`, logo não significa que o clique ocorreu com sucesso. `flow_project_not_active` significa que o editor não foi confirmado após tentativa; pode decorrer de carregamento, mudança de interface, seleção, nova aba ou timeout. O iframe do Meu Vendedor **não** determina o viewport CDP da sessão.
+- Testes simulam falha antes de localizar o botão, erro de navegação depois de marcar clique, e sanitização de mensagens potencialmente sensíveis. Código treinado, módulos `single_image.py`, `two_images.py`, `three_images.py`, perfis Google e Produto mantidos.
+- Evidência externa: Supabase `hist-flow-browser` retornou HTTP 502 em 23/11/2026 22:48:33Z, após resposta 200 às 22:47:35Z. Os logs do Supabase não identificam qual seletor falhou; a instrumentação detalhada ainda depende de novo teste controlado na conta autorizada.
+- Estado de entrega: código em branch `fix/hist-flow-409-click-trace-20261123`; não considerar implementado/publicado antes dos workflows de CI, deploy do Modal isolado, função Supabase e frontend Cloudflare. Nenhuma geração foi iniciada nesta correção.
 ## 23/11/2026 — Corrigir encaixe do navegador e restaurar Google Flow no Início
 
 - Pedido: remover o botão de ampliação introduzido por engano e enquadrar a tela do navegador no retângulo original; restabelecer Google Flow na página Início; não encerrar sessão sem ação explícita e nunca apagar login Google por limpeza de cache.
