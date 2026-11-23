@@ -11,7 +11,7 @@ import modal
 app = modal.App('meu-vendedor-historia-flow')
 image = (modal.Image.debian_slim(python_version='3.12')
          .apt_install('xvfb')
-         .pip_install('playwright==1.56.0', 'fastapi==0.115.12', 'uvicorn==0.34.2', 'httpx==0.28.1')
+         .pip_install('playwright==1.56.0', 'fastapi==0.115.12', 'uvicorn==0.34.2', 'httpx==0.28.1', 'cryptography==46.0.3')
          .run_commands(
              'playwright install-deps chromium',
              'apt-get update && apt-get install -y wget gnupg ca-certificates',
@@ -22,6 +22,7 @@ image = (modal.Image.debian_slim(python_version='3.12')
          .add_local_dir(Path(__file__).parent, remote_path='/opt/flow', copy=True)
          .run_commands("test -x /usr/bin/google-chrome-stable && grep -Fq \"'/usr/bin/google-chrome-stable'\" /opt/flow/browser.py && grep -Fq 'connect_over_cdp' /opt/flow/browser.py"))
 sessions = modal.Dict.from_name('mv-historia-flow-browser-sessions', create_if_missing=True)
+login_vault = modal.Dict.from_name('mv-historia-flow-encrypted-google-sessions', create_if_missing=True)
 
 @app.function(image=image, secrets=[modal.Secret.from_name('mv-historia-flow-control')], timeout=120,
               min_containers=0, max_containers=2, scaledown_window=30)
@@ -32,6 +33,9 @@ def gateway():
     import asyncio
     import httpx
     import sys
+    import base64
+    import json
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     from fastapi import FastAPI, Request, HTTPException
     # add_local_dir places helpers here in the Modal image.
     sys.path.insert(0, '/opt/flow')
@@ -507,6 +511,36 @@ def gateway():
             await flush_telemetry(reason)
             raise HTTPException(502, {'code': reason, 'diagnostics': trace.report(reason)})
 
+    def vault_cipher(user_key):
+        secret = os.environ.get('MV_FLOW_EXECUTOR_SECRET', '')
+        return AESGCM(hashlib.sha256(('historias-google-vault-v1:' + user_key + ':' + secret).encode()).digest())
+
+    async def store_google_cookies(user_key, cookies):
+        if not isinstance(cookies, list) or len(cookies) > 500:
+            raise HTTPException(400, 'invalid_google_session')
+        filtered = [c for c in cookies if isinstance(c, dict) and (
+            str(c.get('domain', '')).lstrip('.') == 'google.com' or
+            str(c.get('domain', '')).lstrip('.').endswith('.google.com') or
+            str(c.get('domain', '')).lstrip('.') == 'labs.google'
+        )]
+        payload = json.dumps(filtered, separators=(',', ':')).encode()
+        if len(payload) > 100000:
+            raise HTTPException(413, 'google_session_too_large')
+        nonce = secrets.token_bytes(12)
+        ciphertext = vault_cipher(user_key).encrypt(nonce, payload, user_key.encode())
+        await login_vault.put.aio(user_key, base64.b64encode(nonce + ciphertext).decode())
+        return len(filtered)
+
+    async def load_google_cookies(user_key):
+        stored = await login_vault.get.aio(user_key, None)
+        if not stored:
+            return []
+        try:
+            raw = base64.b64decode(stored, validate=True)
+            return json.loads(vault_cipher(user_key).decrypt(raw[:12], raw[12:], user_key.encode()))
+        except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+            raise HTTPException(503, 'google_session_restore_failed') from None
+
     @api.post('/control')
     async def control(request: Request):
         expected = os.environ.get('MV_FLOW_EXECUTOR_SECRET','')
@@ -535,6 +569,14 @@ def gateway():
                 # Preserve references on transient provider failure; do not launch duplicates.
                 raise HTTPException(503,'executor_session_check_failed')
         if action=='disconnect':
+            if row:
+                try:
+                    async with httpx.AsyncClient(timeout=20) as save_client:
+                        saved = await save_client.post(row['url']+'/rpc', headers={'Authorization':'Bearer '+row['control']}, json={'action':'save'}, timeout=18)
+                        if saved.status_code == 200:
+                            await store_google_cookies(user_key, saved.json().get('cookies', []))
+                except Exception:
+                    print('hist_google_session_disconnect_save_failed', flush=True)
             if sandbox:
                 await sandbox.terminate.aio()
                 await sessions.pop.aio(user_key,None)
@@ -563,7 +605,7 @@ def gateway():
                     else:
                         print('hist_browser_health_timeout attempts=65', flush=True)
                         raise RuntimeError('browser_start_timeout')
-                    cookies=body.get('cookies')
+                    cookies=await load_google_cookies(user_key)
                     if cookies:
                         response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'restore','cookies':cookies})
                         if response.status_code!=200: raise RuntimeError('browser_restore_failed')
@@ -591,6 +633,12 @@ def gateway():
                     rpc_body.update({key:body.get(key) for key in ('prompt','images','imageRightsConfirmed','generateConfirmed')})
                 response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json=rpc_body,timeout=105 if action=='run-test' else 65)
                 if response.status_code!=200 or len(response.content)>140000: raise HTTPException(503,'browser_inspection_failed')
-                result.update(response.json())
+                payload = response.json()
+                if action == 'save':
+                    count = await store_google_cookies(user_key, payload.get('cookies', []))
+                    result['loginSaved'] = True
+                    result['cookieCount'] = count
+                else:
+                    result.update(payload)
             return result
     return api
