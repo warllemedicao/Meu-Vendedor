@@ -28,3 +28,7 @@ python -m compileall -q executors/historia_flow
 
 ## Ponte de compatibilidade (somente interface)
 `compat_control.py` expõe a API antiga `POST /control` e a entrada `/view`, mapeando-as para o serviço original, sem modificar `app.py`. A ponte fixa o primeiro `userKey` autorizado em arquivo privado do volume, bloqueando outros usuários. O comando Salvar encerra o Chrome e confirma persistência pelo Volume; não existe mais autosave em 45 segundos. A geração é reportada apenas como submetida, nunca como MP4 concluído. Testar em Modal antes de ativar a publicação manual.
+
+## Publicação da reconstrução (2026-11-23)
+
+A função Modal será denominada `gateway` para preservar o endereço de Histórias previamente confirmado pelo usuário: `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run`. Não adicionar Secret de origem no GitHub; a origem é pública e consta somente no workflow de Histórias. Reaproveitar exclusivamente os três Secrets existentes `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET` e `HIST_FLOW_EXECUTOR_SECRET`. O deploy executa testes de fidelidade e verifica que `/control` responde HTTP 401 sem autorização. Validação pública 401 não substitui teste com login e vídeo.

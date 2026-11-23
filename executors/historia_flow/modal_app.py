@@ -32,7 +32,7 @@ profile_volume = modal.Volume.from_name("mv-historia-flow-profile", create_if_mi
 )
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
-def browser_gateway():
+def gateway():
     """All public requests are gated by the app's bearer or one-time view ticket."""
     import subprocess
     import sys

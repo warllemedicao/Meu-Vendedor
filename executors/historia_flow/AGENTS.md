@@ -20,3 +20,6 @@ O teste herdado `tests/test_api.py` foi ajustado somente na asserção do nome d
 
 ## Compatibilidade
 Qualquer adaptação de API deve ficar em `compat_control.py`, não em `app.py` ou `flow_references/`. A ponte /control está sujeita a teste de autenticação, pinning de usuário e integração real antes de deploy. O salvamento explícito encerra a sessão ativa. Não habilitar autosave periódico que finalize o Chrome durante a geração.
+
+## Deploy sem novos Secrets
+O workflow isolado usa a origem HTTPS pública verificada da função `gateway` e apenas os três Secrets de repositório existentes. Não criar ou copiar credenciais para Markdown. Se mudar URL/região do Modal, interromper deploy e revalidar o contrato antes de editar Supabase.
