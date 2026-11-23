@@ -226,20 +226,46 @@ async def run_trained_flow(page, body):
             await page.wait_for_url('**/project/**',timeout=15000)
         except Exception:
             raise HTTPException(409,'flow_project_not_active')
-    fields=[]
-    for attempt in range(20):
-        fields=[]
+    # Resolve the actual editable prompt, not duplicate wrapper textboxes.
+    # Do not touch the independent 1/2/3-image upload sequence below.
+    prompt_field = None
+    prompt_diagnostic = 'prompt_field_not_found'
+    for attempt in range(30):
+        candidates = []
         for frame in page.frames[:8]:
-            locator=frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-            for idx in range(min(await locator.count(),30)):
-                field=locator.nth(idx)
-                if not await field.is_visible(): continue
-                metadata=await field.evaluate("el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder'),el.getAttribute('data-testid')].filter(Boolean).join(' ')")
-                if re.search('o que você quer criar|what do you want to create',metadata or '',re.I): fields.append(field)
-        if len(fields)==1: break
+            locator = frame.locator(
+                '[contenteditable="true"], textarea, [role="textbox"], input[type="text"]'
+            )
+            for idx in range(min(await locator.count(), 40)):
+                field = locator.nth(idx)
+                if not await field.is_visible() or not await field.is_enabled():
+                    continue
+                info = await field.evaluate("""el => {
+                    const a = [el.getAttribute('aria-label'), el.getAttribute('data-placeholder'),
+                      el.getAttribute('placeholder'), el.getAttribute('data-testid'),
+                      el.getAttribute('aria-placeholder')].filter(Boolean).join(' ');
+                    const rect = el.getBoundingClientRect();
+                    return { label:a, editable:el.matches('textarea,[contenteditable="true"],input[type="text"]'),
+                      area:rect.width*rect.height, nested:!!el.querySelector('[contenteditable="true"],textarea') };
+                }""")
+                if info['area'] < 100 or info['nested']:
+                    continue
+                label = info['label']
+                if re.search(r'o que voc[eê] quer criar|what do you want to create|descreva (?:seu|o) v[ií]deo|describe your video', label, re.I):
+                    candidates.append((field, 2 if info['editable'] else 1))
+        # Prefer a unique directly editable node over role=textbox wrappers.
+        direct = [field for field, priority in candidates if priority == 2]
+        selected = direct if direct else [field for field, _ in candidates]
+        if len(selected) == 1:
+            prompt_field = selected[0]
+            break
+        prompt_diagnostic = 'prompt_field_ambiguous' if len(selected) > 1 else 'prompt_field_not_found'
         await page.wait_for_timeout(500)
-    if len(fields)!=1: raise HTTPException(409,'prompt_field_not_unique')
-    await fields[0].fill(prompt.strip(),timeout=8000)
+    if prompt_field is None:
+        print('hist_prompt_locator_failed reason=' + prompt_diagnostic, flush=True)
+        raise HTTPException(409, prompt_diagnostic)
+    await prompt_field.fill(prompt.strip(), timeout=8000)
+    fields = [prompt_field]
     if image_files:
         async def upload():
             # Keep the trained Produtos selector order and file-input fallback.
