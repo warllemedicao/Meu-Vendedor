@@ -35,3 +35,8 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - **Impacto conhecido**: a restauração de `browser.py` remove temporariamente a ação de teste `run-test` que havia sido acrescentada depois; a interface ainda contém o botão, mas esse fluxo não deve ser considerado funcional até nova integração validada. O login Google também não fica garantidamente persistido entre Sandboxes nesta reversão; a recuperação da abertura vem primeiro.
 - Não foi realizada exclusão de volumes nem de dados anteriores. Não alterar arquivos do robô de Produtos.
 - **Validação pendente**: GitHub Action de deploy e, principalmente, abertura real do Chrome pelo usuário. Se ainda houver timeout, coletar logs do Sandbox para identificar a etapa de boot.
+
+## 22/11/2026 — Zoom do navegador em 90%
+- Solicitação: reduzir zoom do Chrome de Histórias para 90%.
+- Commit `f07a2fb5`: adicionada uma única tecla `Control+-` após a criação da página no `browser.py` (Chrome 100% → 90%). Sem mudanças no tamanho do Xvfb, captura remota, volume ou robô de Produtos.
+- Pendente confirmar visualmente após deploy; atalho depende de o Chrome iniciar no zoom padrão.
