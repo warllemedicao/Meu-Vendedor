@@ -70,3 +70,8 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - A persistência depende de confirmação real de commit do volume Modal e de teste de reabertura; não foi validada em sessão autenticada. Encerramento abrupto ou expiração sem Encerrar podem não salvar alterações recentes.
 - `view.html`: imagem remota ajustada para caber em 100dvh, evitando barra de rolagem externa para visualizar o botão Novo projeto. Mapeamento de cliques mantém coordenadas calculadas a partir da imagem real; robô de Produtos intocado.
 - É necessário validar deploy Modal e teste real de login/reabertura e botão Novo projeto antes de considerar concluído.
+
+## 23/11/2026 — Zoom Histórias ajustado para 90%
+- A pedido do usuário, alterado somente o zoom do conteúdo do Flow de Histórias de 80% para 90% (`browser.py`).
+- Mantido o enquadramento automático da tela remota (`view.html`), sem alterar coordenadas de cliques, perfil Google ou robô de Produtos.
+- Commit: `81251edc`. Validar publicação Modal e visualização antes de considerar concluído.
