@@ -27,3 +27,11 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Commit `91202729`: telemetria de inicialização sem dados sensíveis (`display_ready`, `chrome_launched`, `cdp_connected`, `route_ready`, `browser_ready`), timeout de 8s para operações Playwright críticas e restauração de cookies. O processo do Chrome continua em perfil local, com sessão salva em volume por usuário.
 - Commit `5146706b`: janela de saúde ampliada para 65 tentativas e log fixo de timeout. **Não há confirmação de que a falha tenha sido resolvida**; é necessário observar a execução real e logs do Modal.
 - Não alterar Produtos. Nunca registrar cookies ou tokens nos logs.
+
+## 22/11/2026 — Reversão para a versão comprovadamente funcional
+- Comparação direta no GitHub: commit `ca35a460` tinha `browser.py` com `--user-data-dir=/tmp/historias-chrome-profile` e `modal_app.py` **sem volume Modal**. A abertura do Chrome e cliques tinham sido confirmados pelo usuário nessa fase.
+- Commit `403f99de` introduziu a montagem `volumes={'/persist': ...}` e mudou o perfil Chrome para `/persist/chrome-profile`. Após a alteração, o usuário começou a reportar `browser_start_failed` e `browser_start_timeout`; os builds verdes não comprovavam a inicialização real.
+- **Correção de recuperação**: commit `1507e858` restaurou integralmente `executors/robo_historia_flow/browser.py` ao conteúdo da versão funcional `ca35a460`. Commit `05832a5a` removeu a montagem de Volume da criação de Sandbox no `modal_app.py`.
+- **Impacto conhecido**: a restauração de `browser.py` remove temporariamente a ação de teste `run-test` que havia sido acrescentada depois; a interface ainda contém o botão, mas esse fluxo não deve ser considerado funcional até nova integração validada. O login Google também não fica garantidamente persistido entre Sandboxes nesta reversão; a recuperação da abertura vem primeiro.
+- Não foi realizada exclusão de volumes nem de dados anteriores. Não alterar arquivos do robô de Produtos.
+- **Validação pendente**: GitHub Action de deploy e, principalmente, abertura real do Chrome pelo usuário. Se ainda houver timeout, coletar logs do Sandbox para identificar a etapa de boot.
