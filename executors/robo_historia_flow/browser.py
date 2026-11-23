@@ -372,7 +372,9 @@ async def run_trained_flow(page, body):
             if not accepted: break
             await page.wait_for_timeout(350)
         await wait_for_images(page,image_files,trace)
+        robot_event('references_verification_started', images=len(image_files))
         references=await include_references(page,image_files,fields[0],trace)
+        robot_event('references_verification_result', verified=bool(references.get('verified')), reason=references.get('errorCode') or 'ok')
         # The Histórias test must never spend generation credits with missing
         # references; the diagnostic result is authoritative for this batch.
         if references.get('verified') is not True:
