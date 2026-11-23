@@ -301,6 +301,14 @@ async def run_trained_flow(page, body):
             await page.wait_for_timeout(350)
         await wait_for_images(page,image_files,trace)
         references=await include_references(page,image_files,fields[0],trace)
+        # The Histórias test must never spend generation credits with missing
+        # references; the diagnostic result is authoritative for this batch.
+        if references.get('verified') is not True:
+            return {
+                'stage':'references','generated':False,
+                'detail':references.get('errorCode') or 'flow_references_not_verified',
+                'expectedImages':len(image_files),'referencesVerified':False,
+            }
     else: references={'verified':True}
     settings=await inspect_settings(page,trace)
     if settings.get('vertical916') is not True or settings.get('singleOutput') is not True or settings.get('errorCode'):
