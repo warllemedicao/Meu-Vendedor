@@ -282,7 +282,20 @@ async def run_trained_flow(page, body):
                 for frame in page.frames[:8]:
                     dialog=frame.get_by_text('Direitos de uso desta imagem',exact=False)
                     if await dialog.count() and await dialog.first.is_visible():
-                        agree=frame.get_by_role('button',name=re.compile(r'^\\s*Concordo\\s*        await wait_for_images(page,image_files,trace)
+                        agree=frame.get_by_role('button',name=re.compile(r'^\\s*Concordo\\s*$',re.I))
+                        if await agree.count()==1 and await agree.is_visible():
+                            await agree.click(timeout=5000)
+                            accepted=True
+                            rights_accepted+=1
+                            trace.event('rights',accepted=rights_accepted)
+                        else:
+                            raise HTTPException(409,'image_rights_dialog_unresolved')
+                        break
+                if accepted: break
+                await page.wait_for_timeout(350)
+            if not accepted: break
+            await page.wait_for_timeout(350)
+        await wait_for_images(page,image_files,trace)
         references=await include_references(page,image_files,fields[0],trace)
     else: references={'verified':True}
     settings=await inspect_settings(page,trace)
