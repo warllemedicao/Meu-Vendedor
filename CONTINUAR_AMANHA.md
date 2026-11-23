@@ -1,3 +1,10 @@
+## 23/11/2026 — Histórias Flow: cópia e adaptador criados, publicação bloqueada
+
+- Branch `feat/historias-flow-copia-fiel-20261123`; diretório `executors/historia_flow/` preserva os módulos treinados originais e hashes `PARIDADE.json`. Pasta antiga removida **só nessa branch**, não na produção.
+- Compatibilidade `compat_control.py` adicionada como ponte para `hist-flow-browser`. Nunca modificar `app.py` ou `flow_references/` para ajustar API. Login salva ao encerrar o Chrome; autosave da interface Histórias foi retirado.
+- CI Python paridade/ponte e Node isolamento aprovado em `45234329130`. Confirmar CI com TypeScript/lint na execução subsequente.
+- **Bloqueios restantes:** não foi realizado deploy do Modal novo; cadastrar origem `HIST_FLOW_BROWSER_PUBLIC_ORIGIN` em GitHub e conferir `HIST_FLOW_EXECUTOR_URL` do Supabase. Não liberar `HIST_FLOW_MIGRATION_APPROVED` antes de validar a URL final, acesso, autenticação, perfil persistente e 1/2/3 imagens no Flow. Nenhum MP4 real confirmado.
+
 ## 23/11/2026 — Continuação: migração segura do robô treinado para Histórias
 
 - Nova branch isolada: `feat/historias-flow-copia-fiel-20261123`. Código treinado foi copiado de `feat/navegador-proprio-chromium:browser-service/` (commit `8e661568685358f4ec25d91eaa645119407076e2`) para `executors/historia_flow/`; comparar hashes em `PARIDADE.json` e testes. A antiga pasta `executors/robo_historia_flow/` foi removida apenas nesta branch.

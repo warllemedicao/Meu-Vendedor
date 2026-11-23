@@ -1,3 +1,11 @@
+## 23/11/2026 — Ponte de compatibilidade do Histórias Flow em branch isolada (sem publicação real)
+
+- A cópia treinada permanece byte a byte idêntica no `app.py`, `flow_references/*`, `flow_video_download.py` e demais arquivos listados em `PARIDADE.json`. Uma asserção **somente de teste** foi atualizada de `chromium` para `chrome`, pois o retorno real da origem é `chrome`.
+- Criado `executors/historia_flow/compat_control.py`, sem modificar as rotinas de treinamento, que adapta `POST /control` e `GET /view` aos endpoints nativos `/session/*` e `/viewer`. Inclui autenticação por Secret, pinning do primeiro usuário em volume, limites do corpo, confirmação antes de gerar, status sem declarar MP4 pronto e emissão de ticket temporário. Testes unitários cobrem negação de acesso, isolamento de usuário, ticket, geração e encerramento/salvamento.
+- Na interface somente de Histórias foi removido o autosave de 45s, pois no serviço original o checkpoint seguro exige encerrar o Chrome. O botão virou **Encerrar e salvar login**, com atualização de estado.
+- O CI de paridade Python/Node e compilação passou em `45234329130`; a validação adicional de lint/TypeScript foi incorporada ao workflow e deve ser conferida na execução seguinte.
+- **Não houve deploy do novo Modal nem da Edge, login real, geração de vídeo ou transferência de MP4.** O deploy está intencionalmente bloqueado por `HIST_FLOW_MIGRATION_APPROVED` e depende de origem HTTPS correta `HIST_FLOW_BROWSER_PUBLIC_ORIGIN` e URL `HIST_FLOW_EXECUTOR_URL` no Supabase; manter serviço atual até teste autenticado. Credenciais em valores não foram lidas ou expostas.
+
 ## 23/11/2026 — Reconstrução isolada do robô de Histórias pela origem treinada (branch, sem deploy)
 
 - Autorizada exclusão da implementação incorreta `executors/robo_historia_flow/` exclusivamente na branch `feat/historias-flow-copia-fiel-20261123`; produção `main` e dados externos preservados.

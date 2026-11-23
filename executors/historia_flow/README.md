@@ -16,7 +16,7 @@
 Aplicação Modal: `meu-vendedor-historia-flow`. Secret Modal: `mv-historia-flow-control`. Credenciais nomeadas: `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`. A base treinada usa `MV_BROWSER_CONTROL_SECRET` e `MV_BROWSER_PUBLIC_ORIGIN`; a implantação precisa injetar esses nomes **apenas no serviço isolado**. Novo volume independente: `mv-historia-flow-profile`. Secret e Dict antigos são apenas nomes históricos e não são excluídos automaticamente no Modal.
 
 ## Estado / limitações
-**Cópia do código não significa serviço pronto para uso no site.** A interface `hist-flow-browser` atual espera `/control`; o original treinado usa `/session/start`, `/session/stage`, `/session/view-ticket` etc. Uma migração segura e testes reais precisam validar essa incompatibilidade sem alterar o código de Produtos. A implantação deve permanecer manual até o adaptador estar concluído. Sessões antigas não são importadas entre volumes; novo login autorizado pode ser necessário. Nenhum vídeo gerado nem download MP4 foi confirmado neste processo.
+**Cópia do código não significa serviço pronto para uso no site.** A interface `hist-flow-browser` atual espera `/control`; o original treinado usa `/session/start`, `/session/stage`, `/session/view-ticket` etc. A ponte separada `compat_control.py` adapta o contrato, mas é necessária validação end-to-end com o endpoint real antes de desligar o executor anterior. A implantação deve permanecer manual até o adaptador estar concluído. Sessões antigas não são importadas entre volumes; novo login autorizado pode ser necessário. Nenhum vídeo gerado nem download MP4 foi confirmado neste processo.
 
 ## Testar
 ```bash
