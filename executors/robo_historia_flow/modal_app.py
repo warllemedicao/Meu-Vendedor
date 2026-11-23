@@ -660,7 +660,7 @@ def gateway():
                         except (ValueError, AttributeError):
                             code = None
                         safe_codes = ('flow_page_not_active','new_project_button_not_found',
-                                      'prompt_field_not_unique','flow_upload_action_not_found',
+                                      'prompt_field_not_unique','prompt_field_not_found','prompt_field_ambiguous','flow_upload_action_not_found',
                                       'invalid_prompt','invalid_images','invalid_image',
                                       'confirmation_required','images_too_large',
                                       'flow_file_chooser_unavailable',
