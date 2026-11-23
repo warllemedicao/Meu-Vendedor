@@ -14,6 +14,9 @@ export function FlowBrowserAccounts() {
   const [active, setActive] = useState(false);
   const [viewUrl, setViewUrl] = useState("");
   const [message, setMessage] = useState("");
+  const [robotPrompt, setRobotPrompt] = useState("");
+  const [robotImages, setRobotImages] = useState<File[]>([]);
+  const [robotConsent, setRobotConsent] = useState(false);
   async function historyBrowser(action: "start" | "status" | "disconnect") {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -81,6 +84,39 @@ export function FlowBrowserAccounts() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
     finally { setBusy(false); }
   }
+  async function runHistoryRobot() {
+    if (busy) return;
+    if (!active) { setMessage("Abra primeiro o navegador de Histórias."); return; }
+    if (!robotPrompt.trim() || robotPrompt.length > 4000) { setMessage("Informe um prompt de até 4.000 caracteres."); return; }
+    if (!robotConsent) { setMessage("Confirme que autoriza o teste e eventual consumo de créditos."); return; }
+    if (robotImages.length > 3 || robotImages.some(file => !["image/png", "image/jpeg", "image/webp"].includes(file.type)) || robotImages.reduce((sum, file) => sum + file.size, 0) > 2500000) {
+      setMessage("Use até três imagens PNG, JPEG ou WebP, somando no máximo 2,5 MB."); return;
+    }
+    setBusy(true); setMessage("Enviando prompt e imagens ao robô de Histórias…");
+    try {
+      const images = await Promise.all(robotImages.map(async file => {
+        const encoded = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("Não foi possível ler a imagem."));
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.readAsDataURL(file);
+        });
+        return { mime: file.type, data: encoded };
+      }));
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Autenticação indisponível.");
+      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string }>("hist-flow-browser", {
+        body: { action: "run-test", prompt: robotPrompt.trim(), images, imageRightsConfirmed: true, generateConfirmed: true }
+      });
+      let result = data;
+      if (error && "context" in error && error.context instanceof Response) {
+        try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve error. */ }
+      }
+      if (error || !result || result.error) throw new Error(result?.detail || result?.error || "O teste não retornou resposta.");
+      setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste executado até a etapa: " + (result.stage || "não informada") + ". Confira o Chrome.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Falha no teste."); }
+    finally { setBusy(false); }
+  }
   return <section className="space-y-3 sm:col-span-2" aria-label="Contas Google Flow">
     <div role="tablist" aria-label="Navegadores Google Flow" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
       <button type="button" role="tab" id="flow-products-tab" aria-controls="flow-products-panel"
@@ -113,7 +149,16 @@ export function FlowBrowserAccounts() {
             <button type="button" disabled={busy} onClick={() => void testHistoryRobot("health")} className="rounded-lg border border-border px-3 py-2 text-sm">Testar conexão do robô</button>
             <button type="button" disabled={busy || !active} onClick={() => void testHistoryRobot("verify")} className="rounded-lg border border-border px-3 py-2 text-sm">Inspecionar página do Flow</button>
           </div>
-          <p className="text-xs text-muted">Testes somente de leitura. Não enviam imagens, não clicam em Gerar e não consomem créditos.</p>
+          <div className="space-y-2 border-t border-border pt-3">
+            <label htmlFor="hist-robot-prompt" className="block text-sm font-medium">Prompt do vídeo</label>
+            <textarea id="hist-robot-prompt" value={robotPrompt} onChange={e => setRobotPrompt(e.target.value)} maxLength={4000} rows={4} placeholder="Digite o prompt da cena para o Google Flow…" className="w-full rounded-lg border border-border bg-background p-2 text-sm" />
+            <label htmlFor="hist-robot-images" className="block text-sm font-medium">Imagens de referência (até 3)</label>
+            <input id="hist-robot-images" type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={e => setRobotImages(Array.from(e.target.files || []))} className="block w-full text-sm" />
+            <p className="text-xs text-muted">{robotImages.length} imagem(ns) selecionada(s). Limite total: 2,5 MB.</p>
+            <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={robotConsent} onChange={e => setRobotConsent(e.target.checked)} /> Autorizo o envio das imagens e a geração de teste, que poderá consumir créditos do Google Flow.</label>
+            <button type="button" disabled={busy || !active || !robotPrompt.trim() || !robotConsent} onClick={() => void runHistoryRobot()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-background disabled:opacity-50">Iniciar teste do robô</button>
+          </div>
+          <p className="text-xs text-muted">Os botões de conexão e inspeção acima são somente de leitura. O teste com prompt e imagens executa ações no Flow.</p>
         </div>
         {message && <p role="status" className="text-sm">{message}</p>}
         {viewUrl && <div className="space-y-2">
