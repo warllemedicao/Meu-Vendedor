@@ -10,7 +10,7 @@
 - `flow_video_download.py`: rotina original de download, **idêntica**.
 - `modal_app.py`: único arquivo funcional com alterações necessárias nos nomes de aplicação/Secret/Volume.
 - `AGENTS.md`: regras obrigatórias para impedir novo treinamento do zero.
-- `PARIDADE.json` e `tests/test_parity.py`: prova automatizada de cópia.
+- `PARIDADE.json` e `tests/test_parity.py`: prova automatizada de cópia. O teste herdado `tests/test_api.py` teve apenas a expectativa obsoleta de `chromium` corrigida para `chrome`, sem alteração do executor.
 
 ## Identificadores de Histórias preservados
 Aplicação Modal: `meu-vendedor-historia-flow`. Secret Modal: `mv-historia-flow-control`. Credenciais nomeadas: `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`. A base treinada usa `MV_BROWSER_CONTROL_SECRET` e `MV_BROWSER_PUBLIC_ORIGIN`; a implantação precisa injetar esses nomes **apenas no serviço isolado**. Novo volume independente: `mv-historia-flow-profile`. Secret e Dict antigos são apenas nomes históricos e não são excluídos automaticamente no Modal.

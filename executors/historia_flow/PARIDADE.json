@@ -10,7 +10,9 @@
     "flow_references/two_images.py": "93ef05eac08eba09223fdbe6c5e05286554e0aa4",
     "flow_video_download.py": "e916848d2700fb7908ca0ff9e8722d461d5956a2",
     "requirements.txt": "5a8dd9b5f178aad7f6b0673db3f7ae6836af982e",
-    "supervisord.conf": "acea2c2fa6be4c623e5c171f41fb1bd9cabf06f4",
-    "tests/test_api.py": "145d3bff5445b6ea42d02df5a0abcb34328a7ecb"
+    "supervisord.conf": "acea2c2fa6be4c623e5c171f41fb1bd9cabf06f4"
+  },
+  "adaptedTests": {
+    "tests/test_api.py": "Only the outdated health service expectation chromium -> chrome was fixed; functional robot files remain byte-identical."
   }
 }

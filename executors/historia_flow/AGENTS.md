@@ -14,3 +14,6 @@ Uma cópia de código não é integração concluída. A implementação origina
 
 ## Regras do projeto
 Seguir também `/AGENTS.md`: leitura documental integral, estado da árvore Git antes de alterar, atualização de `historico.md` e `CONTINUAR_AMANHA.md`, preservação de segredos, diffs e CI. Registrar explicitamente diferenças, alterações, testes e pendências.
+
+## Exceção de teste documentada
+O teste herdado `tests/test_api.py` foi ajustado somente na asserção do nome de serviço `chromium` para `chrome`. Não considerar este teste um arquivo de paridade binária; manter todos os módulos do robô idênticos.
