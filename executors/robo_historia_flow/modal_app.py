@@ -577,6 +577,34 @@ def gateway():
             except Exception:
                 # Preserve references on transient provider failure; do not launch duplicates.
                 raise HTTPException(503,'executor_session_check_failed')
+        # A Modal deploy updates the browser image but does not replace an
+        # already-running per-user Sandbox. Refresh it before the next robot test.
+        # Checkpoint the official Chrome profile first so Google login survives.
+        current_image = os.environ.get('MV_FLOW_BROWSER_IMAGE', '')
+        if row and action == 'run-test' and row.get('browserImage') != current_image:
+            try:
+                async with httpx.AsyncClient(timeout=48) as refresh_client:
+                    saved = await refresh_client.post(
+                        row['url'] + '/rpc',
+                        headers={'Authorization':'Bearer ' + row['control']},
+                        json={'action':'save'}, timeout=12)
+                    if saved.status_code == 200:
+                        await store_google_cookies(user_key, saved.json().get('cookies', []))
+                    checkpoint = await refresh_client.post(
+                        row['url'] + '/rpc',
+                        headers={'Authorization':'Bearer ' + row['control']},
+                        json={'action':'checkpoint'}, timeout=35)
+                    if checkpoint.status_code != 200 or not checkpoint.json().get('profileSaved'):
+                        raise RuntimeError('profile_checkpoint_failed')
+                await sandbox.terminate.aio()
+                await sessions.pop.aio(user_key, None)
+                row = None
+                sandbox = None
+                print('hist_browser_updated_image_restarted', flush=True)
+            except Exception:
+                print('hist_browser_image_refresh_failed', flush=True)
+                return {'active':True,'stage':'browser','generated':False,
+                        'detail':'browser_update_pending'}
         if action=='disconnect':
             if row:
                 try:
@@ -613,7 +641,7 @@ def gateway():
                         volumes={'/persist': modal.Volume.from_name('mv-hist-chrome-' + user_key[:32], create_if_missing=True)})
                     tunnels=await sandbox.tunnels.aio()
                     base=tunnels[8000].url.rstrip('/')
-                    row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+3600}
+                    row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+3600,'browserImage':os.environ['MV_FLOW_BROWSER_IMAGE']}
                     # Health wait is bounded; a failed boot always closes its sandbox.
                     for attempt in range(65):
                         if await sandbox.poll.aio() is not None: raise RuntimeError('browser_process_stopped')
@@ -670,7 +698,7 @@ def gateway():
                                       'image_rights_dialog_unresolved','flow_project_not_active',
                                       'flow_download_menu_unavailable','flow_720p_unavailable',
                                       'flow_download_not_completed','flow_download_invalid_mp4',
-                                      'flow_video_menu_not_unique')
+                                      'flow_video_menu_not_unique','browser_update_pending')
                         return {'active':True,'stage':'browser','generated':False,
                                 'detail':code if code in safe_codes else 'browser_robot_step_failed'}
                     raise HTTPException(503,'browser_inspection_failed')
