@@ -316,8 +316,20 @@ async def run_trained_flow(page, body):
     generation=await click_generate_arrow(page,trace)
     if not generation.get('clicked'):
         return {'stage':'generation','generated':False,'detail':generation.get('errorCode') or 'generate_not_clicked'}
-    await observe_generation_confirmation(page,trace)
-    return {'stage':'generation','generated':True,'referencesVerified':references.get('verified',False)}
+    confirmation=await observe_generation_confirmation(page,trace)
+    # A click only submits the request. Flow may still require an explicit
+    # credit approval or show an error; neither is a completed video.
+    if confirmation.get('errorVisible'):
+        return {'stage':'confirmation','generated':False,
+                'detail':'flow_generation_error_visible',
+                'referencesVerified':references.get('verified',False)}
+    if confirmation.get('approvalVisible') or confirmation.get('approveButtonVisible'):
+        return {'stage':'approval','generated':False,
+                'detail':'flow_credit_approval_required',
+                'referencesVerified':references.get('verified',False)}
+    return {'stage':'generation','generated':False,'submitted':True,
+            'detail':'flow_generation_submitted_not_verified',
+            'referencesVerified':references.get('verified',False)}
 
 @app.post('/rpc')
 async def rpc(request: Request):
