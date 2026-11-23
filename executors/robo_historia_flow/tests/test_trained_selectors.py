@@ -26,6 +26,17 @@ class TrainedSelectorTests(unittest.TestCase):
             if isinstance(pattern, ast.Constant) and isinstance(pattern.value, str):
                 yield pattern.value
 
+    def test_download_only_uses_completed_video_controls(self):
+        downloader = next(node for node in self.tree.body
+                          if isinstance(node, ast.AsyncFunctionDef)
+                          and node.name == "download_completed_flow_video")
+        calls = [node.func.attr for node in ast.walk(downloader)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
+        self.assertIn("expect_download", calls)
+        self.assertNotIn("click_generate_arrow", ast.unparse(downloader))
+        self.assertNotIn("observe_generation_confirmation", ast.unparse(downloader))
+        self.assertIn("720p", ast.unparse(downloader))
+
     def test_upload_matches_trained_portuguese_control(self):
         patterns = list(self._regexes())
         self.assertTrue(any(re.search(p, "Fazer upload", re.I) for p in patterns))
