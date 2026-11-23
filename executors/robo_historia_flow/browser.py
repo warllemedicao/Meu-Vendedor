@@ -332,14 +332,34 @@ async def run_trained_flow(page, body):
             'referencesVerified':references.get('verified',False)}
 
 async def download_completed_flow_video(page):
-    """Download only a completed Flow video after an explicit user request.
-
-    Never click Generate, Retry or credit approval from this path.
-    """
+    """Inspect and download an already-completed Flow video, never regenerate."""
     if not page.url.startswith('https://flow.google.com/project/'):
         return {'downloaded': False, 'detail': 'flow_project_not_active'}
     for frame in page.frames[:8]:
-        menus = frame.get_by_role('button', name=re.compile(r'^(mais opções|more options|opções do vídeo|video options)
+        menus = frame.get_by_role('button', name=re.compile(r'mais opções|more options|opções do vídeo|video options', re.I))
+        if await menus.count() != 1 or not await menus.is_visible():
+            continue
+        await menus.click(timeout=5000)
+        download = frame.get_by_role('menuitem', name=re.compile(r'fazer download|download', re.I))
+        if await download.count() != 1 or not await download.is_visible():
+            return {'downloaded': False, 'detail': 'flow_download_menu_unavailable'}
+        await download.click(timeout=5000)
+        quality = frame.get_by_role('menuitem', name=re.compile(r'720p', re.I))
+        if await quality.count() != 1 or not await quality.is_visible():
+            return {'downloaded': False, 'detail': 'flow_720p_unavailable'}
+        async with page.expect_download(timeout=90000) as info:
+            await quality.click(timeout=5000)
+        item = await info.value
+        path = await item.path()
+        if not path or not Path(path).is_file():
+            return {'downloaded': False, 'detail': 'flow_download_not_completed'}
+        raw = Path(path).read_bytes()
+        if len(raw) > 100 * 1024 * 1024 or len(raw) < 1024 or b'ftyp' not in raw[:32]:
+            return {'downloaded': False, 'detail': 'flow_download_invalid_mp4'}
+        return {'downloaded': True, 'bytes': len(raw), 'contentType': 'video/mp4'}
+    return {'downloaded': False, 'detail': 'flow_video_menu_not_unique'}
+
+@app.post('/rpc')
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
     raw = await request.body()
