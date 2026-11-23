@@ -231,17 +231,20 @@ def gateway():
                             raise RuntimeError('flow_project_not_active')
                         matches = []
                         for prompt_frame in page.frames[:8]:
-                            locator = prompt_frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                            for index in range(min(await locator.count(), 30)):
+                            locator = prompt_frame.locator('[contenteditable="true"], textarea, [role="textbox"]')
+                            for index in range(min(await locator.count(), 40)):
                                 field = locator.nth(index)
-                                if not await field.is_visible():
+                                if not await field.is_visible() or not await field.is_enabled():
                                     continue
-                                metadata = await field.evaluate("""el => [el.getAttribute('aria-label'), el.getAttribute('data-placeholder'), el.getAttribute('placeholder'), el.getAttribute('data-testid')].filter(Boolean).join(' ')""")
-                                if re.search(r'o que você quer criar|what do you want to create', metadata or '', re.I):
+                                metadata = await field.evaluate("""el => [
+                                  el.getAttribute('aria-label'), el.getAttribute('data-placeholder'),
+                                  el.getAttribute('placeholder'), el.getAttribute('aria-placeholder'),
+                                  el.getAttribute('data-testid')].filter(Boolean).join(' ')""")
+                                if re.search(r'o que voc[eê] quer criar|what do you want to create|descreva (?:seu|o) objetivo|describe your goal', metadata or '', re.I):
                                     matches.append(field)
                         trace.event("prompt", "waiting", matches=len(matches))
                         if len(matches) != 1:
-                            raise RuntimeError('prompt_field_not_unique')
+                            raise RuntimeError('prompt_field_ambiguous' if matches else 'prompt_field_not_found')
                         await matches[0].fill(prompt.strip(), timeout=8000)
                         prompt_staged = True
                         trace.event("prompt")
