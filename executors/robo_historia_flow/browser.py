@@ -315,7 +315,14 @@ async def rpc(request: Request):
             await app.state.page.goto('https://flow.google.com/',wait_until='domcontentloaded',timeout=45000)
             return {'restored':True}
         if action=='run-test':
-            return await run_trained_flow(await active_page(),body)
+            try:
+                return await run_trained_flow(await active_page(),body)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                # Log only the exception class, never prompts, cookies or images.
+                print('hist_robot_step_exception', type(exc).__name__, flush=True)
+                raise HTTPException(409,'browser_robot_step_failed') from None
         if action not in ['verify','save']: raise HTTPException(400)
         pages=[p for p in app.state.context.pages if not p.is_closed()]
         page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
