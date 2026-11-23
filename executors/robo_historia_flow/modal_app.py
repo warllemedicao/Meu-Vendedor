@@ -649,7 +649,23 @@ def gateway():
                 if action == 'run-test':
                     rpc_body.update({key:body.get(key) for key in ('prompt','images','imageRightsConfirmed','generateConfirmed')})
                 response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json=rpc_body,timeout=105 if action=='run-test' else 65)
-                if response.status_code!=200 or len(response.content)>140000: raise HTTPException(503,'browser_inspection_failed')
+                if response.status_code!=200:
+                    if action == 'run-test':
+                        # Return a bounded diagnostic code rather than hiding the
+                        # browser's 400/409 state as executor_unavailable.
+                        try:
+                            code = response.json().get('detail')
+                        except (ValueError, AttributeError):
+                            code = None
+                        safe_codes = ('flow_page_not_active','new_project_button_not_found',
+                                      'prompt_field_not_unique','flow_upload_action_not_found',
+                                      'invalid_prompt','invalid_images','invalid_image',
+                                      'confirmation_required','images_too_large',
+                                      'flow_file_chooser_unavailable')
+                        return {'active':True,'stage':'browser','generated':False,
+                                'detail':code if code in safe_codes else 'browser_robot_step_failed'}
+                    raise HTTPException(503,'browser_inspection_failed')
+                if len(response.content)>140000: raise HTTPException(503,'browser_inspection_failed')
                 payload = response.json()
                 if action == 'save':
                     count = await store_google_cookies(user_key, payload.get('cookies', []))
