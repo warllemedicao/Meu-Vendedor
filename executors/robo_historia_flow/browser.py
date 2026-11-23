@@ -241,9 +241,9 @@ async def run_trained_flow(page, body):
             # Keep the trained Produtos selector order and file-input fallback.
             for frame in page.frames[:8]:
                 for locator in (
-                    frame.get_by_text(re.compile(r'^\\s*Fazer upload\\s*(?:\\.\\.\\.|…)?\\s*$',re.I)),
+                    frame.get_by_text(re.compile(r'^\s*Fazer upload\s*(?:\.\.\.|…)?\s*$',re.I)),
                     frame.get_by_role('button',name=re.compile(r'fazer upload|upload',re.I)),
-                    frame.get_by_text(re.compile(r'^\\s*Upload\\s*$',re.I)),
+                    frame.get_by_text(re.compile(r'^\s*Upload\s*$',re.I)),
                 ):
                     for idx in range(min(await locator.count(),12)):
                         candidate=locator.nth(idx)
@@ -282,7 +282,7 @@ async def run_trained_flow(page, body):
                 for frame in page.frames[:8]:
                     dialog=frame.get_by_text('Direitos de uso desta imagem',exact=False)
                     if await dialog.count() and await dialog.first.is_visible():
-                        agree=frame.get_by_role('button',name=re.compile(r'^\\s*Concordo\\s*$',re.I))
+                        agree=frame.get_by_role('button',name=re.compile(r'^\s*Concordo\s*$',re.I))
                         if await agree.count()==1 and await agree.is_visible():
                             await agree.click(timeout=5000)
                             accepted=True
