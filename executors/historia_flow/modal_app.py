@@ -92,4 +92,6 @@ def browser_gateway():
     # The FastAPI instance from app.py owns the routes; install the startup
     # manager without changing the authenticated endpoints.
     browser_service.app.router.lifespan_context = lifecycle
+    from compat_control import register_compat
+    register_compat(browser_service.app, profile_volume)
     return browser_service.app

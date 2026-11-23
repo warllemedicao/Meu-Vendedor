@@ -17,3 +17,6 @@ Seguir também `/AGENTS.md`: leitura documental integral, estado da árvore Git 
 
 ## Exceção de teste documentada
 O teste herdado `tests/test_api.py` foi ajustado somente na asserção do nome de serviço `chromium` para `chrome`. Não considerar este teste um arquivo de paridade binária; manter todos os módulos do robô idênticos.
+
+## Compatibilidade
+Qualquer adaptação de API deve ficar em `compat_control.py`, não em `app.py` ou `flow_references/`. A ponte /control está sujeita a teste de autenticação, pinning de usuário e integração real antes de deploy. O salvamento explícito encerra a sessão ativa. Não habilitar autosave periódico que finalize o Chrome durante a geração.

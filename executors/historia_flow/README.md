@@ -25,3 +25,6 @@ python -m compileall -q executors/historia_flow
 ```
 
 **Não usar a implementação anterior `executors/robo_historia_flow/` como fonte.** Nunca inserir secrets, tokens, cookies ou dados de sessão nos arquivos do Git.
+
+## Ponte de compatibilidade (somente interface)
+`compat_control.py` expõe a API antiga `POST /control` e a entrada `/view`, mapeando-as para o serviço original, sem modificar `app.py`. A ponte fixa o primeiro `userKey` autorizado em arquivo privado do volume, bloqueando outros usuários. O comando Salvar encerra o Chrome e confirma persistência pelo Volume; não existe mais autosave em 45 segundos. A geração é reportada apenas como submetida, nunca como MP4 concluído. Testar em Modal antes de ativar a publicação manual.
