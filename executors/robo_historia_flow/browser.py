@@ -238,15 +238,30 @@ async def run_trained_flow(page, body):
     await fields[0].fill(prompt.strip(),timeout=8000)
     if image_files:
         async def upload():
+            # Keep the trained Produtos selector order and file-input fallback.
             for frame in page.frames[:8]:
-                buttons=frame.get_by_role('button',name=re.compile('fazer upload|upload',re.I))
-                for idx in range(min(await buttons.count(),12)):
-                    button=buttons.nth(idx)
-                    if not await button.is_visible(): continue
-                    async with page.expect_file_chooser(timeout=3500) as chooser_info:
-                        await button.click(timeout=3500)
-                    await (await chooser_info.value).set_files(image_files,timeout=12000)
-                    return True
+                for locator in (
+                    frame.get_by_text(re.compile(r'^\\s*Fazer upload\\s*(?:\\.\\.\\.|…)?\\s*$',re.I)),
+                    frame.get_by_role('button',name=re.compile(r'fazer upload|upload',re.I)),
+                    frame.get_by_text(re.compile(r'^\\s*Upload\\s*$',re.I)),
+                ):
+                    for idx in range(min(await locator.count(),12)):
+                        candidate=locator.nth(idx)
+                        if not await candidate.is_visible(): continue
+                        try:
+                            async with page.expect_file_chooser(timeout=3500) as chooser_info:
+                                await candidate.click(timeout=3500)
+                            await (await chooser_info.value).set_files(image_files,timeout=12000)
+                            trace.event('upload',expected=len(image_files),fileChooser=True)
+                            return True
+                        except Exception:
+                            for candidate_frame in page.frames[:8]:
+                                files=candidate_frame.locator('input[type="file"]')
+                                if await files.count()==1:
+                                    await files.set_input_files(image_files,timeout=12000)
+                                    trace.event('upload',expected=len(image_files),fileInput=True)
+                                    return True
+                            raise HTTPException(409,'flow_file_chooser_unavailable')
             return False
         uploaded=await upload()
         if not uploaded:
