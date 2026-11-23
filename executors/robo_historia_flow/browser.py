@@ -123,11 +123,119 @@ async def remote_input(request: Request):
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
     raw = await request.body()
-    if len(raw)>140000: raise HTTPException(413)
+    if len(raw)>4100000: raise HTTPException(413)
     import json
     body=json.loads(raw)
     async with app.state.lock:
         action=body.get('action')
+        if action == 'run-test':
+            import base64
+            import re
+            from flow_diagnostics import FlowDiagnostics, wait_for_images, include_references, click_generate_arrow
+            prompt = body.get('prompt')
+            images = body.get('images', [])
+            if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 4000:
+                raise HTTPException(400, 'invalid_prompt')
+            if not isinstance(images, list) or len(images) > 3 or body.get('generateConfirmed') is not True:
+                raise HTTPException(400, 'invalid_test_request')
+            if images and body.get('imageRightsConfirmed') is not True:
+                raise HTTPException(400, 'image_rights_confirmation_required')
+            files = []
+            for index, item in enumerate(images):
+                if not isinstance(item, dict) or item.get('mime') not in ('image/png','image/jpeg','image/webp'):
+                    raise HTTPException(400, 'invalid_image')
+                try:
+                    raw_image = base64.b64decode(item['data'], validate=True)
+                except (ValueError, TypeError, KeyError):
+                    raise HTTPException(400, 'invalid_image')
+                mime = item['mime']
+                valid = (mime == 'image/png' and raw_image.startswith(bytes.fromhex('89504e470d0a1a0a'))) or (mime == 'image/jpeg' and raw_image.startswith(bytes.fromhex('ffd8ff'))) or (mime == 'image/webp' and raw_image.startswith(b'RIFF') and raw_image[8:12] == b'WEBP')
+                if not valid: raise HTTPException(400, 'invalid_image')
+                files.append({'name': 'historia-img'+str(index+1)+'.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime], 'mimeType':mime,'buffer':raw_image})
+            if sum(len(item['buffer']) for item in files)>2500000:
+                raise HTTPException(413, 'images_too_large')
+            page = active_page()
+            if not page.url.startswith('https://flow.google.com/'):
+                raise HTTPException(409, 'flow_page_not_active')
+            if not page.url.startswith('https://flow.google.com/project/'):
+                created = False
+                for frame in page.frames[:8]:
+                    btn = frame.get_by_role('button', name=re.compile(r'novo projeto|new project', re.I))
+                    if await btn.count()==1 and await btn.is_visible():
+                        await btn.click(timeout=8000)
+                        created = True
+                        break
+                if not created: raise HTTPException(409, 'new_project_button_not_found')
+                await page.wait_for_timeout(2200)
+            if not page.url.startswith('https://flow.google.com/project/'):
+                raise HTTPException(409, 'flow_project_not_active')
+            matches = []
+            for frame in page.frames[:8]:
+                loc = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
+                for idx in range(min(await loc.count(),30)):
+                    field = loc.nth(idx)
+                    if await field.is_visible():
+                        label = await field.evaluate("e => [e.getAttribute('aria-label'),e.getAttribute('data-placeholder'),e.getAttribute('placeholder')].filter(Boolean).join(' ')")
+                        if re.search(r'o que você quer criar|what do you want to create',label or '',re.I):
+                            matches.append(field)
+            if len(matches)!=1: raise HTTPException(409, 'prompt_field_not_unique')
+            field = matches[0]
+            await field.fill(prompt.strip(), timeout=8000)
+            if files:
+                chooser_done = False
+                for frame in page.frames[:8]:
+                    for locator in (frame.get_by_text(re.compile(r'^\\s*Fazer upload\\s*(?:\\.\\.\\.|…)?\\s*
+        if action=='restore':
+            cookies=body.get('cookies',[])
+            if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
+            clean=[]
+            for cookie in cookies:
+                if not isinstance(cookie,dict): raise HTTPException(400)
+                domain=str(cookie.get('domain','')).lstrip('.')
+                if domain=='google.com' or domain.endswith('.google.com') or domain=='labs.google':
+                    clean.append({key:value for key,value in cookie.items() if key in ['name','value','domain','path','expires','httpOnly','secure','sameSite']})
+            await app.state.context.add_cookies(clean)
+            await app.state.page.goto('https://flow.google.com/',wait_until='domcontentloaded',timeout=45000)
+            return {'restored':True}
+        if action not in ['verify','save']: raise HTTPException(400)
+        pages=[p for p in app.state.context.pages if not p.is_closed()]
+        page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),active_page())
+        observed=await page.evaluate(Path('/opt/flow/inspection.js').read_text())
+        result={'observed':observed}
+        if action=='save':
+            # Only the trusted controller can retrieve cookies; the view token cannot.
+            result['cookies']=await app.state.context.cookies()
+        return result
+, re.I)), frame.get_by_role('button',name=re.compile(r'fazer upload|upload',re.I))):
+                        for idx in range(min(await locator.count(),12)):
+                            candidate = locator.nth(idx)
+                            if not await candidate.is_visible(): continue
+                            try:
+                                async with page.expect_file_chooser(timeout=3500) as chooser_info:
+                                    await candidate.click(timeout=3500)
+                                await (await chooser_info.value).set_files(files,timeout=12000)
+                                chooser_done=True
+                                break
+                            except Exception: pass
+                        if chooser_done: break
+                    if chooser_done: break
+                if not chooser_done:
+                    for frame in page.frames[:8]:
+                        file_inputs=frame.locator('input[type="file"]')
+                        if await file_inputs.count()==1:
+                            await file_inputs.set_input_files(files,timeout=12000)
+                            chooser_done=True
+                            break
+                if not chooser_done: raise HTTPException(409, 'upload_control_not_found')
+                trace = FlowDiagnostics(None, 'prepare-draft','historias')
+                await wait_for_images(page,files,trace)
+                references = await include_references(page,files,field,trace)
+                if not references.get('verified'):
+                    return {'stage':'images_not_verified','generated':False}
+            else:
+                trace = FlowDiagnostics(None, 'click-generate','historias')
+            generated = await click_generate_arrow(page,trace)
+            return {'stage':'generate_attempted','generated':bool(generated)}
         if action=='health': return {'ready':True}
         if action=='restore':
             cookies=body.get('cookies',[])
