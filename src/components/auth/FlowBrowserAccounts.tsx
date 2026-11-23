@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
@@ -58,6 +58,22 @@ export function FlowBrowserAccounts() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
     finally { setBusy(false); }
   }
+  async function saveHistoryLogin(silent = false) {
+    try {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Autenticação indisponível.");
+      const { data, error } = await supabase.functions.invoke<{ active?: boolean; loginSaved?: boolean; cookieCount?: number; error?: string }>("hist-flow-browser", { body: { action: "save" } });
+      if (error || !data?.loginSaved) throw new Error(data?.error || "Não foi possível salvar a sessão Google.");
+      if (!silent) setMessage(data.cookieCount ? "Sessão Google salva de forma criptografada. Reabra o navegador para confirmar o login." : "Nenhum cookie Google encontrado. Conclua o login e tente salvar novamente.");
+    } catch (e) {
+      if (!silent) setMessage(e instanceof Error ? e.message : "Falha ao salvar login.");
+    }
+  }
+  useEffect(() => {
+    if (module !== "stories" || !active) return;
+    const timer = window.setInterval(() => { void saveHistoryLogin(true); }, 45000);
+    return () => window.clearInterval(timer);
+  }, [module, active]);
   async function testHistoryRobot(action: "health" | "verify") {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -141,6 +157,7 @@ export function FlowBrowserAccounts() {
           <button type="button" disabled={busy} onClick={() => void historyBrowser("status")} className="rounded-lg border border-border px-3 py-2 text-sm">Consultar</button>
           <button type="button" disabled={busy} onClick={() => void historyBrowser("start")} className="rounded-lg border border-border px-3 py-2 text-sm">Iniciar e abrir tela</button>
           <button type="button" disabled={busy || !active} onClick={() => { if (viewUrl) window.open(viewUrl, "_blank", "noopener,noreferrer"); else setMessage("Inicie novamente para obter a visualização."); }} className="rounded-lg border border-border px-3 py-2 text-sm">Abrir tela</button>
+          <button type="button" disabled={busy || !active} onClick={() => void saveHistoryLogin()} className="rounded-lg border border-border px-3 py-2 text-sm">Salvar login Google</button>
           <button type="button" disabled={busy} onClick={() => void historyBrowser("disconnect")} className="rounded-lg border border-border px-3 py-2 text-sm">Encerrar</button>
         </div>
         <div className="space-y-2 rounded-lg border border-border p-3">
