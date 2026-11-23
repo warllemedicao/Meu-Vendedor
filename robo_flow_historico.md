@@ -107,3 +107,11 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Detectado defeito adicional no clone: expressões regulares de `Fazer upload`, `Upload` e `Concordo` tinham barras invertidas duplicadas em raw strings, impedindo a correspondência com os controles reais. Corrigidos os seletores no executor isolado.
 - Removida a espera fixa de 2,2s após Novo projeto; agora a navegação para `/project/` é aguardada explicitamente antes de procurar o editor.
 - O teste real de 1, 2 e 3 imagens e geração ainda depende de execução autenticada no Chrome; nenhuma mudança no robô de Produtos.
+
+## 23/11/2026 — Auditoria consolidada do executor isolado de Histórias
+- Comparados `browser.py`, `modal_app.py` e `flow_diagnostics.py` com a arquitetura do executor treinado de Produtos; sem editar `executors/google-flow/`.
+- Confirmada barreira antes de gerar: referências devem ter `verified=True` quando imagens forem enviadas.
+- Corrigido retorno falso de sucesso: clicar na seta do Flow não comprova vídeo MP4. A resposta agora distingue erro visível, aprovação de créditos pendente e envio sem confirmação de geração; `generated` permanece falso nesses estados.
+- Expostos somente códigos de erro seguros de projeto e consentimento de imagens no controlador Modal.
+- Acrescentado teste de regressão para não reportar vídeo gerado antes da confirmação.
+- PENDENTE: aprovação real de créditos, detecção de vídeo pronto, download 720p, retorno MP4 por cena e validação no Chrome autenticado; não declarar automação ponta a ponta concluída.
