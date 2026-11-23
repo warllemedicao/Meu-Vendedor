@@ -20,3 +20,10 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Validar sequência do robô separadamente: prompt, 1 imagem, 2 imagens, 3 imagens, seleção de referências, configurações, clique em Gerar e eventual download. Não declarar etapas não testadas como aprovadas.
 - Preservar totalmente o robô de Produtos; evitar alterações em `executors/google-flow/` e arquivos de upload de Produtos.
 - Nunca registrar segredos, cookies, dados pessoais ou links de sessão no histórico.
+
+## 22/11/2026 — timeout persiste após restauração do perfil local
+- Usuário voltou a reportar HTTP 503 `browser_start_timeout` mesmo após o deploy bem-sucedido `45092447443`.
+- Revisão: `browser.py` só libera a rota de saúde após Chrome, CDP, interceptação de rotas, restauração de cookies e página ativa. Um bloqueio nessas operações não era distinguido do timeout externo de 35 tentativas.
+- Commit `91202729`: telemetria de inicialização sem dados sensíveis (`display_ready`, `chrome_launched`, `cdp_connected`, `route_ready`, `browser_ready`), timeout de 8s para operações Playwright críticas e restauração de cookies. O processo do Chrome continua em perfil local, com sessão salva em volume por usuário.
+- Commit `5146706b`: janela de saúde ampliada para 65 tentativas e log fixo de timeout. **Não há confirmação de que a falha tenha sido resolvida**; é necessário observar a execução real e logs do Modal.
+- Não alterar Produtos. Nunca registrar cookies ou tokens nos logs.
