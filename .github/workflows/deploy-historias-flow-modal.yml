@@ -3,8 +3,10 @@ on:
   push:
     branches:
       - feat/historias-flow-copia-fiel-20261123
+      - fix/historias-viewer-diagnostics-20261123
     paths:
       - .github/workflows/deploy-historias-flow-modal.yml
+      - executors/historia_flow/compat_control.py
   workflow_dispatch:
 permissions:
   contents: read
