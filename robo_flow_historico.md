@@ -63,3 +63,10 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - A abordagem anterior de zoom com dois atalhos `Control+-` não garantia execução sem foco no Chrome. Substituída por zoom CSS explícito de 80%, aplicado no documento atual, em novas abas e a cada carregamento de documento via script de inicialização. Isso é zoom da página do Flow, não zoom da barra do Chrome; precisa confirmação visual no ambiente.
 - Proteção para não sobrescrever o cofre de cookies Google quando o navegador não contém cookies elegíveis.
 - Não alterar arquivos do robô de Produtos. Persistência plena do login ainda requer validação e possivelmente perfil Chrome persistente sem regressão na inicialização.
+
+## 23/11/2026 — Auditoria profunda: perfil Chrome e enquadramento da tela
+- Confirmado no `browser.py`: `--user-data-dir=/tmp/historias-chrome-profile` é o argumento responsável pelo perfil temporário; não há rotina explícita de limpeza de cache.
+- Implementada cópia criptografada AES-GCM do perfil Chrome para `/persist/chrome-profile.enc`, em volume Modal por usuário. Chrome continua usando `/tmp` durante a execução para evitar o bloqueio anterior de iniciar diretamente sobre volume. Na inicialização o perfil é restaurado; no encerramento pelo botão Encerrar, o Chrome é fechado e seu perfil é salvo. Cookies antigos não sobrescrevem um perfil restaurado.
+- A persistência depende de confirmação real de commit do volume Modal e de teste de reabertura; não foi validada em sessão autenticada. Encerramento abrupto ou expiração sem Encerrar podem não salvar alterações recentes.
+- `view.html`: imagem remota ajustada para caber em 100dvh, evitando barra de rolagem externa para visualizar o botão Novo projeto. Mapeamento de cliques mantém coordenadas calculadas a partir da imagem real; robô de Produtos intocado.
+- É necessário validar deploy Modal e teste real de login/reabertura e botão Novo projeto antes de considerar concluído.
