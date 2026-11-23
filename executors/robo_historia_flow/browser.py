@@ -210,6 +210,13 @@ async def show_robot_click(page, locator, label):
         # A diagnostic overlay must never block an otherwise valid robot action.
         pass
 
+def robot_event(code, **fields):
+    """Structural, non-sensitive events visible in Modal logs and test report."""
+    import json
+    event = {'code': code, **fields}
+    print('hist_robot_event ' + json.dumps(event, ensure_ascii=False), flush=True)
+    return event
+
 async def run_trained_flow(page, body):
     from flow_diagnostics import FlowDiagnostics, inspect_settings, click_generate_arrow, observe_generation_confirmation, include_references, wait_for_images
     prompt=body.get('prompt')
@@ -227,15 +234,19 @@ async def run_trained_flow(page, body):
         image_files.append({'name':'historia-'+str(index+1)+'.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime],'mimeType':mime,'buffer':data})
     if sum(len(x['buffer']) for x in image_files)>2500000: raise HTTPException(413,'images_too_large')
     trace=FlowDiagnostics(None,'prepare-draft','hist-chrome')
+    robot_event('test_started', images=len(image_files))
     if not page.url.startswith('https://flow.google.com/'): raise HTTPException(409,'flow_page_not_active')
+    robot_event('flow_page_ready', project=page.url.startswith('https://flow.google.com/project/'))
     if not page.url.startswith('https://flow.google.com/project/'):
         clicked=False
         for frame in page.frames[:8]:
             button=frame.get_by_role('button',name=re.compile('novo projeto|new project',re.I))
             if await button.count()==1 and await button.is_visible():
+                robot_event('click_new_project_attempt')
                 await show_robot_click(page, button, 'Novo projeto')
                 await button.click(timeout=8000)
                 clicked=True
+                robot_event('click_new_project_done')
                 break
         if not clicked: raise HTTPException(409,'new_project_button_not_found')
         # Wait for actual project navigation instead of a blind fixed delay.
@@ -252,6 +263,7 @@ async def run_trained_flow(page, body):
             raise HTTPException(409,'flow_project_not_active')
     # Resolve the actual editable prompt, not duplicate wrapper textboxes.
     # Do not touch the independent 1/2/3-image upload sequence below.
+    robot_event('prompt_search_started')
     prompt_field = None
     prompt_diagnostic = 'prompt_field_not_found'
     for attempt in range(30):
@@ -286,11 +298,14 @@ async def run_trained_flow(page, body):
         prompt_diagnostic = 'prompt_field_ambiguous' if len(selected) > 1 else 'prompt_field_not_found'
         await page.wait_for_timeout(500)
     if prompt_field is None:
-        print('hist_prompt_locator_failed reason=' + prompt_diagnostic, flush=True)
+        robot_event('prompt_search_failed', reason=prompt_diagnostic)
         raise HTTPException(409, prompt_diagnostic)
+    robot_event('prompt_field_found')
     await show_robot_click(page, prompt_field, 'Campo do prompt')
     await prompt_field.fill(prompt.strip(), timeout=8000)
+    robot_event('prompt_filled')
     fields = [prompt_field]
+    robot_event('upload_stage_started', images=len(image_files))
     if image_files:
         async def upload():
             # Keep the trained Produtos selector order and file-input fallback.
