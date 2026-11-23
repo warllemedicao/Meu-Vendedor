@@ -81,3 +81,10 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Adicionada ação `run-test` no Chrome isolado de Histórias, com validação de prompt, até três imagens e consentimento explícito. Integração com os auxiliares clonados `flow_diagnostics.py`: criar projeto, localizar campo, upload, direitos de imagem, aguardar, incluir referências, verificar 9:16 e saída única, acionar gerar uma vez e observar confirmação.
 - Corrigido limite de payload do `/rpc` para imagens codificadas; corrigidos erros de sintaxe identificados nos workflows anteriores. Não foram alterados arquivos do robô de Produtos.
 - Status: aguardando validação do workflow e teste real do Flow; não considerar funcionamento comprovado apenas pelo commit.
+
+## 23/11/2026 — Auditoria de clonagem, zoom 100% e erros do teste
+- Comparados diretamente `executors/google-flow/flow_diagnostics.py` e `executors/robo_historia_flow/flow_diagnostics.py`: arquivos idênticos, 43.493 caracteres, mesmo blob SHA GitHub. Isso comprova a cópia da biblioteca de diagnóstico, não a integração integral do robô.
+- Os `modal_app.py` diferem (Produtos 38.836 caracteres, Histórias 44.451); Histórias conserva parte do executor legado e possui novo Chrome próprio. A nova implementação de `run-test` não replica todos os caminhos de recuperação do treinamento original. Download MP4 não foi comprovado integrado.
+- Zoom do conteúdo Flow atualizado de 90% para 100%, preservado ajuste de enquadramento de `view.html`.
+- Falhas HTTP 400/409 do Chrome durante `run-test` antes eram transformadas em `browser_inspection_failed` e então `hist_flow_executor_unavailable` na Edge Function. Agora o gateway retorna código de etapa seguro, distinguindo falha do robô de indisponibilidade de executor.
+- Status: alterações enviadas, requerem deploy e validação real no Flow. Produtos intocado.
