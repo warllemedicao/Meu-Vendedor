@@ -283,7 +283,8 @@ def gateway():
                                                     await files.set_input_files(image_files, timeout=12000)
                                                     trace.event("upload", expected=len(image_files), fileInput=True)
                                                     return True
-                                            raise RuntimeError('flow_file_chooser_unavailable')
+                                            raise RuntimeError('flow_file_chooser_unavailable','flow_project_not_active',
+                                      'browser_robot_step_failed')
                             return False
                         uploaded = await click_upload_action()
                         if not uploaded:
