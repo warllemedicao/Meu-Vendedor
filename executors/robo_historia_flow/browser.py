@@ -66,6 +66,7 @@ async def lifespan(app):
     os.environ['LANG'] = 'pt_BR.UTF-8'
     await asyncio.sleep(.5)
     PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    app.state.profile_restored = PROFILE_BACKUP.is_file()
     restore_profile()
     chrome = subprocess.Popen([
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
@@ -184,7 +185,7 @@ async def rpc(request: Request):
     body=json.loads(raw)
     async with app.state.lock:
         action=body.get('action')
-        if action=='health': return {'ready':True,'pageZoom':'80%'}
+        if action=='health': return {'ready':True,'pageZoom':'80%','profileRestored':app.state.profile_restored}
         if action=='checkpoint':
             chrome = app.state.chrome_process
             if chrome.poll() is None:
