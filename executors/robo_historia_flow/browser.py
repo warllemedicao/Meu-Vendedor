@@ -184,7 +184,32 @@ async def rpc(request: Request):
             if files:
                 chooser_done = False
                 for frame in page.frames[:8]:
-                    for locator in (frame.get_by_text(re.compile(r'^\\s*Fazer upload\\s*(?:\\.\\.\\.|…)?\\s*
+                    file_inputs = frame.locator('input[type="file"]')
+                    if await file_inputs.count() == 1:
+                        await file_inputs.set_input_files(files, timeout=12000)
+                        chooser_done = True
+                        break
+                if not chooser_done:
+                    for frame in page.frames[:8]:
+                        upload = frame.get_by_role('button', name=re.compile('fazer upload|upload', re.I))
+                        if await upload.count() == 1 and await upload.is_visible():
+                            async with page.expect_file_chooser(timeout=6000) as chooser_info:
+                                await upload.click(timeout=5000)
+                            await (await chooser_info.value).set_files(files, timeout=12000)
+                            chooser_done = True
+                            break
+                if not chooser_done: raise HTTPException(409, 'upload_control_not_found')
+                trace = FlowDiagnostics(None, 'prepare-draft', 'historias')
+                await wait_for_images(page, files, trace)
+                references = await include_references(page, files, field, trace)
+                if not references.get('verified'):
+                    return {'stage':'images_not_verified', 'generated':False}
+            else:
+                trace = FlowDiagnostics(None, 'click-generate', 'historias')
+            generated = await click_generate_arrow(page, trace)
+            return {'stage':'generate_attempted' if generated.get('clicked') else 'generate_not_clicked',
+                    'generated':generated.get('clicked') is True,
+                    'detail':generated.get('errorCode')}
         if action=='restore':
             cookies=body.get('cookies',[])
             if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
