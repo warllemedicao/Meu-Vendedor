@@ -44,6 +44,12 @@ def gateway():
     sys.path.insert(0, "/opt/private-browser")
     import app as browser_service
 
+    # Isolated Histórias-only adapter: all trained image, download and Generate
+    # functions remain byte-for-byte identical in app.py / flow_references/.
+    from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
+    browser_service.DIAGNOSTIC_CODES = browser_service.DIAGNOSTIC_CODES | VIDEO_EVENTS
+    browser_service.configure_flow_agent = configure_story_video_settings
+
     # Fail closed before starting any GUI process.
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "")
