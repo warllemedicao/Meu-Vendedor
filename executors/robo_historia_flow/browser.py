@@ -3,8 +3,13 @@ import asyncio
 import hmac
 import os
 import subprocess
+import io
+import tarfile
+import hashlib
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from urllib.parse import urlsplit
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, Response
@@ -21,6 +26,37 @@ def authorize(request, variable):
     if len(expected) < 32 or not hmac.compare_digest(request.headers.get('authorization', ''), 'Bearer ' + expected):
         raise HTTPException(401)
 
+PROFILE_DIR = Path('/tmp/historias-chrome-profile')
+PROFILE_BACKUP = Path('/persist/chrome-profile.enc')
+
+def profile_cipher():
+    secret = os.environ.get('PROFILE_ENCRYPTION_KEY', '')
+    if len(secret) < 32:
+        raise RuntimeError('profile_encryption_key_missing')
+    return AESGCM(hashlib.sha256(secret.encode()).digest())
+
+def restore_profile():
+    if not PROFILE_BACKUP.is_file():
+        return
+    raw = PROFILE_BACKUP.read_bytes()
+    data = profile_cipher().decrypt(raw[:12], raw[12:], b'historias-chrome-profile-v1')
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+        archive.extractall(PROFILE_DIR, filter='data')
+
+def save_profile():
+    if not Path('/persist').is_dir():
+        raise RuntimeError('profile_volume_missing')
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode='w:gz') as archive:
+        for item in PROFILE_DIR.iterdir():
+            if item.name not in ('SingletonLock', 'SingletonSocket', 'SingletonCookie') and not item.is_symlink():
+                archive.add(item, arcname=item.name, recursive=True)
+    nonce = secrets.token_bytes(12)
+    encrypted = nonce + profile_cipher().encrypt(nonce, output.getvalue(), b'historias-chrome-profile-v1')
+    temp = PROFILE_BACKUP.with_suffix('.pending')
+    temp.write_bytes(encrypted)
+    temp.replace(PROFILE_BACKUP)
+
 @asynccontextmanager
 async def lifespan(app):
     # Chrome starts as an independent OS process; Playwright only attaches
@@ -29,12 +65,15 @@ async def lifespan(app):
     os.environ['DISPLAY'] = ':99'
     os.environ['LANG'] = 'pt_BR.UTF-8'
     await asyncio.sleep(.5)
+    PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+    restore_profile()
     chrome = subprocess.Popen([
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
         '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
-        '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
+        '--user-data-dir=' + str(PROFILE_DIR), 'https://flow.google.com/'
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    app.state.chrome_process = chrome
     try:
         async with async_playwright() as pw:
             browser = None
@@ -146,6 +185,13 @@ async def rpc(request: Request):
     async with app.state.lock:
         action=body.get('action')
         if action=='health': return {'ready':True,'pageZoom':'80%'}
+        if action=='checkpoint':
+            chrome = app.state.chrome_process
+            if chrome.poll() is None:
+                chrome.terminate()
+                await asyncio.to_thread(chrome.wait, timeout=12)
+            await asyncio.to_thread(save_profile)
+            return {'profileSaved':True}
         if action=='restore':
             cookies=body.get('cookies',[])
             if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
