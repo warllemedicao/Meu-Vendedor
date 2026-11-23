@@ -187,6 +187,29 @@ async def remote_input(request: Request):
         else: raise HTTPException(400)
     return {'ok':True}
 
+async def show_robot_click(page, locator, label):
+    """Visible red pointer for the remote Chrome screenshot; no click interception."""
+    try:
+        rect = await locator.bounding_box(timeout=2500)
+        if not rect:
+            return
+        await page.evaluate("""({x,y,label}) => {
+          let dot = document.getElementById('mv-hist-robot-pointer');
+          if (!dot) {
+            dot = document.createElement('div');
+            dot.id = 'mv-hist-robot-pointer';
+            dot.style.cssText = 'position:fixed;z-index:2147483647;width:34px;height:34px;border:4px solid #f00;border-radius:50%;background:rgba(255,0,0,.15);pointer-events:none;box-sizing:border-box;transform:translate(-50%,-50%);';
+            document.documentElement.appendChild(dot);
+          }
+          dot.style.left=x+'px';dot.style.top=y+'px';
+          dot.title=label;
+          dot.style.display='block';
+          setTimeout(() => { if (dot.isConnected) dot.style.display='none'; }, 4500);
+        }""", {'x': rect['x'] + rect['width']/2, 'y': rect['y'] + rect['height']/2, 'label':label})
+    except Exception:
+        # A diagnostic overlay must never block an otherwise valid robot action.
+        pass
+
 async def run_trained_flow(page, body):
     from flow_diagnostics import FlowDiagnostics, inspect_settings, click_generate_arrow, observe_generation_confirmation, include_references, wait_for_images
     prompt=body.get('prompt')
@@ -210,6 +233,7 @@ async def run_trained_flow(page, body):
         for frame in page.frames[:8]:
             button=frame.get_by_role('button',name=re.compile('novo projeto|new project',re.I))
             if await button.count()==1 and await button.is_visible():
+                await show_robot_click(page, button, 'Novo projeto')
                 await button.click(timeout=8000)
                 clicked=True
                 break
@@ -251,7 +275,7 @@ async def run_trained_flow(page, body):
                 if info['area'] < 100 or info['nested']:
                     continue
                 label = info['label']
-                if re.search(r'o que voc[eê] quer criar|what do you want to create|descreva (?:seu|o) v[ií]deo|describe your video', label, re.I):
+                if re.search(r'o que voc[eê] quer criar|what do you want to create|descreva (?:seu|o) (?:v[ií]deo|objetivo)|describe your (?:video|goal)', label, re.I):
                     candidates.append((field, 2 if info['editable'] else 1))
         # Prefer a unique directly editable node over role=textbox wrappers.
         direct = [field for field, priority in candidates if priority == 2]
@@ -264,6 +288,7 @@ async def run_trained_flow(page, body):
     if prompt_field is None:
         print('hist_prompt_locator_failed reason=' + prompt_diagnostic, flush=True)
         raise HTTPException(409, prompt_diagnostic)
+    await show_robot_click(page, prompt_field, 'Campo do prompt')
     await prompt_field.fill(prompt.strip(), timeout=8000)
     fields = [prompt_field]
     if image_files:
