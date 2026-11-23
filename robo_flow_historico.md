@@ -95,3 +95,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Correção: aguardar URL do projeto por até 15s, fazer leituras repetidas do campo durante até 10s, incluir `data-testid` na identificação, preservar o código original do robô de Produtos.
 - Tratamento de erros de Histórias e interface atualizado para exibir etapa e motivo real (`Teste interrompido`) em vez de anunciar teste executado.
 - Estado: commits publicados no repositório, implantação e teste real pendentes de validação. A cópia integral do treinamento não significa que todas as etapas já estejam reproduzidas no novo Chrome.
+
+## 23/11/2026 — Continuação do espelhamento do robô de Produtos
+- Modal e produção do commit `fc38fcc3` confirmados com Actions verdes 45132226256 e 45132226181.
+- Ajustada no Chrome isolado de Histórias a confirmação de direitos de uso por imagem para corresponder ao fluxo treinado: botão Concordo com nome exato, até 12 verificações por imagem com intervalos de 350 ms, pausa entre confirmações e erro específico quando o diálogo não puder ser resolvido.
+- Corrigido gateway para devolver `image_rights_dialog_unresolved` em vez de mascarar a falha.
+- A biblioteca `flow_diagnostics.py` continua idêntica à de Produtos; ainda não foi feita validação real ponta a ponta, nem espelhamento integral de todo o controlador original. Produtos permanece intocado.
