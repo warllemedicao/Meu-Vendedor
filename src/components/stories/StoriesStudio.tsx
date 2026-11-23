@@ -443,6 +443,22 @@ export function StoriesStudio() {
     setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
     setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
   }
+  async function downloadStoryClip(sceneNumber: number) {
+    if (!project || !user) return;
+    const clip = storyClips[sceneNumber];
+    if (!clip) return;
+    const client = getSupabase(); if (!client) return;
+    const { data, error } = await client.storage.from("mv-story-clips").download(clip.storage_path);
+    if (error || !data) { setError("Não foi possível baixar o vídeo da cena " + sceneNumber + "."); return; }
+    const url = URL.createObjectURL(data);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "historia-cena-" + sceneNumber + ".mp4";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+  }
   async function openProject(selected: Project, startAtFirstScene = false) {
     if (!user) return;
     setStoryClips({}); setStoryClipUrls({});
@@ -1871,8 +1887,8 @@ export function StoriesStudio() {
                   {storyClipUrls[s.number] ? <>
                     <video key={storyClipUrls[s.number]} controls playsInline preload="metadata"
                       src={storyClipUrls[s.number]} className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label={"Vídeo da cena " + s.number}/>
-                    <a href={storyClipUrls[s.number]} target="_blank" rel="noopener noreferrer"
-                      className={button + " inline-block !text-xs"}>Abrir MP4 da cena {s.number}</a>
+                    <button type="button" className={button + " !text-xs"}
+                      onClick={() => void downloadStoryClip(s.number)}>Baixar MP4 da cena {s.number}</button>
                     <p className="text-xs text-muted">{storyClips[s.number]?.approved ? "Cena aprovada." : "Vídeo recebido. Confira antes de aprovar a cena."}</p>
                   </> : <p className="text-xs text-muted">Nenhum MP4 recebido para esta cena. O vídeo aparecerá aqui após ser armazenado.</p>}
                 </div>}
