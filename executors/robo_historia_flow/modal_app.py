@@ -548,6 +548,9 @@ def gateway():
                         'uvicorn','browser:app','--host','0.0.0.0','--port','8000','--no-access-log',
                         app=app, image=modal.Image.from_id(os.environ['MV_FLOW_BROWSER_IMAGE']), workdir='/opt/flow', timeout=600, idle_timeout=120,
                         cpu=1, memory=2048, encrypted_ports=[8000],
+                        # A separate persistent Modal Volume per authenticated user.
+                        # Only the Chrome profile is retained; session/view tokens stay ephemeral.
+                        volumes={'/persist': modal.Volume.from_name('mv-hist-profile-' + user_key[:40], create_if_missing=True)},
                         secrets=[modal.Secret.from_dict({'VIEW_TOKEN':view_token,'CONTROL_TOKEN':control_token})])
                     tunnels=await sandbox.tunnels.aio()
                     base=tunnels[8000].url.rstrip('/')
