@@ -10,6 +10,70 @@ from fastapi.responses import HTMLResponse
 import httpx
 
 
+# Fixed error codes from the unmodified trained controller. Do not expose arbitrary
+# exception messages or page content through the browser / Edge interface.
+SAFE_NATIVE_ERRORS = frozenset({
+    "no_context", "flow_page_not_active", "new_project_button_not_found",
+    "flow_project_not_active", "prompt_field_not_unique",
+    "flow_upload_action_not_found", "flow_upload_incomplete",
+    "flow_add_elements_not_found", "flow_add_elements_ambiguous",
+    "flow_image_rights_unresolved", "flow_reference_selection_unavailable",
+    "flow_reference_include_unavailable",
+    "flow_reference_library_closed_before_second",
+    "flow_reference_count_unsupported", "flow_settings_button_not_found",
+    "flow_settings_button_ambiguous", "flow_settings_panel_not_found",
+    "flow_settings_option_not_found", "flow_settings_model_unverified",
+    "flow_settings_save_not_found", "flow_settings_save_unverified",
+    "flow_settings_never_not_found", "flow_settings_never_unverified",
+    "flow_settings_missing_confirmation", "flow_settings_missing_image_ratio",
+    "flow_settings_missing_image_count", "flow_settings_missing_video_ratio",
+    "flow_settings_missing_video_count", "flow_settings_missing_image_model",
+    "flow_generate_button_unverified", "flow_interaction_failed",
+    "browser_not_running", "invalid_draft",
+    "image_rights_confirmation_required",
+})
+
+
+def recent_stage_events(status):
+    """Read-only, bounded evidence after the latest stage start; no DOM or secrets."""
+    all_events = (status.get("diagnostics") or {}).get("events", [])
+    if not isinstance(all_events, list):
+        return []
+    events = [
+        {"code": item["code"], **({"at": item["at"]} if isinstance(item.get("at"), int) else {})}
+        for item in all_events[-20:]
+        if isinstance(item, dict)
+        and isinstance(item.get("code"), str)
+        and re.fullmatch(r"[a-z][a-z0-9_]{2,63}", item["code"])
+    ]
+    latest_start = next((i for i in range(len(events) - 1, -1, -1)
+                         if events[i]["code"] == "stage_started"), None)
+    return events[latest_start:] if latest_start is not None else events
+
+
+def stage_diagnostic(code, events):
+    names = [event["code"] for event in events]
+    if code == "new_project_button_not_found":
+        return "new_project_locator"
+    if code == "flow_project_not_active":
+        return "project_navigation"
+    if code == "prompt_field_not_unique":
+        return "prompt_locator"
+    if code == "flow_page_not_active":
+        return "flow_tab"
+    if "stage_prompt_filled" in names:
+        if "click_generate" in names:
+            return "generation"
+        if "click_settings" in names:
+            return "settings"
+        return "references_or_settings"
+    if "click_prompt" in names:
+        return "prompt"
+    if "click_new_project" in names:
+        return "project_navigation"
+    return "project_discovery"
+
+
 def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
     owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
@@ -30,10 +94,7 @@ def register_compat(api, profile_volume, owner_dir=None):
             code = "hist_flow_native_operation_failed"
             try:
                 candidate = response.json().get("detail")
-                if isinstance(candidate, str) and re.fullmatch(
-                    r"(?:flow_[a-z_]{3,64}|browser_not_running|invalid_draft|image_rights_confirmation_required)",
-                    candidate,
-                ):
+                if isinstance(candidate, str) and candidate in SAFE_NATIVE_ERRORS:
                     code = candidate
             except (ValueError, AttributeError, TypeError):
                 pass
@@ -115,22 +176,41 @@ def register_compat(api, profile_volume, owner_dir=None):
                 raise HTTPException(400, "invalid_images")
             if images and body.get("imageRightsConfirmed") is not True:
                 raise HTTPException(400, "image_rights_confirmation_required")
-            staged = await native("POST", "/session/stage", {
-                "prompt": body.get("prompt"),
-                "images": images,
-                "imageRightsConfirmed": body.get("imageRightsConfirmed"),
-                "configureSettings": True,
-            })
-            status = await native("GET", "/session/status")
-            diagnostic_events = (status.get("diagnostics") or {}).get("events", [])
-            events = [{"code": str(x.get("code", ""))[:64]}
-                      for x in diagnostic_events[-60:]
-                      if isinstance(x, dict) and isinstance(x.get("code"), str)]
+            try:
+                staged = await native("POST", "/session/stage", {
+                    "prompt": body.get("prompt"),
+                    "images": images,
+                    "imageRightsConfirmed": body.get("imageRightsConfirmed"),
+                    "configureSettings": True,
+                })
+                failure_code = None
+            except HTTPException as exc:
+                # Important: the trained controller stores click events on failure.
+                # We previously threw away the trace by returning HTTP 409 first.
+                staged = {}
+                failure_code = str(exc.detail) if str(exc.detail) in SAFE_NATIVE_ERRORS else "hist_flow_native_operation_failed"
+            try:
+                status = await native("GET", "/session/status")
+            except HTTPException:
+                status = {}
+            events = recent_stage_events(status)
+            last_action = next((e["code"] for e in reversed(events)
+                                if e["code"].startswith("click_")
+                                or e["code"] == "stage_prompt_filled"), None)
+            if failure_code is not None:
+                return {
+                    "stage": stage_diagnostic(failure_code, events),
+                    "generated": False, "failed": True,
+                    "detail": failure_code, "events": events,
+                    "lastAction": last_action,
+                }
             submitted = staged.get("generationStarted") is True
             return {
                 "stage": "generation" if submitted else "references",
                 "generated": False,
+                "failed": False,
                 "detail": "flow_generation_submitted_not_verified" if submitted else "flow_draft_staged_without_confirmed_generation",
+                "lastAction": last_action,
                 "events": events,
             }
         raise HTTPException(400, "invalid_action")
