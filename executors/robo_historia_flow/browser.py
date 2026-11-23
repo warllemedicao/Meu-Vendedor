@@ -33,7 +33,7 @@ async def lifespan(app):
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
         '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
-        '--user-data-dir=/persist/chrome-profile', 'https://flow.google.com/'
+        '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         async with async_playwright() as pw:
@@ -54,11 +54,39 @@ async def lifespan(app):
                     if allowed(route.request.url): await route.continue_()
                     else: await route.abort()
                 await context.route('**/*', guard)
+                # Modal Volume stores only Playwright session state, not Chrome's
+                # live SQLite/lock files. Chrome must run on local POSIX storage.
+                import json
+                state_path = Path('/persist/google-session.json')
+                if state_path.is_file():
+                    try:
+                        saved = json.loads(state_path.read_text())
+                        cookies = saved.get('cookies', [])
+                        if isinstance(cookies, list) and len(cookies) <= 500:
+                            await context.add_cookies(cookies)
+                    except Exception:
+                        print('hist_session_restore_failed', flush=True)
+                async def persist_session():
+                    while True:
+                        try:
+                            state = await context.storage_state()
+                            temp = state_path.with_suffix('.tmp')
+                            temp.write_text(json.dumps(state))
+                            os.replace(temp, state_path)
+                        except Exception:
+                            print('hist_session_save_failed', flush=True)
+                        await asyncio.sleep(15)
+                save_task = asyncio.create_task(persist_session())
                 app.state.context = context
                 app.state.page = context.pages[0] if context.pages else await context.new_page()
                 app.state.lock = asyncio.Lock()
                 yield
             finally:
+                save_task.cancel()
+                try:
+                    await context.storage_state(path='/persist/google-session.json')
+                except Exception:
+                    print('hist_session_final_save_failed', flush=True)
                 await browser.close()  # Disconnect the controller, not the Chrome process.
     finally:
         chrome.terminate()
