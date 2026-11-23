@@ -331,6 +331,133 @@ async def run_trained_flow(page, body):
             'detail':'flow_generation_submitted_not_verified',
             'referencesVerified':references.get('verified',False)}
 
+async def download_completed_flow_video(page):
+    """Download only a completed Flow video after an explicit user request.
+
+    Never click Generate, Retry or credit approval from this path.
+    """
+    if not page.url.startswith('https://flow.google.com/project/'):
+        return {'downloaded': False, 'detail': 'flow_project_not_active'}
+    for frame in page.frames[:8]:
+        menus = frame.get_by_role('button', name=re.compile(r'^(mais opções|more options|opções do vídeo|video options)
+async def rpc(request: Request):
+    authorize(request, 'CONTROL_TOKEN')
+    raw = await request.body()
+    if len(raw)>4100000: raise HTTPException(413)
+    import json
+    body=json.loads(raw)
+    async with app.state.lock:
+        action=body.get('action')
+        if action=='health': return {'ready':True,'pageZoom':'100%','profileRestored':app.state.profile_restored}
+        if action=='checkpoint':
+            chrome = app.state.chrome_process
+            if chrome.poll() is None:
+                chrome.terminate()
+                await asyncio.to_thread(chrome.wait, timeout=12)
+            await asyncio.to_thread(save_profile)
+            return {'profileSaved':True}
+        if action=='restore':
+            cookies=body.get('cookies',[])
+            if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
+            clean=[]
+            for cookie in cookies:
+                if not isinstance(cookie,dict): raise HTTPException(400)
+                domain=str(cookie.get('domain','')).lstrip('.')
+                if domain=='google.com' or domain.endswith('.google.com') or domain=='labs.google':
+                    clean.append({key:value for key,value in cookie.items() if key in ['name','value','domain','path','expires','httpOnly','secure','sameSite']})
+            await app.state.context.add_cookies(clean)
+            await app.state.page.goto('https://flow.google.com/',wait_until='domcontentloaded',timeout=45000)
+            return {'restored':True}
+        if action=='download-completed':
+            return await download_completed_flow_video(await active_page())
+        if action=='run-test':
+            try:
+                return await run_trained_flow(await active_page(),body)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                # Log only the exception class, never prompts, cookies or images.
+                print('hist_robot_step_exception', type(exc).__name__, flush=True)
+                raise HTTPException(409,'browser_robot_step_failed') from None
+        if action not in ['verify','save']: raise HTTPException(400)
+        pages=[p for p in app.state.context.pages if not p.is_closed()]
+        page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
+        observed=await page.evaluate(Path('/opt/flow/inspection.js').read_text())
+        result={'observed':observed}
+        if action=='save':
+            # Only the trusted controller can retrieve cookies; the view token cannot.
+            result['cookies']=await app.state.context.cookies()
+        return result
+, re.I))
+        if await menus.count() != 1 or not await menus.is_visible():
+            continue
+        await menus.click(timeout=5000)
+        download = frame.get_by_role('menuitem', name=re.compile(r'fazer download|download', re.I))
+        if await download.count() != 1 or not await download.is_visible():
+            return {'downloaded': False, 'detail': 'flow_download_menu_unavailable'}
+        await download.click(timeout=5000)
+        quality = frame.get_by_role('menuitem', name=re.compile(r'^\\s*720p\\s*
+async def rpc(request: Request):
+    authorize(request, 'CONTROL_TOKEN')
+    raw = await request.body()
+    if len(raw)>4100000: raise HTTPException(413)
+    import json
+    body=json.loads(raw)
+    async with app.state.lock:
+        action=body.get('action')
+        if action=='health': return {'ready':True,'pageZoom':'100%','profileRestored':app.state.profile_restored}
+        if action=='checkpoint':
+            chrome = app.state.chrome_process
+            if chrome.poll() is None:
+                chrome.terminate()
+                await asyncio.to_thread(chrome.wait, timeout=12)
+            await asyncio.to_thread(save_profile)
+            return {'profileSaved':True}
+        if action=='restore':
+            cookies=body.get('cookies',[])
+            if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
+            clean=[]
+            for cookie in cookies:
+                if not isinstance(cookie,dict): raise HTTPException(400)
+                domain=str(cookie.get('domain','')).lstrip('.')
+                if domain=='google.com' or domain.endswith('.google.com') or domain=='labs.google':
+                    clean.append({key:value for key,value in cookie.items() if key in ['name','value','domain','path','expires','httpOnly','secure','sameSite']})
+            await app.state.context.add_cookies(clean)
+            await app.state.page.goto('https://flow.google.com/',wait_until='domcontentloaded',timeout=45000)
+            return {'restored':True}
+        if action=='run-test':
+            try:
+                return await run_trained_flow(await active_page(),body)
+            except HTTPException:
+                raise
+            except Exception as exc:
+                # Log only the exception class, never prompts, cookies or images.
+                print('hist_robot_step_exception', type(exc).__name__, flush=True)
+                raise HTTPException(409,'browser_robot_step_failed') from None
+        if action not in ['verify','save']: raise HTTPException(400)
+        pages=[p for p in app.state.context.pages if not p.is_closed()]
+        page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
+        observed=await page.evaluate(Path('/opt/flow/inspection.js').read_text())
+        result={'observed':observed}
+        if action=='save':
+            # Only the trusted controller can retrieve cookies; the view token cannot.
+            result['cookies']=await app.state.context.cookies()
+        return result
+, re.I))
+        if await quality.count() != 1 or not await quality.is_visible():
+            return {'downloaded': False, 'detail': 'flow_720p_unavailable'}
+        async with page.expect_download(timeout=90000) as info:
+            await quality.click(timeout=5000)
+        item = await info.value
+        path = await item.path()
+        if not path or not Path(path).is_file():
+            return {'downloaded': False, 'detail': 'flow_download_not_completed'}
+        raw = Path(path).read_bytes()
+        if len(raw) > 100 * 1024 * 1024 or len(raw) < 1024 or b'ftyp' not in raw[:32]:
+            return {'downloaded': False, 'detail': 'flow_download_invalid_mp4'}
+        return {'downloaded': True, 'bytes': len(raw), 'contentType': 'video/mp4'}
+    return {'downloaded': False, 'detail': 'flow_video_menu_not_unique'}
+
 @app.post('/rpc')
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
