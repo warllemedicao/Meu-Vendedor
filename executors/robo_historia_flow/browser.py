@@ -243,6 +243,18 @@ async def run_trained_flow(page, body):
     robot_event('test_started', images=len(image_files))
     if not page.url.startswith('https://flow.google.com/'): raise HTTPException(409,'flow_page_not_active')
     robot_event('flow_page_ready', project=page.url.startswith('https://flow.google.com/project/'))
+    # Every test is a fresh draft. Keep the same official Chrome user profile,
+    # but never reuse a previous project's prompt, attachments or generation.
+    robot_event('fresh_project_navigation_started')
+    try:
+        await page.goto('https://flow.google.com/', wait_until='domcontentloaded', timeout=25000)
+        await page.wait_for_timeout(900)
+    except Exception:
+        robot_event('fresh_project_navigation_failed')
+        raise HTTPException(409, 'flow_fresh_project_navigation_failed')
+    robot_event('fresh_project_navigation_done')
+    if not page.url.startswith('https://flow.google.com/'):
+        raise HTTPException(409, 'flow_login_required')
     if not page.url.startswith('https://flow.google.com/project/'):
         clicked=False
         for frame in page.frames[:8]:
