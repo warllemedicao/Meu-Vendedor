@@ -242,7 +242,7 @@ async def run_trained_flow(page, body):
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
     raw = await request.body()
-    if len(raw)>140000: raise HTTPException(413)
+    if len(raw)>4100000: raise HTTPException(413)
     import json
     body=json.loads(raw)
     async with app.state.lock:
