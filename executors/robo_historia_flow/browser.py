@@ -96,11 +96,11 @@ async def lifespan(app):
                 await context.route('**/*', guard)
                 app.state.context = context
                 app.state.page = context.pages[0] if context.pages else await context.new_page()
-                # Deterministic 80% page zoom. Ctrl+- was not verified and can
+                # Deterministic 90% page zoom. Ctrl+- was not verified and can
                 # be ignored when the remote Chrome window lacks focus.
                 zoom_script = """(() => {
                   const apply = () => {
-                    if (document.documentElement) document.documentElement.style.setProperty('zoom', '80%', 'important');
+                    if (document.documentElement) document.documentElement.style.setProperty('zoom', '90%', 'important');
                   };
                   apply();
                   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, {once:true});
@@ -185,7 +185,7 @@ async def rpc(request: Request):
     body=json.loads(raw)
     async with app.state.lock:
         action=body.get('action')
-        if action=='health': return {'ready':True,'pageZoom':'80%','profileRestored':app.state.profile_restored}
+        if action=='health': return {'ready':True,'pageZoom':'90%','profileRestored':app.state.profile_restored}
         if action=='checkpoint':
             chrome = app.state.chrome_process
             if chrome.poll() is None:
