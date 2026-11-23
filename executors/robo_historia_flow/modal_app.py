@@ -710,5 +710,13 @@ def gateway():
                     result['cookieCount'] = count
                 else:
                     result.update(payload)
+                    if action == 'run-test':
+                        if result.get('stage') in (None, '', 'unknown'):
+                            result['stage'] = 'browser' if result.get('active') else 'executor'
+                        if not result.get('generated') and not result.get('detail'):
+                            result['detail'] = 'test_no_diagnostic'
+                        print('hist_robot_test_finished stage=' + str(result['stage']) +
+                              ' detail=' + str(result.get('detail', 'ok')) +
+                              ' events=' + str(len(result.get('events', []))), flush=True)
             return result
     return api
