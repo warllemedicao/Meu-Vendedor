@@ -1,0 +1,16 @@
+# AGENTS — Robô História Flow (cópia fiel)
+
+## Fonte imutável
+A origem do robô treinado é `feat/navegador-proprio-chromium:browser-service/` no commit `8e661568685358f4ec25d91eaa645119407076e2`. Nunca usar `executors/google-flow/` como fonte substituta.
+
+## Regra de paridade
+Os arquivos descritos em `PARIDADE.json` são cópias bit a bit. Antes e depois de qualquer ação, executar `python -m unittest discover -s executors/historia_flow/tests -v` e `python -m compileall -q executors/historia_flow`. Não editar os módulos de seleção de 1/2/3 imagens, clique, espera, configuração ou download do robô treinado sem aprovação explícita e novo registro de comparação de hashes. O `app.py` também faz parte da base imutável.
+
+## Isolamento obrigatório
+Nunca editar ou publicar arquivos de Produtos, nunca usar os nomes de aplicação, volume ou secret de Produtos. Modal de Histórias: `meu-vendedor-historia-flow`; secret: `mv-historia-flow-control`; perfil: `mv-historia-flow-profile`. Variáveis (nomes, não valores): `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`, `HIST_FLOW_BROWSER_PUBLIC_ORIGIN`, `MV_BROWSER_CONTROL_SECRET`, `MV_BROWSER_PUBLIC_ORIGIN`. Não salvar valores/cookies/senhas no repositório.
+
+## Integração e publicação
+Uma cópia de código não é integração concluída. A implementação original expõe endpoints `/session/*` e `/viewer`; o backend Histórias atual espera `POST /control` e `/view#...`. Não publicar automaticamente: validar ponte/contrato e segurança das sessões primeiro, mantendo produção antiga até migração confirmada. Este documento não autoriza testes com créditos ou login, nem elimina verificações Google.
+
+## Regras do projeto
+Seguir também `/AGENTS.md`: leitura documental integral, estado da árvore Git antes de alterar, atualização de `historico.md` e `CONTINUAR_AMANHA.md`, preservação de segredos, diffs e CI. Registrar explicitamente diferenças, alterações, testes e pendências.

@@ -1,22 +1,20 @@
-name: Validate isolated Histórias Flow (no deployment)
+name: Validate faithfully copied Histórias Flow (no deploy)
 on:
   push:
     branches:
-      - feat/historias-flow-isolado
+      - feat/historias-flow-copia-fiel-20261123
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  validate:
+  parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
-          node-version-file: .node-version
-          cache: npm
-      - run: npm ci
-      - run: node --experimental-strip-types --test tests/youtube-create-launch.test.mjs tests/robo-historia-flow-isolation.test.mjs
-      - run: npx tsc --noEmit
-      - run: npx eslint src/components/stories/StoriesStudio.tsx src/lib/stories/youtube-create-launch.ts
+          python-version: '3.12'
+      - run: python -m unittest discover -s executors/historia_flow/tests -v
+      - run: python -m compileall -q executors/historia_flow scripts/deploy-historias-flow-executor.py
+      - run: node --test tests/robo-historia-flow-isolation.test.mjs

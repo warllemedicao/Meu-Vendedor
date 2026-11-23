@@ -1,3 +1,12 @@
+## 23/11/2026 — Reconstrução isolada do robô de Histórias pela origem treinada (branch, sem deploy)
+
+- Autorizada exclusão da implementação incorreta `executors/robo_historia_flow/` exclusivamente na branch `feat/historias-flow-copia-fiel-20261123`; produção `main` e dados externos preservados.
+- Origem real: `browser-service/`, branch `feat/navegador-proprio-chromium`, commit `8e661568685358f4ec25d91eaa645119407076e2`. Os arquivos treinados foram incorporados em `executors/historia_flow/` usando os mesmos blobs Git; seleção de 1/2/3 imagens, controlador, configuração e download não foram reescritos.
+- O `modal_app.py` da cópia foi alterado **apenas** para nomes exclusivos: app `meu-vendedor-historia-flow`, secret `mv-historia-flow-control` e volume `mv-historia-flow-profile`. Nomes de tokens preservados: `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`. Nenhum valor de segredo foi registrado.
+- Criados `executors/historia_flow/AGENTS.md`, `README.md`, `PARIDADE.json` e testes que verificam `git hash-object` do código original. Atualizados testes e workflows. Deploy agora é manual e exige `HIST_FLOW_MIGRATION_APPROVED=true`; branch não promove à produção automaticamente.
+- **Bloqueio de integração ainda existente:** `supabase/functions/hist-flow-browser` e a interface atual falam `POST /control` + `/view#`, enquanto o original treinado responde a `/session/*` e `/viewer`. A cópia fiel ainda não substitui o serviço publicado. Não afirmar MP4 gerado ou implantação concluída antes de adaptador e teste de autenticação com sessões isoladas.
+- Validação necessária: GitHub Actions da nova branch, contrato de endpoints, login, seleção 1/2/3 imagens, geração autorizada e download 720p. Não alterar `executors/google-flow/` nem `browser-service/` da branch original.
+
 ## 22/11/2026 — Histórias: uma cena por vez, trocar personagem acima da cena 1 e próximo prompt sem regerar roteiro
 
 - Diagnóstico: a caixa **Projetos salvos (22)** aparecia no topo do editor apesar de o roteiro já ser escolhido na tela Temas. Era um seletor alternativo de projetos, não um requisito para revisar a história; podia fazer a edição saltar de um projeto para outro.

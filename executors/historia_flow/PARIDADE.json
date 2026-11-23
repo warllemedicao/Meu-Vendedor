@@ -1,0 +1,16 @@
+{
+  "sourceRef": "8e661568685358f4ec25d91eaa645119407076e2",
+  "sourcePrefix": "browser-service/",
+  "files": {
+    "Dockerfile": "a1abf704d582752baea79164f794cda1513b3508",
+    "app.py": "360e5d2a825d2f4cd7a9f3908de9db5d0db9bc92",
+    "flow_references/__init__.py": "3cdceb0c93001f0c8aaaff0ac0d4f77cb8bbcc4c",
+    "flow_references/single_image.py": "0adce0790aedb70c614199d2f4a1de0b79c01166",
+    "flow_references/three_images.py": "0745ef6a5edce481bf706aafb42d4052b6d14162",
+    "flow_references/two_images.py": "93ef05eac08eba09223fdbe6c5e05286554e0aa4",
+    "flow_video_download.py": "e916848d2700fb7908ca0ff9e8722d461d5956a2",
+    "requirements.txt": "5a8dd9b5f178aad7f6b0673db3f7ae6836af982e",
+    "supervisord.conf": "acea2c2fa6be4c623e5c171f41fb1bd9cabf06f4",
+    "tests/test_api.py": "145d3bff5445b6ea42d02df5a0abcb34328a7ecb"
+  }
+}

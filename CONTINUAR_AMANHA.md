@@ -1,3 +1,11 @@
+## 23/11/2026 — Continuação: migração segura do robô treinado para Histórias
+
+- Nova branch isolada: `feat/historias-flow-copia-fiel-20261123`. Código treinado foi copiado de `feat/navegador-proprio-chromium:browser-service/` (commit `8e661568685358f4ec25d91eaa645119407076e2`) para `executors/historia_flow/`; comparar hashes em `PARIDADE.json` e testes. A antiga pasta `executors/robo_historia_flow/` foi removida apenas nesta branch.
+- Leia o `AGENTS.md` e `README.md` da nova pasta antes de qualquer modificação. **Proibido treinar novamente** a seleção de imagens no lugar de copiar os módulos certificados. Não modificar o robô de Produtos.
+- Modal exclusivo `meu-vendedor-historia-flow`, Secret `mv-historia-flow-control`, volume `mv-historia-flow-profile`. Não tocar Secret ou volume de Produtos. Os valores dos tokens permanecem fora do Git.
+- **Pendente bloqueante:** adaptar com segurança `hist-flow-browser` ao contrato nativo `/session/*` e `/viewer` (o contrato antigo é `/control` e `/view#`); validar autenticação e isolamento por usuário e migração de sessão. A publicação está deliberadamente bloqueada, não configurar `HIST_FLOW_MIGRATION_APPROVED=true` até testes aprovados.
+- Antes de publicar: validar CI, login no Modal novo, direitos de imagens, 1/2/3 referências, geração com confirmação e MP4. Não foram realizados testes com conta real nem consumidos créditos nesta reconstrução.
+
 ## 22/11/2026 — Revisão das 12 cenas sem troca acidental de projeto nem nova geração
 
 - Na etapa **Roteiro**, removido o painel **Projetos salvos (N)** que permitia reabrir outro roteiro quando o usuário já havia selecionado o tema/projeto. A seleção original permanece no fluxo Temas.

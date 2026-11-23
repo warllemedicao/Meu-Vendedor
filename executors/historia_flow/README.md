@@ -1,0 +1,27 @@
+# Robô História Flow — reconstrução por cópia fiel
+
+**Origem:** `browser-service/` da branch `feat/navegador-proprio-chromium`, commit `8e661568685358f4ec25d91eaa645119407076e2`.
+
+**Objetivo:** transportar o robô de Produtos já treinado para uma pasta e uma aplicação Modal independentes. Os arquivos centrais foram copiados usando os SHA de blobs do Git; seu conteúdo não foi reinterpretado nem reescrito. `PARIDADE.json` registra os hashes esperados e os testes os conferem. Arquivos Python preservam o nome interno, pois o isolamento é pelo diretório, serviço Modal e volume; renomeá-los quebraria imports relativos e impediria uma cópia byte a byte.
+
+## Estrutura
+- `app.py`: controlador original treinado, **idêntico** à origem.
+- `flow_references/single_image.py`, `two_images.py`, `three_images.py`: seleções treinadas, **idênticas**.
+- `flow_video_download.py`: rotina original de download, **idêntica**.
+- `modal_app.py`: único arquivo funcional com alterações necessárias nos nomes de aplicação/Secret/Volume.
+- `AGENTS.md`: regras obrigatórias para impedir novo treinamento do zero.
+- `PARIDADE.json` e `tests/test_parity.py`: prova automatizada de cópia.
+
+## Identificadores de Histórias preservados
+Aplicação Modal: `meu-vendedor-historia-flow`. Secret Modal: `mv-historia-flow-control`. Credenciais nomeadas: `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`. A base treinada usa `MV_BROWSER_CONTROL_SECRET` e `MV_BROWSER_PUBLIC_ORIGIN`; a implantação precisa injetar esses nomes **apenas no serviço isolado**. Novo volume independente: `mv-historia-flow-profile`. Secret e Dict antigos são apenas nomes históricos e não são excluídos automaticamente no Modal.
+
+## Estado / limitações
+**Cópia do código não significa serviço pronto para uso no site.** A interface `hist-flow-browser` atual espera `/control`; o original treinado usa `/session/start`, `/session/stage`, `/session/view-ticket` etc. Uma migração segura e testes reais precisam validar essa incompatibilidade sem alterar o código de Produtos. A implantação deve permanecer manual até o adaptador estar concluído. Sessões antigas não são importadas entre volumes; novo login autorizado pode ser necessário. Nenhum vídeo gerado nem download MP4 foi confirmado neste processo.
+
+## Testar
+```bash
+python -m unittest discover -s executors/historia_flow/tests -v
+python -m compileall -q executors/historia_flow
+```
+
+**Não usar a implementação anterior `executors/robo_historia_flow/` como fonte.** Nunca inserir secrets, tokens, cookies ou dados de sessão nos arquivos do Git.
