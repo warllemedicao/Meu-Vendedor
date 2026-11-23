@@ -1,0 +1,113 @@
+"""Bridge tests: no browser, Google account or video generation required."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+os.environ["MV_BROWSER_CONTROL_SECRET"] = "unit-test-hist-flow-control-only-01234567890"
+os.environ["MV_BROWSER_PUBLIC_ORIGIN"] = "https://historia.example.modal.run"
+
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+from compat_control import register_compat
+
+
+class FakeVolume:
+    class commit:
+        calls = 0
+
+        @classmethod
+        async def aio(cls):
+            cls.calls += 1
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.app = FastAPI()
+        self.running = {"value": False}
+        self.submitted = {"value": False}
+
+        @self.app.get("/health")
+        async def health():
+            return {"configured": True, "ready": self.running["value"]}
+
+        @self.app.post("/session/start")
+        async def start():
+            self.running["value"] = True
+            return {"status": "running"}
+
+        @self.app.post("/session/view-ticket")
+        async def ticket():
+            return {"ticket": "abcDEF1234567890abcDEF1234567890abcDEF1234567890"}
+
+        @self.app.get("/session/status")
+        async def status():
+            return {"running": self.running["value"], "diagnostics": {"events": [{"code": "stage_started"}]}}
+
+        @self.app.get("/session/inspect")
+        async def inspect():
+            return {"flowProjectOpen": True}
+
+        @self.app.post("/session/stage")
+        async def stage(request: Request):
+            data = await request.json()
+            self.submitted["value"] = data["imageRightsConfirmed"] is True
+            return {"generationStarted": True, "referencesIncluded": True}
+
+        @self.app.post("/session/stop")
+        async def stop():
+            self.running["value"] = False
+            return {"status": "stopped"}
+
+        register_compat(self.app, FakeVolume(), owner_dir=self.directory.name)
+        self.client = TestClient(self.app)
+        self.headers = {"Authorization": "Bearer " + os.environ["MV_BROWSER_CONTROL_SECRET"]}
+        self.key = "a" * 64
+
+    def tearDown(self):
+        self.client.close()
+        self.directory.cleanup()
+
+    def request(self, action, key=None, **extra):
+        return self.client.post(
+            "/control", headers=self.headers,
+            json={"action": action, "userKey": key or self.key, **extra},
+        )
+
+    def test_authentication_and_owner_pinning(self):
+        self.assertEqual(self.client.post("/control", json={"action": "start"}).status_code, 401)
+        self.assertEqual(self.request("start").status_code, 200)
+        self.assertEqual(self.request("status").json()["active"], True)
+        self.assertEqual(self.request("start", "b" * 64).status_code, 403)
+
+    def test_view_ticket_matches_existing_frontend_contract(self):
+        data = self.request("start").json()
+        self.assertTrue(data["liveViewUrl"].startswith("https://historia.example.modal.run/view#"))
+        self.assertTrue(data["active"])
+        self.assertIn("/viewer?ticket=", self.client.get("/view").text)
+
+    def test_only_explicitly_authorized_generation(self):
+        self.request("start")
+        denied = self.request("run-test", prompt="Teste", images=[{"mime": "image/png"}])
+        self.assertEqual(denied.status_code, 400)
+        self.assertFalse(self.submitted["value"])
+        result = self.request("run-test", prompt="Teste", images=[{"mime": "image/png"}],
+                              imageRightsConfirmed=True, generateConfirmed=True)
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(self.submitted["value"])
+        self.assertFalse(result.json()["generated"])
+        self.assertEqual(result.json()["stage"], "generation")
+
+    def test_save_closes_session(self):
+        self.request("start")
+        saved = self.request("save").json()
+        self.assertTrue(saved["loginSaved"])
+        self.assertFalse(saved["active"])
+        self.assertFalse(self.running["value"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,9 +10,9 @@ from fastapi.responses import HTMLResponse
 import httpx
 
 
-def register_compat(api, profile_volume):
+def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
-    owner_path = Path("/data/browser/historia-owner.sha256")
+    owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "").rstrip("/")
 
