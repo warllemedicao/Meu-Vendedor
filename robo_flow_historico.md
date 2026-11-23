@@ -88,3 +88,10 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Zoom do conteúdo Flow atualizado de 90% para 100%, preservado ajuste de enquadramento de `view.html`.
 - Falhas HTTP 400/409 do Chrome durante `run-test` antes eram transformadas em `browser_inspection_failed` e então `hist_flow_executor_unavailable` na Edge Function. Agora o gateway retorna código de etapa seguro, distinguindo falha do robô de indisponibilidade de executor.
 - Status: alterações enviadas, requerem deploy e validação real no Flow. Produtos intocado.
+
+## 23/11/2026 — Robô de Histórias parava após Novo projeto
+- Usuário observou clique em Novo projeto seguido de mensagem enganosa `Teste executado até a etapa: browser`.
+- Causa identificada no código: após clicar Novo projeto, executor aguardava 2,2s e inspecionava o campo de prompt apenas uma vez; carregamento assíncrono do editor podia resultar em `prompt_field_not_unique`.
+- Correção: aguardar URL do projeto por até 15s, fazer leituras repetidas do campo durante até 10s, incluir `data-testid` na identificação, preservar o código original do robô de Produtos.
+- Tratamento de erros de Histórias e interface atualizado para exibir etapa e motivo real (`Teste interrompido`) em vez de anunciar teste executado.
+- Estado: commits publicados no repositório, implantação e teste real pendentes de validação. A cópia integral do treinamento não significa que todas as etapas já estejam reproduzidas no novo Chrome.
