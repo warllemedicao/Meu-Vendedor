@@ -36,8 +36,8 @@ async def _heading(page, pattern, *, attempts=24):
                 matches.append((frame, item))
         if len(matches) == 1:
             return matches[0]
-        if len(matches) > 1:
-            raise RuntimeError("flow_settings_panel_not_found")
+        # Transitions can momentarily show both old and new headings.
+        # Retry instead of treating a transient overlap as a final failure.
         await page.wait_for_timeout(250)
     raise RuntimeError("flow_settings_panel_not_found")
 
@@ -143,6 +143,24 @@ async def _video_defaults_row(frame):
     raise RuntimeError("flow_settings_option_not_found")
 
 
+async def _video_option_scope(title):
+    """Limit 9:16 discovery to the video-settings sidebar, not media gallery.
+
+    Uploaded images can also display a '9:16' badge in the project behind the
+    settings panel, so searching the whole browser frame is ambiguous.
+    """
+    for depth in range(1, 9):
+        root = title.locator("xpath=ancestor::*[" + str(depth) + "]")
+        if await root.count() != 1:
+            continue
+        proportions = root.get_by_text(re.compile(
+            r"^\s*(?:Proporção|Aspect ratio)\s*$", re.I))
+        video_option = root.get_by_text(re.compile(r"^\s*9:16\s*$"))
+        if await proportions.count() and await video_option.count():
+            return root
+    raise RuntimeError("flow_settings_option_not_found")
+
+
 async def _click_back(page, frame, title, show_red_click):
     buttons = await _visible_items(frame.get_by_role(
         "button", name=re.compile(r"^\s*(?:Voltar|Back)\s*$", re.I)))
@@ -210,8 +228,9 @@ async def configure_story_video_settings(page, prompt_control):
     record_event("story_video_tab_opened")
 
     video_frame, video_title = await _heading(page, VIDEO_TITLE)
-    ratio = await _option(video_frame, "9:16")
-    other_ratio = await _option(video_frame, "16:9")
+    video_scope = await _video_option_scope(video_title)
+    ratio = await _option(video_scope, "9:16")
+    other_ratio = await _option(video_scope, "16:9")
     if await _confirmed_selected(ratio, other_ratio) is not True:
         await show_red_click(page, ratio, "click_settings")
         await ratio.click(timeout=4000)
