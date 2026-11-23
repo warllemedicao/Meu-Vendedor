@@ -558,7 +558,7 @@ def gateway():
         body=json.loads(raw)
         action=body.get('action')
         if action=='health': return {'ready':True,'executor':'modal','generationReady':False,'executorRevision':executor_revision,'gitCommit':git_commit,'containerTag':container_tag}
-        if action not in ['start','status','verify','save','disconnect','run-test']: raise HTTPException(400)
+        if action not in ['start','status','verify','save','disconnect','run-test','download-completed']: raise HTTPException(400)
         user_key=body.get('userKey','')
         if not isinstance(user_key,str) or not re.fullmatch('[a-f0-9]{64}',user_key): raise HTTPException(400)
         # No Google identity, cookies or provider credentials enter this dictionary; only scoped session references.
@@ -646,13 +646,13 @@ def gateway():
                     raise HTTPException(503, detail) from None
             result={'active':True,'sessionId':row['id'],'expires':int(row['expires']*1000)}
             if action=='start': result['liveViewUrl']=row['url']+'/view#'+row['view']
-            if action in ['verify','save','run-test']:
+            if action in ['verify','save','run-test','download-completed']:
                 rpc_body = {'action':action}
                 if action == 'run-test':
                     rpc_body.update({key:body.get(key) for key in ('prompt','images','imageRightsConfirmed','generateConfirmed')})
-                response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json=rpc_body,timeout=105 if action=='run-test' else 65)
+                response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json=rpc_body,timeout=105 if action in ('run-test','download-completed') else 65)
                 if response.status_code!=200:
-                    if action == 'run-test':
+                    if action in ('run-test','download-completed'):
                         # Return a bounded diagnostic code rather than hiding the
                         # browser's 400/409 state as executor_unavailable.
                         try:
@@ -664,7 +664,10 @@ def gateway():
                                       'invalid_prompt','invalid_images','invalid_image',
                                       'confirmation_required','images_too_large',
                                       'flow_file_chooser_unavailable',
-                                      'image_rights_dialog_unresolved','flow_project_not_active')
+                                      'image_rights_dialog_unresolved','flow_project_not_active',
+                                      'flow_download_menu_unavailable','flow_720p_unavailable',
+                                      'flow_download_not_completed','flow_download_invalid_mp4',
+                                      'flow_video_menu_not_unique')
                         return {'active':True,'stage':'browser','generated':False,
                                 'detail':code if code in safe_codes else 'browser_robot_step_failed'}
                     raise HTTPException(503,'browser_inspection_failed')
