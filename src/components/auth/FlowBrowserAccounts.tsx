@@ -55,6 +55,32 @@ export function FlowBrowserAccounts() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
     finally { setBusy(false); }
   }
+  async function testHistoryRobot(action: "health" | "verify") {
+    if (busy) return;
+    setBusy(true); setMessage("");
+    try {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Autenticação indisponível.");
+      const { data, error } = await supabase.functions.invoke<{ ready?: boolean; generationReady?: boolean; active?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null }; error?: string }>("hist-flow-browser", { body: { action } });
+      if (error || !data || data.error) {
+        let code = data?.error;
+        if (error && "context" in error && error.context instanceof Response) {
+          try { code ||= (await error.context.clone().json() as { error?: string }).error; } catch { /* Keep the original error. */ }
+        }
+        throw new Error(code ? "Teste não concluído: " + code : "Não foi possível consultar o robô.");
+      }
+      if (action === "health") {
+        setMessage(data.ready ? "Executor de Histórias respondeu. Geração automática: " + (data.generationReady ? "disponível." : "ainda não habilitada.") : "Executor não está pronto.");
+      } else if (!data.active) {
+        setMessage("Nenhum navegador de Histórias ativo. Inicie a sessão antes de inspecionar.");
+      } else if (!data.observed) {
+        setMessage("O navegador respondeu, mas não retornou informações da página.");
+      } else {
+        setMessage("Inspeção concluída. Editor: " + (data.observed.editor ? "identificado" : "não identificado") + ". Login solicitado: " + (data.observed.loginRequired ? "sim" : "não identificado") + ". Créditos: " + (data.observed.credits ?? "não identificados") + ". Nenhuma geração foi iniciada.");
+      }
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
+    finally { setBusy(false); }
+  }
   return <section className="space-y-3 sm:col-span-2" aria-label="Contas Google Flow">
     <div role="tablist" aria-label="Navegadores Google Flow" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
       <button type="button" role="tab" id="flow-products-tab" aria-controls="flow-products-panel"
@@ -80,6 +106,14 @@ export function FlowBrowserAccounts() {
           <button type="button" disabled={busy} onClick={() => void historyBrowser("start")} className="rounded-lg border border-border px-3 py-2 text-sm">Iniciar e abrir tela</button>
           <button type="button" disabled={busy || !active} onClick={() => { if (viewUrl) window.open(viewUrl, "_blank", "noopener,noreferrer"); else setMessage("Inicie novamente para obter a visualização."); }} className="rounded-lg border border-border px-3 py-2 text-sm">Abrir tela</button>
           <button type="button" disabled={busy} onClick={() => void historyBrowser("disconnect")} className="rounded-lg border border-border px-3 py-2 text-sm">Encerrar</button>
+        </div>
+        <div className="space-y-2 rounded-lg border border-border p-3">
+          <p className="text-sm font-semibold">Testes do robô de Histórias</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={busy} onClick={() => void testHistoryRobot("health")} className="rounded-lg border border-border px-3 py-2 text-sm">Testar conexão do robô</button>
+            <button type="button" disabled={busy || !active} onClick={() => void testHistoryRobot("verify")} className="rounded-lg border border-border px-3 py-2 text-sm">Inspecionar página do Flow</button>
+          </div>
+          <p className="text-xs text-muted">Testes somente de leitura. Não enviam imagens, não clicam em Gerar e não consomem créditos.</p>
         </div>
         {message && <p role="status" className="text-sm">{message}</p>}
         {viewUrl && <div className="space-y-2">
