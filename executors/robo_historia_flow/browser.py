@@ -215,14 +215,25 @@ async def run_trained_flow(page, body):
                 break
         if not clicked: raise HTTPException(409,'new_project_button_not_found')
         await page.wait_for_timeout(2200)
+    # Project navigation and editor hydration are asynchronous. The old single
+    # snapshot ran before the prompt field existed, even after Novo projeto.
+    if not page.url.startswith('https://flow.google.com/project/'):
+        try:
+            await page.wait_for_url('**/project/**',timeout=15000)
+        except Exception:
+            raise HTTPException(409,'flow_project_not_active')
     fields=[]
-    for frame in page.frames[:8]:
-        locator=frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-        for idx in range(min(await locator.count(),30)):
-            field=locator.nth(idx)
-            if not await field.is_visible(): continue
-            metadata=await field.evaluate("el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')")
-            if re.search('o que você quer criar|what do you want to create',metadata or '',re.I): fields.append(field)
+    for attempt in range(20):
+        fields=[]
+        for frame in page.frames[:8]:
+            locator=frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
+            for idx in range(min(await locator.count(),30)):
+                field=locator.nth(idx)
+                if not await field.is_visible(): continue
+                metadata=await field.evaluate("el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder'),el.getAttribute('data-testid')].filter(Boolean).join(' ')")
+                if re.search('o que você quer criar|what do you want to create',metadata or '',re.I): fields.append(field)
+        if len(fields)==1: break
+        await page.wait_for_timeout(500)
     if len(fields)!=1: raise HTTPException(409,'prompt_field_not_unique')
     await fields[0].fill(prompt.strip(),timeout=8000)
     if image_files:
