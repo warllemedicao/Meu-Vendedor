@@ -57,3 +57,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Diagnóstico estático: o Sandbox de Histórias estava configurado com `timeout=600`, `idle_timeout=120` e a referência da sessão expira após 600 segundos. Isso pode invalidar links de visualização; não foi comprovado que é a única causa do erro relatado.
 - Commit `764c3f34`: alterados apenas os limites do Sandbox de Histórias para `timeout=3600`, `idle_timeout=900`, e expiração de referência para 3600 segundos. Nenhum código do robô de Produtos modificado.
 - A URL anterior não deve ser reutilizada: abrir nova sessão pelo Meu Vendedor após deploy. Ainda falta validação da tela remota e do login restaurado.
+
+## 23/11/2026 — Zoom fixo 80% e diagnóstico de sessão Google
+- Inspeção do Chrome de Histórias confirmou `--user-data-dir=/tmp/historias-chrome-profile`: diretório temporário, não há limpador de cache explícito no código, mas o perfil desaparece quando o Sandbox é destruído. O salvamento anterior persistia apenas cookies; isso não equivale ao perfil autenticado completo.
+- A abordagem anterior de zoom com dois atalhos `Control+-` não garantia execução sem foco no Chrome. Substituída por zoom CSS explícito de 80%, aplicado no documento atual, em novas abas e a cada carregamento de documento via script de inicialização. Isso é zoom da página do Flow, não zoom da barra do Chrome; precisa confirmação visual no ambiente.
+- Proteção para não sobrescrever o cofre de cookies Google quando o navegador não contém cookies elegíveis.
+- Não alterar arquivos do robô de Produtos. Persistência plena do login ainda requer validação e possivelmente perfil Chrome persistente sem regressão na inicialização.
