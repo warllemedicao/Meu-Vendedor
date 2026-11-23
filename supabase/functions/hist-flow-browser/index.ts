@@ -18,7 +18,7 @@ Deno.serve(async req => {
     if (body.length > 2000) return reply({ error: "payload_too_large" }, 413);
     const parsed = JSON.parse(body) as { action?: string };
     const action = parsed.action;
-    if (!["start", "status", "disconnect"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    if (!["start", "status", "disconnect", "verify", "health"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
     const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
     const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
     if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
@@ -33,7 +33,7 @@ Deno.serve(async req => {
       } catch { /* Do not expose upstream response bodies. */ }
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }
-    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number };
+    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };\n    if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });\n    if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
     if (data.liveViewUrl) {
       const u = new URL(data.liveViewUrl);
