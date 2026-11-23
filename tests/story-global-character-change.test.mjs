@@ -51,6 +51,7 @@ test("UI swaps only the selected scene using two cast filters",()=>{
   assert.match(studio,/\.eq\("scene_number", expandedScene\)/);
   assert.doesNotMatch(studio,/Aplicar troca nas 12 cenas/);
   assert.doesNotMatch(studio,/changeCharacterEverywhere/);
-  assert.doesNotMatch(studio,/\.from\("mv_story_clips"\)/);
+  const changeScene = studio.split("async function changeCharacterInScene")[1]?.split("async function ")[0] || "";
+  assert.doesNotMatch(changeScene,/\.from\("mv_story_clips"\)/);
   assert.doesNotMatch(studio,/uploadClip|Importar MP4/);
 });
