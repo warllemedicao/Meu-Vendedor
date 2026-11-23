@@ -235,7 +235,7 @@ async def rpc(request: Request):
             else:
                 trace = FlowDiagnostics(None, 'click-generate','historias')
             generated = await click_generate_arrow(page,trace)
-            return {'stage':'generate_attempted','generated':bool(generated)}
+            return {'stage':'generate_attempted' if generated.get('clicked') else 'generate_not_clicked','generated':generated.get('clicked') is True,'detail':generated.get('errorCode')}
         if action=='health': return {'ready':True}
         if action=='restore':
             cookies=body.get('cookies',[])
