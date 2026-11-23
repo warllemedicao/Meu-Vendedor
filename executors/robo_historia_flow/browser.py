@@ -210,10 +210,16 @@ async def show_robot_click(page, locator, label):
         # A diagnostic overlay must never block an otherwise valid robot action.
         pass
 
+from contextvars import ContextVar
+_robot_events = ContextVar('hist_robot_events', default=None)
+
 def robot_event(code, **fields):
-    """Structural, non-sensitive events visible in Modal logs and test report."""
+    """Only fixed structural codes and counts; never prompt or credentials."""
     import json
     event = {'code': code, **fields}
+    events = _robot_events.get()
+    if events is not None and len(events) < 80:
+        events.append(event)
     print('hist_robot_event ' + json.dumps(event, ensure_ascii=False), flush=True)
     return event
 
@@ -457,14 +463,20 @@ async def rpc(request: Request):
         if action=='download-completed':
             return await download_completed_flow_video(await active_page())
         if action=='run-test':
+            events = []
+            token = _robot_events.set(events)
             try:
-                return await run_trained_flow(await active_page(),body)
-            except HTTPException:
-                raise
+                result = await run_trained_flow(await active_page(),body)
+                return {**result, 'events': events}
+            except HTTPException as exc:
+                robot_event('test_stopped', reason=str(exc.detail) if isinstance(exc.detail, str) else 'browser_robot_step_failed')
+                return {'stage':'browser','generated':False,'detail':exc.detail if isinstance(exc.detail,str) else 'browser_robot_step_failed','events':events}
             except Exception as exc:
-                # Log only the exception class, never prompts, cookies or images.
+                robot_event('test_stopped', reason='browser_robot_step_failed')
                 print('hist_robot_step_exception', type(exc).__name__, flush=True)
-                raise HTTPException(409,'browser_robot_step_failed') from None
+                return {'stage':'browser','generated':False,'detail':'browser_robot_step_failed','events':events}
+            finally:
+                _robot_events.reset(token)
         if action not in ['verify','save']: raise HTTPException(400)
         pages=[p for p in app.state.context.pages if not p.is_closed()]
         page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
