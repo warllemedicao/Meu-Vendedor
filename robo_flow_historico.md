@@ -51,3 +51,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Implementado: `modal.Dict` exclusivo de Histórias, criptografia AES-256-GCM com chave derivada do segredo do executor e identificador do usuário, salvamento explícito e no encerramento, restauração na inicialização, botão `Salvar login Google` e cópia automática a cada 45 segundos enquanto aba Histórias estiver aberta.
 - Edge Function `hist-flow-browser` publicada diretamente no Supabase como versão 13; Modal e Cloudflare dependem da conclusão dos workflows.
 - Limitação: cookies não garantem persistência de toda a sessão Google, que pode depender de outros dados do navegador e de validação pelo Google. Confirmar com teste de reabertura real, não apenas build verde. Nenhuma alteração no robô de Produtos.
+
+## 22/11/2026 — Página modal.host sem resposta
+- Usuário reportou `Nenhum dado foi enviado` ao abrir URL de túnel `*.modal.host` após alterações de persistência de login.
+- Diagnóstico estático: o Sandbox de Histórias estava configurado com `timeout=600`, `idle_timeout=120` e a referência da sessão expira após 600 segundos. Isso pode invalidar links de visualização; não foi comprovado que é a única causa do erro relatado.
+- Commit `764c3f34`: alterados apenas os limites do Sandbox de Histórias para `timeout=3600`, `idle_timeout=900`, e expiração de referência para 3600 segundos. Nenhum código do robô de Produtos modificado.
+- A URL anterior não deve ser reutilizada: abrir nova sessão pelo Meu Vendedor após deploy. Ainda falta validação da tela remota e do login restaurado.
