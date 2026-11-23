@@ -214,7 +214,11 @@ async def run_trained_flow(page, body):
                 clicked=True
                 break
         if not clicked: raise HTTPException(409,'new_project_button_not_found')
-        await page.wait_for_timeout(2200)
+        # Wait for actual project navigation instead of a blind fixed delay.
+        try:
+            await page.wait_for_url('**/project/**',timeout=15000)
+        except Exception:
+            raise HTTPException(409,'flow_project_not_active')
     # Project navigation and editor hydration are asynchronous. The old single
     # snapshot ran before the prompt field existed, even after Novo projeto.
     if not page.url.startswith('https://flow.google.com/project/'):
