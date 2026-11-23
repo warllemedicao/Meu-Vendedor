@@ -581,6 +581,15 @@ def gateway():
                             await store_google_cookies(user_key, saved.json().get('cookies', []))
                 except Exception:
                     print('hist_google_session_disconnect_save_failed', flush=True)
+                try:
+                    async with httpx.AsyncClient(timeout=45) as profile_client:
+                        checkpoint = await profile_client.post(row['url']+'/rpc',
+                            headers={'Authorization':'Bearer '+row['control']},
+                            json={'action':'checkpoint'}, timeout=40)
+                        if checkpoint.status_code != 200:
+                            print('hist_chrome_profile_checkpoint_failed', flush=True)
+                except Exception:
+                    print('hist_chrome_profile_checkpoint_failed', flush=True)
             if sandbox:
                 await sandbox.terminate.aio()
                 await sessions.pop.aio(user_key,None)
@@ -594,7 +603,9 @@ def gateway():
                         'uvicorn','browser:app','--host','0.0.0.0','--port','8000','--no-access-log',
                         app=app, image=modal.Image.from_id(os.environ['MV_FLOW_BROWSER_IMAGE']), workdir='/opt/flow', timeout=3600, idle_timeout=900,
                         cpu=1, memory=2048, encrypted_ports=[8000],
-                        secrets=[modal.Secret.from_dict({'VIEW_TOKEN':view_token,'CONTROL_TOKEN':control_token})])
+                        secrets=[modal.Secret.from_dict({'VIEW_TOKEN':view_token,'CONTROL_TOKEN':control_token,
+                            'PROFILE_ENCRYPTION_KEY':hashlib.sha256(('hist-profile-v1:' + user_key + ':' + os.environ['MV_FLOW_EXECUTOR_SECRET']).encode()).hexdigest()})],
+                        volumes={'/persist': modal.Volume.from_name('mv-hist-chrome-' + user_key[:32], create_if_missing=True)})
                     tunnels=await sandbox.tunnels.aio()
                     base=tunnels[8000].url.rstrip('/')
                     row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+3600}
