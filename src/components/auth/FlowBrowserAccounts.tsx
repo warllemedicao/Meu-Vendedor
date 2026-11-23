@@ -129,7 +129,7 @@ export function FlowBrowserAccounts() {
         try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve error. */ }
       }
       if (error || !result || result.error) throw new Error(result?.detail || result?.error || "O teste não retornou resposta.");
-      setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste executado até a etapa: " + (result.stage || "não informada") + ". Confira o Chrome.");
+      setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste interrompido na etapa: " + (result.stage || "não informada") + (result.detail ? ". Motivo: " + result.detail : "") + ". Confira o Chrome.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Falha no teste."); }
     finally { setBusy(false); }
   }
