@@ -33,7 +33,9 @@ Deno.serve(async req => {
       } catch { /* Do not expose upstream response bodies. */ }
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }
-    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };\n    if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });\n    if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
+    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
+    if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });
+    if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
     if (data.liveViewUrl) {
       const u = new URL(data.liveViewUrl);
