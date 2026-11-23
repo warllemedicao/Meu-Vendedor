@@ -135,10 +135,19 @@ async def private_headers(request, call_next):
     response.headers.update({'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer', 'X-Content-Type-Options':'nosniff', 'Permissions-Policy':'camera=(), microphone=(), geolocation=()'})
     return response
 
-def active_page():
+async def active_page():
     pages = [p for p in app.state.context.pages if not p.is_closed()]
-    if not pages: raise HTTPException(410)
-    return pages[-1]
+    if pages:
+        flow_pages = [p for p in pages if urlsplit(p.url).hostname in ('flow.google.com', 'labs.google')]
+        return flow_pages[-1] if flow_pages else pages[-1]
+    # A user can close the last Chrome tab without ending the sandbox.
+    # Recover a new Flow tab instead of permanently breaking screenshots.
+    if app.state.chrome_process.poll() is not None:
+        raise HTTPException(503, 'chrome_process_stopped')
+    page = await app.state.context.new_page()
+    await page.goto('https://flow.google.com/', wait_until='domcontentloaded', timeout=45000)
+    app.state.page = page
+    return page
 
 @app.get('/view')
 async def view():
@@ -148,7 +157,7 @@ async def view():
 async def screenshot(request: Request):
     authorize(request, 'VIEW_TOKEN')
     async with app.state.lock:
-        return Response(await active_page().screenshot(type='jpeg', quality=65), media_type='image/jpeg')
+        return Response(await (await active_page()).screenshot(type='jpeg', quality=65), media_type='image/jpeg')
 
 @app.post('/input')
 async def remote_input(request: Request):
@@ -158,7 +167,7 @@ async def remote_input(request: Request):
     import json
     body = json.loads(raw)
     async with app.state.lock:
-        page = active_page()
+        page = await active_page()
         kind = body.get('kind')
         if kind == 'click':
             x, y = body.get('x'), body.get('y')
@@ -295,10 +304,10 @@ async def rpc(request: Request):
             await app.state.page.goto('https://flow.google.com/',wait_until='domcontentloaded',timeout=45000)
             return {'restored':True}
         if action=='run-test':
-            return await run_trained_flow(active_page(),body)
+            return await run_trained_flow(await active_page(),body)
         if action not in ['verify','save']: raise HTTPException(400)
         pages=[p for p in app.state.context.pages if not p.is_closed()]
-        page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),active_page())
+        page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
         observed=await page.evaluate(Path('/opt/flow/inspection.js').read_text())
         result={'observed':observed}
         if action=='save':
