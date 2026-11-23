@@ -1,0 +1,22 @@
+# Histórico — Robô Google Flow de Histórias
+
+## Objetivo e isolamento
+Este arquivo registra as alterações feitas no navegador e robô **Flow de Histórias**, isolado do robô de Produtos. O repositório é `warllemedicao/Meu-Vendedor`, executor em `executors/robo_historia_flow/`, app Modal `meu-vendedor-historia-flow` (conta independente) e Edge Function `supabase/functions/hist-flow-browser`. **Não alterar o robô de Produtos nem seus arquivos IMAGEM1, IMAGEM2 e IMAGEM3.**
+
+## Cronologia de alterações e verificações (novembro de 2026)
+
+1. **Chrome próprio em Histórias** — alterado `browser.py` para iniciar `/usr/bin/google-chrome-stable` como processo independente e anexar Playwright por CDP na porta local 9222. Commit `4bd332ee`. O build inicial falhou por uma verificação antiga de `channel='chrome'`; corrigida em `modal_app.py` (`c6e40e7f`). Deploy aprovado na execução `45084191959`; usuário confirmou que o navegador abriu.
+2. **Interação visual no Chrome** — alterado `view.html` para remover controles auxiliares e ajustar cliques, rolagem e coordenadas da captura. Commits `1e690d0d`, `ca35a460`. Usuário confirmou que o clique passou a funcionar.
+3. **Botões básicos de teste** — alterados `src/components/auth/FlowBrowserAccounts.tsx` e `supabase/functions/hist-flow-browser/index.ts` para ações `health` e `verify` de Histórias. Commits `2ece66f532`, `a22bc91dd9`; Supabase Edge Function v11 publicada. Ações de diagnóstico não geram vídeo.
+4. **Persistência de login — primeira tentativa** — Chrome passou de `/tmp/historias-chrome-profile` para `/persist/chrome-profile` em volume Modal por usuário, commits `9e632d9d`, `403f99de`. Deploy `45089991239` aprovado, mas **execução real regrediu**: navegador retornou HTTP 503 `browser_start_failed` e, depois de melhorar o diagnóstico, `browser_start_timeout`. O volume com perfil ativo foi a principal alteração suspeita; não foi comprovada a exceção interna do Chrome.
+5. **Teste de robô com prompt/imagens** — adicionados campos de prompt, até três imagens, consentimento para geração e botão de iniciar teste à interface de Histórias (`d0ebccb60b`). Adicionada ação `run-test` no `browser.py`, `modal_app.py` e Edge Function; reaproveitadas rotinas de `flow_diagnostics.py` para referências e seta de geração. Commits `508c107114`, `881bf6e9a3`, `3dcf335e`, `b25b49b955`. Edge Function v12 publicada. **Não há validação de ponta a ponta da geração.**
+6. **Falhas de sintaxe no navegador** — execuções Modal `45090719340`, `45090765675` falharam com `SyntaxError` em `browser.py`, causado por bloco de upload truncado/duplicado. Correções `ae723f071f`, `ce2089ca` removeram o trecho residual; execução `45090969720` passou.
+7. **Diagnóstico da inicialização** — commit `493ea1ed` alterou tratamento de falhas para distinguir `sandbox_creation_failed`, `browser_process_stopped`, `browser_start_timeout` e `browser_restore_failed`. Usuário reportou `browser_start_timeout`, indicando ausência de resposta HTTP do processo durante o prazo.
+8. **Correção de arquitetura do perfil — atual** — commit `bfd2b465`: Chrome voltou a usar perfil local `/tmp/historias-chrome-profile`, como na versão que abria; dados de autenticação do contexto Playwright passam a ser restaurados de `/persist/google-session.json` e gravados periodicamente no volume Modal isolado. Evita manter banco SQLite e arquivos de lock do Chrome diretamente no volume. **Pendente validar abertura real, restauração de login após encerramento e geração com prompt/imagens.** O estado persistido contém cookies/tokens de sessão; nunca registrar seu conteúdo em logs, GitHub ou respostas.
+
+## Diagnóstico e validações necessárias
+- Confirmar que o deploy de Histórias passou na GitHub Action e que o Chrome abre na interface.
+- Fazer login uma vez, aguardar salvamento, encerrar e reabrir para verificar persistência. O Google pode exigir autenticação novamente por segurança ou expiração.
+- Validar sequência do robô separadamente: prompt, 1 imagem, 2 imagens, 3 imagens, seleção de referências, configurações, clique em Gerar e eventual download. Não declarar etapas não testadas como aprovadas.
+- Preservar totalmente o robô de Produtos; evitar alterações em `executors/google-flow/` e arquivos de upload de Produtos.
+- Nunca registrar segredos, cookies, dados pessoais ou links de sessão no histórico.
