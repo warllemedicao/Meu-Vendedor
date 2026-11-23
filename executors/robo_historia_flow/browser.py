@@ -33,7 +33,7 @@ async def lifespan(app):
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
         '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
-        '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
+        '--user-data-dir=/persist/chrome-profile', 'https://flow.google.com/'
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         async with async_playwright() as pw:
