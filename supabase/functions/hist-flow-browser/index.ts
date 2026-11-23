@@ -15,16 +15,16 @@ Deno.serve(async req => {
     const { data: { user }, error } = await supabase.auth.getUser(jwt);
     if (error || !user) return reply({ error: "unauthorized" }, 401);
     const body = await req.text();
-    if (body.length > 2000) return reply({ error: "payload_too_large" }, 413);
-    const parsed = JSON.parse(body) as { action?: string };
+    if (body.length > 4100000) return reply({ error: "payload_too_large" }, 413);
+    const parsed = JSON.parse(body) as { action?: string; prompt?: string; images?: Array<{mime:string;data:string}>; imageRightsConfirmed?: boolean; generateConfirmed?: boolean };
     const action = parsed.action;
-    if (!["start", "status", "disconnect", "verify", "health"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    if (!["start", "status", "disconnect", "verify", "health", "run-test"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
     const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
     const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
     if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
     const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("historias:" + user.id + ":" + secret));
     const userKey = [...new Uint8Array(keyBytes)].map(b => b.toString(16).padStart(2, "0")).join("");
-    const response = await fetch(endpoint, { method: "POST", redirect: "manual", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify({ action, userKey }), signal: AbortSignal.timeout(action === "start" ? 115000 : 25000) });
+    const response = await fetch(endpoint, { method: "POST", redirect: "manual", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify({ action, userKey, ...(action === "run-test" ? { prompt: parsed.prompt, images: parsed.images, imageRightsConfirmed: parsed.imageRightsConfirmed, generateConfirmed: parsed.generateConfirmed } : {}) }), signal: AbortSignal.timeout(action === "start" || action === "run-test" ? 115000 : 25000) });
     if (!response.ok) {
       let detail = "";
       try {
@@ -33,7 +33,8 @@ Deno.serve(async req => {
       } catch { /* Do not expose upstream response bodies. */ }
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }
-    const data = await response.json() as { active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
+    const data = await response.json() as { stage?: string; generated?: boolean; detail?: string; active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
+    if (action === "run-test") return reply({ stage: data.stage || "unknown", generated: data.generated === true, ...(data.detail ? { detail: data.detail } : {}) });
     if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });
     if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
