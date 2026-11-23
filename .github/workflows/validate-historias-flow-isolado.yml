@@ -21,3 +21,10 @@ jobs:
       - run: python -m unittest discover -s executors/historia_flow/tests -v
       - run: python -m compileall -q executors/historia_flow scripts/deploy-historias-flow-executor.py
       - run: node --test tests/robo-historia-flow-isolation.test.mjs
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npx eslint src/components/auth/FlowBrowserAccounts.tsx
