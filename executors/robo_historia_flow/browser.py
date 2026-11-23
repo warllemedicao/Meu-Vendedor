@@ -29,14 +29,12 @@ async def lifespan(app):
     os.environ['DISPLAY'] = ':99'
     os.environ['LANG'] = 'pt_BR.UTF-8'
     await asyncio.sleep(.5)
-    print('hist_boot_stage=display_ready', flush=True)
     chrome = subprocess.Popen([
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
         '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
         '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print('hist_boot_stage=chrome_launched', flush=True)
     try:
         async with async_playwright() as pw:
             browser = None
@@ -50,48 +48,17 @@ async def lifespan(app):
                     await asyncio.sleep(.5)
             if browser is None:
                 raise RuntimeError('chrome_cdp_not_ready')
-            print('hist_boot_stage=cdp_connected', flush=True)
             try:
                 context = browser.contexts[0]
                 async def guard(route):
                     if allowed(route.request.url): await route.continue_()
                     else: await route.abort()
-                await asyncio.wait_for(context.route('**/*', guard), timeout=8)
-                print('hist_boot_stage=route_ready', flush=True)
-                # Modal Volume stores only Playwright session state, not Chrome's
-                # live SQLite/lock files. Chrome must run on local POSIX storage.
-                import json
-                state_path = Path('/persist/google-session.json')
-                if state_path.is_file():
-                    try:
-                        saved = json.loads(state_path.read_text())
-                        cookies = saved.get('cookies', [])
-                        if isinstance(cookies, list) and len(cookies) <= 500:
-                            await asyncio.wait_for(context.add_cookies(cookies), timeout=8)
-                    except Exception:
-                        print('hist_session_restore_failed', flush=True)
-                async def persist_session():
-                    while True:
-                        try:
-                            state = await context.storage_state()
-                            temp = state_path.with_suffix('.tmp')
-                            temp.write_text(json.dumps(state))
-                            os.replace(temp, state_path)
-                        except Exception:
-                            print('hist_session_save_failed', flush=True)
-                        await asyncio.sleep(15)
+                await context.route('**/*', guard)
                 app.state.context = context
-                app.state.page = context.pages[0] if context.pages else await asyncio.wait_for(context.new_page(), timeout=8)
-                print('hist_boot_stage=browser_ready', flush=True)
-                save_task = asyncio.create_task(persist_session())
+                app.state.page = context.pages[0] if context.pages else await context.new_page()
                 app.state.lock = asyncio.Lock()
                 yield
             finally:
-                save_task.cancel()
-                try:
-                    await context.storage_state(path='/persist/google-session.json')
-                except Exception:
-                    print('hist_session_final_save_failed', flush=True)
                 await browser.close()  # Disconnect the controller, not the Chrome process.
     finally:
         chrome.terminate()
@@ -156,93 +123,12 @@ async def remote_input(request: Request):
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
     raw = await request.body()
-    if len(raw)>4100000: raise HTTPException(413)
+    if len(raw)>140000: raise HTTPException(413)
     import json
     body=json.loads(raw)
     async with app.state.lock:
         action=body.get('action')
-        if action == 'run-test':
-            import base64
-            import re
-            from flow_diagnostics import FlowDiagnostics, wait_for_images, include_references, click_generate_arrow
-            prompt = body.get('prompt')
-            images = body.get('images', [])
-            if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 4000:
-                raise HTTPException(400, 'invalid_prompt')
-            if not isinstance(images, list) or len(images) > 3 or body.get('generateConfirmed') is not True:
-                raise HTTPException(400, 'invalid_test_request')
-            if images and body.get('imageRightsConfirmed') is not True:
-                raise HTTPException(400, 'image_rights_confirmation_required')
-            files = []
-            for index, item in enumerate(images):
-                if not isinstance(item, dict) or item.get('mime') not in ('image/png','image/jpeg','image/webp'):
-                    raise HTTPException(400, 'invalid_image')
-                try:
-                    raw_image = base64.b64decode(item['data'], validate=True)
-                except (ValueError, TypeError, KeyError):
-                    raise HTTPException(400, 'invalid_image')
-                mime = item['mime']
-                valid = (mime == 'image/png' and raw_image.startswith(bytes.fromhex('89504e470d0a1a0a'))) or (mime == 'image/jpeg' and raw_image.startswith(bytes.fromhex('ffd8ff'))) or (mime == 'image/webp' and raw_image.startswith(b'RIFF') and raw_image[8:12] == b'WEBP')
-                if not valid: raise HTTPException(400, 'invalid_image')
-                files.append({'name': 'historia-img'+str(index+1)+'.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime], 'mimeType':mime,'buffer':raw_image})
-            if sum(len(item['buffer']) for item in files)>2500000:
-                raise HTTPException(413, 'images_too_large')
-            page = active_page()
-            if not page.url.startswith('https://flow.google.com/'):
-                raise HTTPException(409, 'flow_page_not_active')
-            if not page.url.startswith('https://flow.google.com/project/'):
-                created = False
-                for frame in page.frames[:8]:
-                    btn = frame.get_by_role('button', name=re.compile(r'novo projeto|new project', re.I))
-                    if await btn.count()==1 and await btn.is_visible():
-                        await btn.click(timeout=8000)
-                        created = True
-                        break
-                if not created: raise HTTPException(409, 'new_project_button_not_found')
-                await page.wait_for_timeout(2200)
-            if not page.url.startswith('https://flow.google.com/project/'):
-                raise HTTPException(409, 'flow_project_not_active')
-            matches = []
-            for frame in page.frames[:8]:
-                loc = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                for idx in range(min(await loc.count(),30)):
-                    field = loc.nth(idx)
-                    if await field.is_visible():
-                        label = await field.evaluate("e => [e.getAttribute('aria-label'),e.getAttribute('data-placeholder'),e.getAttribute('placeholder')].filter(Boolean).join(' ')")
-                        if re.search(r'o que você quer criar|what do you want to create',label or '',re.I):
-                            matches.append(field)
-            if len(matches)!=1: raise HTTPException(409, 'prompt_field_not_unique')
-            field = matches[0]
-            await field.fill(prompt.strip(), timeout=8000)
-            if files:
-                chooser_done = False
-                for frame in page.frames[:8]:
-                    file_inputs = frame.locator('input[type="file"]')
-                    if await file_inputs.count() == 1:
-                        await file_inputs.set_input_files(files, timeout=12000)
-                        chooser_done = True
-                        break
-                if not chooser_done:
-                    for frame in page.frames[:8]:
-                        upload = frame.get_by_role('button', name=re.compile('fazer upload|upload', re.I))
-                        if await upload.count() == 1 and await upload.is_visible():
-                            async with page.expect_file_chooser(timeout=6000) as chooser_info:
-                                await upload.click(timeout=5000)
-                            await (await chooser_info.value).set_files(files, timeout=12000)
-                            chooser_done = True
-                            break
-                if not chooser_done: raise HTTPException(409, 'upload_control_not_found')
-                trace = FlowDiagnostics(None, 'prepare-draft', 'historias')
-                await wait_for_images(page, files, trace)
-                references = await include_references(page, files, field, trace)
-                if not references.get('verified'):
-                    return {'stage':'images_not_verified', 'generated':False}
-            else:
-                trace = FlowDiagnostics(None, 'click-generate', 'historias')
-            generated = await click_generate_arrow(page, trace)
-            return {'stage':'generate_attempted' if generated.get('clicked') else 'generate_not_clicked',
-                    'generated':generated.get('clicked') is True,
-                    'detail':generated.get('errorCode')}
+        if action=='health': return {'ready':True}
         if action=='restore':
             cookies=body.get('cookies',[])
             if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
