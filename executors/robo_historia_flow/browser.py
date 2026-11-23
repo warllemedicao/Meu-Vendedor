@@ -56,6 +56,8 @@ async def lifespan(app):
                 await context.route('**/*', guard)
                 app.state.context = context
                 app.state.page = context.pages[0] if context.pages else await context.new_page()
+                # Chrome zoom: 100% -> 90%, without changing remote screenshot coordinates.
+                await app.state.page.keyboard.press('Control+-')
                 app.state.lock = asyncio.Lock()
                 yield
             finally:
