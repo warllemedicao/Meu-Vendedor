@@ -1,3 +1,9 @@
+## 23/11/2026 — Deploy isolado Histórias no Modal concluído (sem crédito gerado)
+
+- CI de deploy `45274711108` aprovado: commit `658d9658fac6d6e8c5c815e06cd122a328d451d7`; função Modal `gateway` publicou no app `meu-vendedor-historia-flow`, mantendo URL `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run` já verificada. `POST /control` sem Authorization devolveu HTTP 401. Cópia original dos seletores de 1/2/3 imagens preservada e certificada pelo workflow.
+- GitHub usou apenas os Secrets já cadastrados `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`. Secret e Volume de Produtos não foram alterados; novo volume `mv-historia-flow-profile`.
+- Ainda necessário: health autenticado, integração real do frontend Cloudflare por merge e deploy, login Google no novo volume, 1/2/3 imagens, geração autorizada e download do MP4. Não confundir endpoint publicado com vídeo gerado.
+
 ## 23/11/2026 — Ponte de compatibilidade do Histórias Flow em branch isolada (sem publicação real)
 
 - A cópia treinada permanece byte a byte idêntica no `app.py`, `flow_references/*`, `flow_video_download.py` e demais arquivos listados em `PARIDADE.json`. Uma asserção **somente de teste** foi atualizada de `chromium` para `chrome`, pois o retorno real da origem é `chrome`.

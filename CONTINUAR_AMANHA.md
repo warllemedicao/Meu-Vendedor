@@ -1,3 +1,8 @@
+## 23/11/2026 — Modal Histórias publicado: testar a integração
+
+- Deploy validado no GitHub Actions `45274711108`. Endereço preservado `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run`, proteção de acesso sem token HTTP 401. Volume isolado e seleção de imagens originais preservados.
+- Próximo: validar `GET /health` autenticado em CI, publicar frontend modificado na Cloudflare, testar o usuário no navegador e salvar nova sessão Google. Sem login/MP4 real confirmado.
+
 ## 23/11/2026 — Histórias Flow: cópia e adaptador criados, publicação bloqueada
 
 - Branch `feat/historias-flow-copia-fiel-20261123`; diretório `executors/historia_flow/` preserva os módulos treinados originais e hashes `PARIDADE.json`. Pasta antiga removida **só nessa branch**, não na produção.
