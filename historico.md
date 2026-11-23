@@ -1,3 +1,11 @@
+
+## 23/11/2026 — Publicação concluída no GitHub, Modal e Cloudflare
+
+- Código integrado em `main` pelo [PR #24](https://github.com/warllemedicao/Meu-Vendedor/pull/24), commit `344283df7f7f1f55a61117bb045e1aff7e282976`.
+- Modal Histórias `meu-vendedor-historia-flow` implantado por [Actions #45274711108](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45274711108), endereço `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run`; endpoint `/control` sem bearer responde HTTP 401; health autenticado aprovado em [#45275486426](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45275486426).
+- Frontend `meu-vendedor` publicado no Worker Cloudflare com validação completa e teste HTTP por [Actions #45275875652](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45275875652).
+- Não foi criado Secret adicional no GitHub; reutilizados `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`. Mantida a URL existente para não exigir atualização da variável `HIST_FLOW_EXECUTOR_URL` no Supabase, cujo valor não foi diretamente inspecionado.
+- A função Supabase `hist-flow-browser` estava `ACTIVE` v13, porém o fluxo autenticado da Edge até o Modal **não foi testado com JWT do usuário**. O navegador do novo volume ainda exige validação de persistência real do login, 1/2/3 referências, geração e download MP4. Nenhum vídeo foi gerado nesta entrega. Respeitar a elegibilidade e os limites de idade exigidos pelo Google Flow.
 ## 23/11/2026 — Deploy isolado Histórias no Modal concluído (sem crédito gerado)
 
 - CI de deploy `45274711108` aprovado: commit `658d9658fac6d6e8c5c815e06cd122a328d451d7`; função Modal `gateway` publicou no app `meu-vendedor-historia-flow`, mantendo URL `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run` já verificada. `POST /control` sem Authorization devolveu HTTP 401. Cópia original dos seletores de 1/2/3 imagens preservada e certificada pelo workflow.
