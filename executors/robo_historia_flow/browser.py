@@ -56,9 +56,19 @@ async def lifespan(app):
                 await context.route('**/*', guard)
                 app.state.context = context
                 app.state.page = context.pages[0] if context.pages else await context.new_page()
-                # Chrome zoom: 100% -> 90% -> 80%; screenshot coordinates unchanged.
-                await app.state.page.keyboard.press('Control+-')
-                await app.state.page.keyboard.press('Control+-')
+                # Deterministic 80% page zoom. Ctrl+- was not verified and can
+                # be ignored when the remote Chrome window lacks focus.
+                zoom_script = """(() => {
+                  const apply = () => {
+                    if (document.documentElement) document.documentElement.style.setProperty('zoom', '80%', 'important');
+                  };
+                  apply();
+                  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', apply, {once:true});
+                })();"""
+                await context.add_init_script(script=zoom_script)
+                await app.state.page.evaluate(zoom_script)
+                app.state.page.on('domcontentloaded', lambda page=app.state.page: asyncio.create_task(page.evaluate(zoom_script)))
+
                 app.state.lock = asyncio.Lock()
                 yield
             finally:
@@ -131,7 +141,7 @@ async def rpc(request: Request):
     body=json.loads(raw)
     async with app.state.lock:
         action=body.get('action')
-        if action=='health': return {'ready':True}
+        if action=='health': return {'ready':True,'pageZoom':'80%'}
         if action=='restore':
             cookies=body.get('cookies',[])
             if not isinstance(cookies,list) or len(cookies)>500: raise HTTPException(400)
