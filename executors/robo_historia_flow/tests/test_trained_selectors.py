@@ -58,6 +58,17 @@ class TrainedSelectorTests(unittest.TestCase):
         self.assertEqual(len(clicks), 1)
         self.assertLess(guard[0].lineno, clicks[0].lineno)
 
+    def test_submission_is_not_reported_as_completed_generation(self):
+        run = next(node for node in ast.walk(self.tree)
+                   if isinstance(node, ast.AsyncFunctionDef)
+                   and node.name == "run_trained_flow")
+        source = ast.unparse(run)
+        self.assertIn("flow_credit_approval_required", source)
+        self.assertIn("flow_generation_error_visible", source)
+        self.assertIn("flow_generation_submitted_not_verified", source)
+        self.assertIn("'submitted': True", source)
+        self.assertNotIn("'generated': True", source)
+
     def test_single_rpc_route(self):
         routes = [
             node for node in ast.walk(self.tree)
