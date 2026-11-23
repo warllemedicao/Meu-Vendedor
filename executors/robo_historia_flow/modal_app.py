@@ -513,12 +513,12 @@ def gateway():
         if len(expected)<32 or not hmac.compare_digest(request.headers.get('authorization',''), 'Bearer '+expected):
             raise HTTPException(401)
         raw=await request.body()
-        if len(raw)>140000: raise HTTPException(413)
+        if len(raw)>4100000: raise HTTPException(413)
         import json
         body=json.loads(raw)
         action=body.get('action')
         if action=='health': return {'ready':True,'executor':'modal','generationReady':False,'executorRevision':executor_revision,'gitCommit':git_commit,'containerTag':container_tag}
-        if action not in ['start','status','verify','save','disconnect']: raise HTTPException(400)
+        if action not in ['start','status','verify','save','disconnect','run-test']: raise HTTPException(400)
         user_key=body.get('userKey','')
         if not isinstance(user_key,str) or not re.fullmatch('[a-f0-9]{64}',user_key): raise HTTPException(400)
         # No Google identity, cookies or provider credentials enter this dictionary; only scoped session references.
@@ -540,7 +540,7 @@ def gateway():
                 await sessions.pop.aio(user_key,None)
             return {'active':False}
         if not row and action!='start': return {'active':False}
-        async with httpx.AsyncClient(timeout=65, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=110, follow_redirects=False) as client:
             if not row:
                 view_token=secrets.token_urlsafe(32); control_token=secrets.token_urlsafe(32)
                 try:
@@ -574,8 +574,11 @@ def gateway():
                     raise HTTPException(503,'browser_start_failed')
             result={'active':True,'sessionId':row['id'],'expires':int(row['expires']*1000)}
             if action=='start': result['liveViewUrl']=row['url']+'/view#'+row['view']
-            if action in ['verify','save']:
-                response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json={'action':action})
+            if action in ['verify','save','run-test']:
+                rpc_body = {'action':action}
+                if action == 'run-test':
+                    rpc_body.update({key:body.get(key) for key in ('prompt','images','imageRightsConfirmed','generateConfirmed')})
+                response=await client.post(row['url']+'/rpc',headers={'Authorization':'Bearer '+row['control']},json=rpc_body,timeout=105 if action=='run-test' else 65)
                 if response.status_code!=200 or len(response.content)>140000: raise HTTPException(503,'browser_inspection_failed')
                 result.update(response.json())
             return result
