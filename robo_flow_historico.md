@@ -75,3 +75,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - A pedido do usuário, alterado somente o zoom do conteúdo do Flow de Histórias de 80% para 90% (`browser.py`).
 - Mantido o enquadramento automático da tela remota (`view.html`), sem alterar coordenadas de cliques, perfil Google ou robô de Produtos.
 - Commit: `81251edc`. Validar publicação Modal e visualização antes de considerar concluído.
+
+## 23/11/2026 — Integração do teste do robô de Histórias ao Chrome próprio
+- Diagnóstico confirmado: botão frontend enviava `run-test` para Supabase/Modal, mas o `/rpc` do Chrome de Histórias não implementava a ação; o executor retornava falha.
+- Adicionada ação `run-test` no Chrome isolado de Histórias, com validação de prompt, até três imagens e consentimento explícito. Integração com os auxiliares clonados `flow_diagnostics.py`: criar projeto, localizar campo, upload, direitos de imagem, aguardar, incluir referências, verificar 9:16 e saída única, acionar gerar uma vez e observar confirmação.
+- Corrigido limite de payload do `/rpc` para imagens codificadas; corrigidos erros de sintaxe identificados nos workflows anteriores. Não foram alterados arquivos do robô de Produtos.
+- Status: aguardando validação do workflow e teste real do Flow; não considerar funcionamento comprovado apenas pelo commit.
