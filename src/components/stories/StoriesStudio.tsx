@@ -15,6 +15,7 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[] };
 type Prompt = { scene: number; text: string; platform: Platform };
+type StoryClip = { scene_number: number; storage_path: string; approved: boolean };
 type LibraryCharacter = { id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
 
 const genres: { value: Genre; label: string }[] = [
@@ -111,6 +112,8 @@ export function StoriesStudio() {
   const [project, setProject] = useState<Project | null>(null);
   const [platform, setPlatform] = useState<Platform>("youtube-create");
   const [prompts, setPrompts] = useState<Prompt[]>([]);
+  const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
+  const [storyClipUrls, setStoryClipUrls] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sceneProgress, setSceneProgress] = useState("");
@@ -426,12 +429,28 @@ export function StoriesStudio() {
     setCopiedScenePrompt(null); setYoutubeReadyScene(null);
     setError("");
   }
+  async function refreshStoryClips(projectId: string) {
+    if (!user) return;
+    const client = getSupabase(); if (!client) return;
+    const { data, error } = await client.from("mv_story_clips")
+      .select("scene_number,storage_path,approved").eq("user_id", user.id).eq("project_id", projectId);
+    if (error) { setError("Não foi possível consultar os vídeos das cenas."); return; }
+    const clips = (data || []) as StoryClip[];
+    const urls = await Promise.all(clips.map(async clip => {
+      const { data: signed } = await client.storage.from("mv-story-clips").createSignedUrl(clip.storage_path, 600);
+      return [clip.scene_number, signed?.signedUrl || ""] as const;
+    }));
+    setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
+    setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
+  }
   async function openProject(selected: Project, startAtFirstScene = false) {
     if (!user) return;
+    setStoryClips({}); setStoryClipUrls({});
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
     setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(startAtFirstScene ? 1 : Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
+    void refreshStoryClips(selected.id);
     const promptResult = await client.from("mv_story_prompts").select("scene_number,prompt,platform")
       .eq("user_id", user.id).eq("project_id", selected.id).eq("platform", platform).order("scene_number");
     if (selected.topic_id) {
@@ -1843,6 +1862,20 @@ export function StoriesStudio() {
                       Baixar imagem {imageIndex + 1} · {char.name}
                     </button>)}
                 </div>
+                {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold">Vídeo da cena {s.number}</p>
+                    <button type="button" className={button + " !text-xs"} disabled={busy}
+                      onClick={() => void refreshStoryClips(project.id)}>Atualizar vídeo</button>
+                  </div>
+                  {storyClipUrls[s.number] ? <>
+                    <video key={storyClipUrls[s.number]} controls playsInline preload="metadata"
+                      src={storyClipUrls[s.number]} className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label={"Vídeo da cena " + s.number}/>
+                    <a href={storyClipUrls[s.number]} target="_blank" rel="noopener noreferrer"
+                      className={button + " inline-block !text-xs"}>Abrir MP4 da cena {s.number}</a>
+                    <p className="text-xs text-muted">{storyClips[s.number]?.approved ? "Cena aprovada." : "Vídeo recebido. Confira antes de aprovar a cena."}</p>
+                  </> : <p className="text-xs text-muted">Nenhum MP4 recebido para esta cena. O vídeo aparecerá aqui após ser armazenado.</p>}
+                </div>}
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir Google Flow de Histórias">
                   <p className="text-xs text-muted">Para usar o Flow, copie o prompt e baixe as imagens acima. A geração automática de Histórias ainda depende da conexão com o executor Modal independente.</p>
                   <div className="flex flex-wrap gap-2">
