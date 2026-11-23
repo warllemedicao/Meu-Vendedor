@@ -25,8 +25,19 @@ def register_compat(api, profile_volume, owner_dir=None):
         ) as client:
             response = await client.request(method, path, headers=headers, json=payload)
         if response.status_code >= 400:
-            # Never relay raw page content, browser credentials or arbitrary errors.
-            raise HTTPException(409 if response.status_code < 500 else 503, "hist_flow_native_operation_failed")
+            # Return only fixed codes produced by the original trained controller.
+            # Never return page content, prompts, or credentials.
+            code = "hist_flow_native_operation_failed"
+            try:
+                candidate = response.json().get("detail")
+                if isinstance(candidate, str) and re.fullmatch(
+                    r"(?:flow_[a-z_]{3,64}|browser_not_running|invalid_draft|image_rights_confirmation_required)",
+                    candidate,
+                ):
+                    code = candidate
+            except (ValueError, AttributeError, TypeError):
+                pass
+            raise HTTPException(409 if response.status_code < 500 else 503, code)
         return response.json()
 
     @api.post("/control")

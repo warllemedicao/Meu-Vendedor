@@ -13,6 +13,7 @@ export function FlowBrowserAccounts() {
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(false);
   const [viewUrl, setViewUrl] = useState("");
+  const [viewerExpanded, setViewerExpanded] = useState(false);
   const [message, setMessage] = useState("");
   const [robotPrompt, setRobotPrompt] = useState("");
   const [robotImages, setRobotImages] = useState<File[]>([]);
@@ -49,7 +50,7 @@ export function FlowBrowserAccounts() {
         throw new Error(code ? `${reasons[code] || `Falha no navegador de Histórias: ${code}`}${code === "hist_flow_executor_unavailable" && executorStatus ? ` (Modal HTTP ${executorStatus}${executorDetail ? `, ${executorDetail}` : ""}).` : ""}` : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
       }
       setActive(Boolean(data.active));
-      if (action === "disconnect") setViewUrl("");
+      if (action === "disconnect") { setViewUrl(""); setViewerExpanded(false); }
       if (action === "start" && data.viewUrl) {
         const url = new URL(data.viewUrl);
         if (url.protocol !== "https:" || !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(url.hostname) || url.pathname !== "/view" || !url.hash) throw new Error("URL do navegador inválida.");
@@ -66,7 +67,7 @@ export function FlowBrowserAccounts() {
       const { data, error } = await supabase.functions.invoke<{ active?: boolean; loginSaved?: boolean; cookieCount?: number; error?: string }>("hist-flow-browser", { body: { action: "save" } });
       if (error || !data?.loginSaved) throw new Error(data?.error || "Não foi possível salvar a sessão Google.");
       setActive(Boolean(data.active));
-      if (!data.active) setViewUrl("");
+      if (!data.active) { setViewUrl(""); setViewerExpanded(false); }
       if (!silent) setMessage("Perfil do Chrome salvo no volume privado. Reabra o navegador de Histórias para confirmar o login.");
     } catch (e) {
       if (!silent) setMessage(e instanceof Error ? e.message : "Falha ao salvar login.");
@@ -127,7 +128,11 @@ export function FlowBrowserAccounts() {
       if (error && "context" in error && error.context instanceof Response) {
         try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve error. */ }
       }
-      if (error || !result || result.error) throw new Error(result?.detail || result?.error || "O teste não retornou resposta.");
+      if (error || !result || result.error) {
+        const response = result as (typeof data & { executorStatus?: number; executorDetail?: string }) | null;
+        const suffix = response?.executorStatus ? ` (Modal HTTP ${response.executorStatus}${response.executorDetail ? `, ${response.executorDetail}` : ""})` : "";
+        throw new Error((response?.executorDetail || result?.detail || result?.error || "O teste não retornou resposta.") + suffix);
+      }
       setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") + (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "") + (e.status ? " [" + e.status + "]" : "") + (typeof e.expected === "number" ? " esperadas=" + e.expected : "") + (typeof e.selectedExpected === "number" ? " selecionadas=" + e.selectedExpected : "") + (typeof e.attachmentMatches === "number" ? " anexos_detectados=" + e.attachmentMatches : "") + (typeof e.visibleImages === "number" ? " miniaturas_visíveis=" + e.visibleImages : "") + (typeof e.referencesIncluded === "boolean" ? " incluídas=" + e.referencesIncluded : "") + (typeof e.referencesVerified === "boolean" ? " verificadas=" + e.referencesVerified : "") + (typeof e.composerFound === "boolean" ? " editor_detectado=" + e.composerFound : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
       setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste interrompido na etapa: " + (result.stage || "não informada") + (result.detail ? ". Motivo: " + result.detail : "") + ". Confira o Chrome.");
     } catch (e) { const reason = e instanceof Error ? e.message : "Falha no teste."; setRobotLog(current => [...current, "Falha de comunicação: " + reason]); setMessage(reason); }
@@ -185,9 +190,17 @@ export function FlowBrowserAccounts() {
           <button type="button" className="mt-2 rounded border border-border px-2 py-1 text-xs" onClick={() => void navigator.clipboard.writeText(robotLog.join("\n"))}>Copiar relatório</button>
         </details>}
         {message && <p role="status" className="text-sm">{message}</p>}
-        {viewUrl && <div className="space-y-2">
-          <iframe title="Navegador Google Flow de Histórias" src={viewUrl} referrerPolicy="no-referrer" className="h-[480px] w-full rounded-lg border border-border" />
-          <a href={viewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-sm underline">Abrir em tela cheia</a>
+        {viewUrl && <div className={viewerExpanded ? "fixed inset-0 z-[100] flex flex-col gap-2 bg-background p-3" : "space-y-2"}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted">Tela do Chrome: 1280 × 800 · visualização sem alterar o zoom ou os cliques do robô.</p>
+            <button type="button" aria-expanded={viewerExpanded} onClick={() => setViewerExpanded(!viewerExpanded)}
+              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-medium">
+              {viewerExpanded ? "Voltar à página" : "Ampliar navegador"}
+            </button>
+          </div>
+          <iframe title="Navegador Google Flow de Histórias" src={viewUrl} referrerPolicy="no-referrer"
+            className={viewerExpanded ? "min-h-0 w-full flex-1 rounded-lg border border-border" : "h-[min(75vh,800px)] min-h-[540px] w-full rounded-lg border border-border"} />
+          <p className="text-xs text-muted">A ampliação altera somente a janela de visualização. Mantenha o zoom do Chrome em 100%.</p>
         </div>}
         <p className="text-xs text-muted">A sessão temporária expira automaticamente. Não informe senhas ao Meu Vendedor.</p>
       </article>}

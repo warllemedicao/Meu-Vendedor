@@ -1,4 +1,11 @@
 
+## 23/11/2026 — Correção de visualização e diagnóstico do robô de Histórias
+
+- Evidência concreta: a tela integrada do Chrome tinha iframe fixo `h-[480px]`, comprimindo o desktop interno de 1280×800. Criado botão **Ampliar navegador / Voltar à página** que expande o **mesmo iframe** sem alterar viewport, zoom, coordenadas, módulos de seleção de 1/2/3 imagens ou robô de Produtos.
+- Em `23/11/2026 19:21 BRT`, consulta a `function_edge_logs` no Supabase mostrou `hist-flow-browser` HTTP 502 ao enviar 3 imagens, seguida de POST HTTP 200. Isso não identifica o seletor culpado; pode ser falha interna do estágio do Flow. O serviço antigo mascarava erro do controlador como `hist_flow_native_operation_failed`; a Edge Function também descartava o detalhe.
+- Adicionados códigos diagnósticos estritamente permitidos por regex e persistência apenas de códigos, sem conteúdo de página ou credenciais. O relatório do frontend passa a exibir `Modal HTTP` e `executorDetail` quando retornados, para permitir nova análise sem reescrever seletores treinados.
+- Branch `fix/historias-viewer-diagnostics-20261123`. Validar CI e deploys Modal, Edge Function e Cloudflare separadamente. **Nenhuma geração MP4 foi realizada na investigação.**
+
 ## 23/11/2026 — Publicação concluída no GitHub, Modal e Cloudflare
 
 - Código integrado em `main` pelo [PR #24](https://github.com/warllemedicao/Meu-Vendedor/pull/24), commit `344283df7f7f1f55a61117bb045e1aff7e282976`.
