@@ -38,6 +38,26 @@ class TrainedSelectorTests(unittest.TestCase):
         self.assertIsNotNone(re.fullmatch(patterns[0], "Concordo", re.I))
         self.assertIsNone(re.fullmatch(patterns[0], "Não concordo", re.I))
 
+    def test_generation_requires_verified_image_references(self):
+        run = next(node for node in ast.walk(self.tree)
+                   if isinstance(node, ast.AsyncFunctionDef)
+                   and node.name == "run_trained_flow")
+        statements = run.body
+        # The guard must be present before the settings and generation calls.
+        guard = [node for node in ast.walk(run)
+                 if isinstance(node, ast.If)
+                 and isinstance(node.test, ast.Compare)
+                 and any(isinstance(op, ast.IsNot) for op in node.test.ops)
+                 and "references" in ast.unparse(node.test)
+                 and "verified" in ast.unparse(node.test)]
+        self.assertTrue(guard, "missing image reference verification guard")
+        clicks = [node for node in ast.walk(run)
+                  if isinstance(node, ast.Call)
+                  and isinstance(node.func, ast.Name)
+                  and node.func.id == "click_generate_arrow"]
+        self.assertEqual(len(clicks), 1)
+        self.assertLess(guard[0].lineno, clicks[0].lineno)
+
     def test_single_rpc_route(self):
         routes = [
             node for node in ast.walk(self.tree)
