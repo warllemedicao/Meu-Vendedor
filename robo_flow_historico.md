@@ -44,3 +44,10 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 ## 22/11/2026 — Zoom ajustado para 80%
 - Commit `9e455bbd`: no `executors/robo_historia_flow/browser.py`, adicionado segundo atalho `Control+-` para reduzir o zoom do Chrome de 90% para 80% após iniciar a página.
 - Não alterado o fluxo de autenticação, o armazenamento de sessão ou o robô de Produtos. Aguardando validação visual após deploy.
+
+## 22/11/2026 — Correção de persistência Google no navegador de Histórias
+- Auditoria de rotas: frontend `FlowBrowserAccounts.tsx` (aba Histórias) → Supabase `hist-flow-browser` → Modal `meu-vendedor-historia-flow` → Sandbox `executors/robo_historia_flow/browser.py`. Produtos usa componente independente.
+- Causa confirmada: ação `save` existia no navegador e executor, mas não era exposta pela função Supabase nem acionada pelo frontend; inicialização Modal usava apenas cookies enviados na requisição, que nunca eram fornecidos.
+- Implementado: `modal.Dict` exclusivo de Histórias, criptografia AES-256-GCM com chave derivada do segredo do executor e identificador do usuário, salvamento explícito e no encerramento, restauração na inicialização, botão `Salvar login Google` e cópia automática a cada 45 segundos enquanto aba Histórias estiver aberta.
+- Edge Function `hist-flow-browser` publicada diretamente no Supabase como versão 13; Modal e Cloudflare dependem da conclusão dos workflows.
+- Limitação: cookies não garantem persistência de toda a sessão Google, que pode depender de outros dados do navegador e de validação pelo Google. Confirmar com teste de reabertura real, não apenas build verde. Nenhuma alteração no robô de Produtos.
