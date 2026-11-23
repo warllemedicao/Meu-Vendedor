@@ -433,35 +433,24 @@ async def include_references(page, image_files, prompt_field, trace):
     included = 0
 
     async def editor_evidence():
-        # Flow can render thumbnail chips as background images, not <img>.
-        # Verify only inside the prompt composer, never the media gallery.
+        # Flow renders thumbnail chips without the original filename.
+        # Count only removable images in the local composer, not gallery media.
         return await prompt_field.evaluate(r"""textbox => {
             const form=textbox.closest('form,[role="form"]');
-            let root=form;
-            if(!root) {
-                root=textbox;
-                for(let i=0;i<5 && root.parentElement;i++) {
-                    root=root.parentElement;
-                    if(root.querySelectorAll('[contenteditable="true"],textarea').length>1) {
-                        root=root.parentElement || root;
-                        break;
-                    }
-                }
-            }
+            const root=form || textbox.parentElement?.parentElement?.parentElement;
             if(!root)return {attachmentMatches:0,attachmentCount:0,composerFound:false};
-            const candidates=Array.from(root.querySelectorAll('img,[style*="background-image"],[role="img"]'))
-                .filter(el=>!el.closest('[role="dialog"],[role="listbox"]') &&
-                    el.getBoundingClientRect().width>=20 && el.getBoundingClientRect().height>=20);
-            const removable=candidates.filter(el=>{
-                let node=el;
-                for(let i=0;i<5 && node && node!==root;i++,node=node.parentElement){
-                    if(node.querySelector('button[aria-label*="emover"],button[aria-label*="emove"],button[title*="emover"],button[title*="emove"],button[aria-label*="elete"],button[title*="elete"]'))return true;
+            const imgs=Array.from(root.querySelectorAll('img')).filter(el=>
+                !el.closest('[role="dialog"],[role="listbox"]') &&
+                el.getBoundingClientRect().width>0);
+            const removable=imgs.filter(img=>{
+                let el=img;
+                for(let i=0;i<4 && el && el!==root;i++,el=el.parentElement){
+                    if(el.querySelector('button[aria-label*="emover"],button[aria-label*="emove"],button[title*="emover"],button[title*="emove"]'))return true;
                 }
                 return false;
             });
-            const unique=new Set(removable.map(el=>el.closest('button')?.parentElement || el));
-            return {composerFound:true,attachmentMatches:unique.size,
-                    attachmentCount:unique.size,visibleImages:candidates.length};
+            return {composerFound:true,attachmentMatches:removable.length,
+                    attachmentCount:removable.length,visibleImages:imgs.length};
         }""", timeout=1800)
 
     async def find_include():
@@ -633,7 +622,7 @@ async def include_references(page, image_files, prompt_field, trace):
             trace.next_action = 'verify_references'
             # Keep the synchronous RPC short; the client may time out before
             # settings and Generate if attachment verification takes too long.
-            for _ in range(12):
+            for _ in range(3):
                 evidence = await editor_evidence()
                 trace.event('references', 'waiting', **evidence)
                 if evidence['attachmentMatches'] >= len(image_files):
