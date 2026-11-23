@@ -459,6 +459,26 @@ export function StoriesStudio() {
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
+  async function deleteStoryClip(sceneNumber: number) {
+    if (!project || !user || busy) return;
+    const clip = storyClips[sceneNumber];
+    if (!clip || !clip.storage_path.startsWith(user.id + "/")) return;
+    if (!window.confirm("Excluir definitivamente o vídeo da cena " + sceneNumber + "? Faça o download antes, se quiser guardar uma cópia.")) return;
+    const client = getSupabase(); if (!client) return;
+    setBusy(true); setError("");
+    try {
+      const { error: removeError } = await client.storage.from("mv-story-clips").remove([clip.storage_path]);
+      if (removeError) throw new Error("Falha ao excluir o arquivo MP4.");
+      const { error: rowError } = await client.from("mv_story_clips").delete()
+        .eq("user_id", user.id).eq("project_id", project.id)
+        .eq("scene_number", sceneNumber).eq("storage_path", clip.storage_path);
+      if (rowError) throw new Error("Arquivo excluído, mas o registro não foi removido. Atualize a página e tente novamente.");
+      setStoryClips(current => { const next = {...current}; delete next[sceneNumber]; return next; });
+      setStoryClipUrls(current => { const next = {...current}; delete next[sceneNumber]; return next; });
+      setMessage("Vídeo da cena " + sceneNumber + " excluído.");
+    } catch (error) { setError(plainError(error)); }
+    finally { setBusy(false); }
+  }
   async function openProject(selected: Project, startAtFirstScene = false) {
     if (!user) return;
     setStoryClips({}); setStoryClipUrls({});
@@ -1887,8 +1907,12 @@ export function StoriesStudio() {
                   {storyClipUrls[s.number] ? <>
                     <video key={storyClipUrls[s.number]} controls playsInline preload="metadata"
                       src={storyClipUrls[s.number]} className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label={"Vídeo da cena " + s.number}/>
-                    <button type="button" className={button + " !text-xs"}
-                      onClick={() => void downloadStoryClip(s.number)}>Baixar MP4 da cena {s.number}</button>
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" className={button + " !text-xs"} disabled={busy}
+                        onClick={() => void downloadStoryClip(s.number)}>Baixar MP4 da cena {s.number}</button>
+                      <button type="button" className={button + " !text-xs !text-red-600"} disabled={busy}
+                        onClick={() => void deleteStoryClip(s.number)}>Excluir vídeo</button>
+                    </div>
                     <p className="text-xs text-muted">{storyClips[s.number]?.approved ? "Cena aprovada." : "Vídeo recebido. Confira antes de aprovar a cena."}</p>
                   </> : <p className="text-xs text-muted">Nenhum MP4 recebido para esta cena. O vídeo aparecerá aqui após ser armazenado.</p>}
                 </div>}
