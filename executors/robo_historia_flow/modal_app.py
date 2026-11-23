@@ -523,6 +523,10 @@ def gateway():
             str(c.get('domain', '')).lstrip('.').endswith('.google.com') or
             str(c.get('domain', '')).lstrip('.') == 'labs.google'
         )]
+        # Do not overwrite a previously authenticated snapshot with a
+        # signed-out or empty browser session.
+        if not filtered:
+            return 0
         payload = json.dumps(filtered, separators=(',', ':')).encode()
         if len(payload) > 100000:
             raise HTTPException(413, 'google_session_too_large')
