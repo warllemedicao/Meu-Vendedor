@@ -123,7 +123,7 @@ export function FlowBrowserAccounts() {
       }));
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string; events?: Array<{code:string;reason?:string;images?:number;verified?:boolean}> }>("hist-flow-browser", {
+      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; detail?: string; events?: Array<{code:string;reason?:string;images?:number;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;visibleImages?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean}> }>("hist-flow-browser", {
         body: { action: "run-test", prompt: robotPrompt.trim(), images, imageRightsConfirmed: true, generateConfirmed: true }
       });
       let result = data;
@@ -131,7 +131,7 @@ export function FlowBrowserAccounts() {
         try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve error. */ }
       }
       if (error || !result || result.error) throw new Error(result?.detail || result?.error || "O teste não retornou resposta.");
-      setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") + (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
+      setRobotLog(current => [...current, ...(result.events || []).map(e => e.code + (e.reason ? " — " + e.reason : "") + (typeof e.images === "number" ? " (" + e.images + " imagens)" : "") + (typeof e.verified === "boolean" ? (e.verified ? " — confirmado" : " — não confirmado") : "") + (e.status ? " [" + e.status + "]" : "") + (typeof e.expected === "number" ? " esperadas=" + e.expected : "") + (typeof e.selectedExpected === "number" ? " selecionadas=" + e.selectedExpected : "") + (typeof e.attachmentMatches === "number" ? " anexos_detectados=" + e.attachmentMatches : "") + (typeof e.visibleImages === "number" ? " miniaturas_visíveis=" + e.visibleImages : "") + (typeof e.referencesIncluded === "boolean" ? " incluídas=" + e.referencesIncluded : "") + (typeof e.referencesVerified === "boolean" ? " verificadas=" + e.referencesVerified : "") + (typeof e.composerFound === "boolean" ? " editor_detectado=" + e.composerFound : "")), result.generated ? "Geração acionada" : "Teste interrompido: " + (result.detail || result.stage || "sem diagnóstico")]);
       setMessage(result.generated ? "Robô acionou a geração. Confira o resultado no Chrome de Histórias." : "Teste interrompido na etapa: " + (result.stage || "não informada") + (result.detail ? ". Motivo: " + result.detail : "") + ". Confira o Chrome.");
     } catch (e) { const reason = e instanceof Error ? e.message : "Falha no teste."; setRobotLog(current => [...current, "Falha de comunicação: " + reason]); setMessage(reason); }
     finally { setBusy(false); }
