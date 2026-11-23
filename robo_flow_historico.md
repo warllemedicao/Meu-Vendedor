@@ -101,3 +101,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Ajustada no Chrome isolado de Histórias a confirmação de direitos de uso por imagem para corresponder ao fluxo treinado: botão Concordo com nome exato, até 12 verificações por imagem com intervalos de 350 ms, pausa entre confirmações e erro específico quando o diálogo não puder ser resolvido.
 - Corrigido gateway para devolver `image_rights_dialog_unresolved` em vez de mascarar a falha.
 - A biblioteca `flow_diagnostics.py` continua idêntica à de Produtos; ainda não foi feita validação real ponta a ponta, nem espelhamento integral de todo o controlador original. Produtos permanece intocado.
+
+## 23/11/2026 — Continuação após deploy aprovado c8d2fc82
+- Confirmado deploy Modal de Histórias com sucesso no run 45134683913.
+- Detectado defeito adicional no clone: expressões regulares de `Fazer upload`, `Upload` e `Concordo` tinham barras invertidas duplicadas em raw strings, impedindo a correspondência com os controles reais. Corrigidos os seletores no executor isolado.
+- Removida a espera fixa de 2,2s após Novo projeto; agora a navegação para `/project/` é aguardada explicitamente antes de procurar o editor.
+- O teste real de 1, 2 e 3 imagens e geração ainda depende de execução autenticada no Chrome; nenhuma mudança no robô de Produtos.
