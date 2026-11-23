@@ -614,13 +614,15 @@ def gateway():
                         if await sandbox.poll.aio() is not None: raise RuntimeError('browser_process_stopped')
                         try:
                             response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'health'},timeout=2)
-                            if response.status_code==200: break
+                            if response.status_code==200:
+                                browser_health = response.json()
+                                break
                         except httpx.HTTPError: pass
                         await asyncio.sleep(1)
                     else:
                         print('hist_browser_health_timeout attempts=65', flush=True)
                         raise RuntimeError('browser_start_timeout')
-                    cookies=await load_google_cookies(user_key)
+                    cookies=[] if browser_health.get('profileRestored') else await load_google_cookies(user_key)
                     if cookies:
                         response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'restore','cookies':cookies})
                         if response.status_code!=200: raise RuntimeError('browser_restore_failed')
