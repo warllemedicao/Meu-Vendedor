@@ -76,3 +76,19 @@ test("Relatório diferencia clique solicitado, navegação e erro 409 específic
   assert.match(frontend, /isso não prova um clique errado/);
   assert.match(frontend, /marcou tentativa de clique/);
 });
+
+test("Histórias adapta apenas Padrões de vídeo sem alterar o treinamento das imagens", () => {
+  const source = read("executors/historia_flow/story_video_settings.py");
+  const modal = read("executors/historia_flow/modal_app.py");
+  assert.match(modal, /configure_flow_agent = configure_story_video_settings/);
+  assert.match(source, /_video_defaults_row/);
+  assert.match(source, /_video_option_scope/);
+  assert.match(source, /_option\(video_scope, "9:16"\)/);
+  assert.match(source, /_option\(video_scope, "16:9"\)/);
+  assert.match(source, /story_video_ratio_verified/);
+  assert.match(source, /story_video_back_to_agent/);
+  assert.match(source, /story_video_back_to_composer/);
+  assert.ok(!source.includes("Padrão da geração de imagens"));
+  assert.ok(!source.includes("click_flow_generate"));
+  assert.ok(!source.includes('get_by_role("button", name="Salvar")'));
+});

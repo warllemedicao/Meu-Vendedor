@@ -23,3 +23,6 @@ Qualquer adaptação de API deve ficar em `compat_control.py`, não em `app.py` 
 
 ## Deploy sem novos Secrets
 O workflow isolado usa a origem HTTPS pública verificada da função `gateway` e apenas os três Secrets de repositório existentes. Não criar ou copiar credenciais para Markdown. Se mudar URL/região do Modal, interromper deploy e revalidar o contrato antes de editar Supabase.
+
+## Compatibilidade da subpágina de vídeo
+Apenas o módulo isolado `story_video_settings.py` pode adaptar a nova UI de `Padrões de vídeo`; `modal_app.py` instala a função na aplicação Histórias ao carregar `app.py`. NÃO editar `app.py` ou `flow_references/`, nem alterar modelo, x1, configurações de imagem, cache, perfis ou botões de Produtos. Ao trocar versão do Flow, exigir novo teste funcional de navegação sem gerar vídeo.

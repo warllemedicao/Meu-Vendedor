@@ -1,3 +1,12 @@
+## 23/11/2026 — Ajuste isolado do submenu Padrões de vídeo (novo layout Flow)
+
+- Evidência enviada pelo usuário: nas capturas, `Configurações do agente` mostra `Nunca` e o cartão `Padrões de vídeo`; esse cartão abre uma subpágina com proporção 16:9 selecionada, 9:16 disponível e uma seta de retorno. A sequência pedida é abrir `Padrões de vídeo`, selecionar e verificar `9:16`, voltar à página de configurações e voltar ao compositor. **Não** modificar modelo `Veo 3.1 - Lite`, `x1`, configurações de imagem nem outras etapas.
+- A função original `configure_flow_agent` de `app.py` era específica da interface antiga: procurava imagem e vídeo na mesma página e exigia `Salvar`. Para preservar **exatamente** o robô treinado, não foi alterado `app.py`, `flow_references/` ou `flow_video_download.py`.
+- Adicionado adaptador **somente de Histórias** `executors/historia_flow/story_video_settings.py`, carregado em `modal_app.py` por substituição da função `browser_service.configure_flow_agent` no módulo carregado. Mantém `Nunca`, navega a `Padrões de vídeo`, clica e verifica 9:16 por estado acessível/contraste dos controles e retorna duas vezes, conferindo as páginas. Eventos fixos para rastreio. Não seleciona modelo/quantidade, não altera zoom, perfil, cache, login ou Produtos.
+- A interface Google Flow pode mudar sem aviso. A verificação automatizada de dom/seletores precisa ser confrontada com execução no navegador autenticado; builds verdes não certificam clique real, configuração ou vídeo gerado. Fail-closed com códigos `flow_settings_...` já reconhecidos pelo diagnóstico.
+- Tests: verificar paridade do clone, compilação Python, frontend e CI da branch. Fluxo de release isolado mantém o nome de Modal e secrets existentes.
+- Estado: branch `fix/historias-video-settings-submenu-20261123` preparada; validar CI e publicar separadamente antes de declarar conclusão, sem consumir créditos em testes automatizados.
+
 
 ## 23/11/2026 — Rastreio de cliques do robô Histórias: 409 com código da etapa
 
