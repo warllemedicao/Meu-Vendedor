@@ -29,12 +29,14 @@ async def lifespan(app):
     os.environ['DISPLAY'] = ':99'
     os.environ['LANG'] = 'pt_BR.UTF-8'
     await asyncio.sleep(.5)
+    print('hist_boot_stage=display_ready', flush=True)
     chrome = subprocess.Popen([
         '/usr/bin/google-chrome-stable', '--no-sandbox', '--disable-dev-shm-usage',
         '--no-first-run', '--no-default-browser-check', '--window-size=1280,900',
         '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=9222',
         '--user-data-dir=/tmp/historias-chrome-profile', 'https://flow.google.com/'
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print('hist_boot_stage=chrome_launched', flush=True)
     try:
         async with async_playwright() as pw:
             browser = None
@@ -48,12 +50,14 @@ async def lifespan(app):
                     await asyncio.sleep(.5)
             if browser is None:
                 raise RuntimeError('chrome_cdp_not_ready')
+            print('hist_boot_stage=cdp_connected', flush=True)
             try:
                 context = browser.contexts[0]
                 async def guard(route):
                     if allowed(route.request.url): await route.continue_()
                     else: await route.abort()
-                await context.route('**/*', guard)
+                await asyncio.wait_for(context.route('**/*', guard), timeout=8)
+                print('hist_boot_stage=route_ready', flush=True)
                 # Modal Volume stores only Playwright session state, not Chrome's
                 # live SQLite/lock files. Chrome must run on local POSIX storage.
                 import json
@@ -63,7 +67,7 @@ async def lifespan(app):
                         saved = json.loads(state_path.read_text())
                         cookies = saved.get('cookies', [])
                         if isinstance(cookies, list) and len(cookies) <= 500:
-                            await context.add_cookies(cookies)
+                            await asyncio.wait_for(context.add_cookies(cookies), timeout=8)
                     except Exception:
                         print('hist_session_restore_failed', flush=True)
                 async def persist_session():
@@ -76,9 +80,10 @@ async def lifespan(app):
                         except Exception:
                             print('hist_session_save_failed', flush=True)
                         await asyncio.sleep(15)
-                save_task = asyncio.create_task(persist_session())
                 app.state.context = context
-                app.state.page = context.pages[0] if context.pages else await context.new_page()
+                app.state.page = context.pages[0] if context.pages else await asyncio.wait_for(context.new_page(), timeout=8)
+                print('hist_boot_stage=browser_ready', flush=True)
+                save_task = asyncio.create_task(persist_session())
                 app.state.lock = asyncio.Lock()
                 yield
             finally:
