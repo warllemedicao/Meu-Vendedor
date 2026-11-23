@@ -18,7 +18,7 @@ Deno.serve(async req => {
     if (body.length > 4100000) return reply({ error: "payload_too_large" }, 413);
     const parsed = JSON.parse(body) as { action?: string; prompt?: string; images?: Array<{mime:string;data:string}>; imageRightsConfirmed?: boolean; generateConfirmed?: boolean };
     const action = parsed.action;
-    if (!["start", "status", "disconnect", "verify", "health", "run-test"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    if (!["start", "status", "disconnect", "verify", "health", "run-test", "save"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
     const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
     const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
     if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
@@ -33,9 +33,10 @@ Deno.serve(async req => {
       } catch { /* Do not expose upstream response bodies. */ }
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }
-    const data = await response.json() as { stage?: string; generated?: boolean; detail?: string; active?: boolean; liveViewUrl?: string; expires?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
+    const data = await response.json() as { stage?: string; generated?: boolean; detail?: string; active?: boolean; liveViewUrl?: string; expires?: number; loginSaved?: boolean; cookieCount?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
     if (action === "run-test") return reply({ stage: data.stage || "unknown", generated: data.generated === true, ...(data.detail ? { detail: data.detail } : {}) });
     if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });
+    if (action === "save") return reply({ active: data.active === true, loginSaved: data.loginSaved === true, cookieCount: data.cookieCount ?? 0 });
     if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
     if (typeof data.active !== "boolean") return reply({ error: "invalid_executor_response" }, 502);
     if (data.liveViewUrl) {
