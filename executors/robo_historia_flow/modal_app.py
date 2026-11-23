@@ -556,14 +556,16 @@ def gateway():
                     base=tunnels[8000].url.rstrip('/')
                     row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+600}
                     # Health wait is bounded; a failed boot always closes its sandbox.
-                    for attempt in range(35):
+                    for attempt in range(65):
                         if await sandbox.poll.aio() is not None: raise RuntimeError('browser_process_stopped')
                         try:
                             response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'health'},timeout=2)
                             if response.status_code==200: break
                         except httpx.HTTPError: pass
                         await asyncio.sleep(1)
-                    else: raise RuntimeError('browser_start_timeout')
+                    else:
+                        print('hist_browser_health_timeout attempts=65', flush=True)
+                        raise RuntimeError('browser_start_timeout')
                     cookies=body.get('cookies')
                     if cookies:
                         response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'restore','cookies':cookies})
