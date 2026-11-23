@@ -1,3 +1,11 @@
+## 23/11/2026 — Corrigir encaixe do navegador e restaurar Google Flow no Início
+
+- Pedido: remover o botão de ampliação introduzido por engano e enquadrar a tela do navegador no retângulo original; restabelecer Google Flow na página Início; não encerrar sessão sem ação explícita e nunca apagar login Google por limpeza de cache.
+- Alteração estritamente no frontend Histórias: iframe único, `w-full`, `aspect-[8/5]` (corresponde à resolução interna 1280×800), sem altura fixa de 480/800px, controles de ampliação ou reconfiguração de tela. Não altera viewport interno, Playwright, seletores ou robô de Produtos.
+- Card Google Flow recolocado na página Início, levando à área existente `/entrar#google`; nenhum login ou sessão compartilhado.
+- Não foi adicionada limpeza de cache: apagar dados do perfil poderia invalidar a sessão Google; o navegador só recebe comando de encerramento pelos controles explícitos existentes. A infraestrutura Modal pode encerrar contêiner ocioso e reabrir com perfil persistente; não prometer processo permanentemente ativo sem custo.
+- Regressão frontend e testagem CI/deploy pendentes antes de declarar publicação. 
+
 
 ## 23/11/2026 — Correção de visualização e diagnóstico do robô de Histórias
 

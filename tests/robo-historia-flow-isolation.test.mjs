@@ -33,12 +33,13 @@ test("Produtos continua independente e implementação antiga não é fonte",()=
   assert.ok(!existsSync(new URL("../executors/robo_historia_flow/browser.py", import.meta.url)));
 });
 
-test("Histórias permite ampliar o mesmo iframe sem modificar zoom nem seletores", () => {
+test("Histórias usa somente um visor enquadrado no retângulo sem botão de ampliação", () => {
   const ui = read("src/components/auth/FlowBrowserAccounts.tsx");
-  assert.match(ui, /viewerExpanded/);
-  assert.match(ui, /Ampliar navegador/);
-  assert.match(ui, /Voltar à página/);
-  assert.match(ui, /1280 × 800/);
+  assert.match(ui, /aspect-\[8\/5\]/);
+  assert.match(ui, /min-w-0 w-full overflow-hidden/);
+  assert.ok(!ui.includes("viewerExpanded"));
+  assert.ok(!ui.includes("Ampliar navegador"));
+  assert.ok(!ui.includes("Voltar à página"));
   assert.ok(!ui.includes('h-[480px]'));
 });
 test("Erros do executor preservam somente códigos diagnósticos controlados", () => {
@@ -47,4 +48,16 @@ test("Erros do executor preservam somente códigos diagnósticos controlados", (
   assert.match(bridge, /hist_flow_native_operation_failed/);
   assert.match(bridge, /flow_\[a-z_\]/);
   assert.match(edge, /executorDetail/);
+});
+
+test("Google Flow voltou à página Início", () => {
+  const page = read("src/app/page.tsx");
+  assert.match(page, /title: "Google Flow"/);
+  assert.match(page, /link: "Abrir Google Flow"/);
+  assert.match(page, /href: "\/entrar#google"/);
+});
+test("A visualização não encerra o Chrome ao mudar seu tamanho", () => {
+  const ui = read("src/components/auth/FlowBrowserAccounts.tsx");
+  assert.ok(!ui.includes("onClick={() => setViewerExpanded"));
+  assert.match(ui, /Encerrar e salvar login/);
 });
