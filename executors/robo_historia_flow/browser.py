@@ -453,7 +453,19 @@ async def rpc(request: Request):
         if action not in ['verify','save']: raise HTTPException(400)
         pages=[p for p in app.state.context.pages if not p.is_closed()]
         page=next((p for p in reversed(pages) if urlsplit(p.url).hostname in ['flow.google.com','labs.google']),await active_page())
-        observed=await page.evaluate(Path('/opt/flow/inspection.js').read_text())
+        # Flow can navigate while an inspection is requested. Retry only the
+        # read-only evaluation after the navigation settles.
+        observed = None
+        for attempt in range(3):
+            try:
+                observed = await page.evaluate(Path('/opt/flow/inspection.js').read_text())
+                break
+            except Exception as exc:
+                if 'Execution context was destroyed' not in str(exc):
+                    raise
+                await page.wait_for_timeout(600)
+        if observed is None:
+            raise HTTPException(409, 'flow_navigation_in_progress')
         result={'observed':observed}
         if action=='save':
             # Only the trusted controller can retrieve cookies; the view token cannot.
