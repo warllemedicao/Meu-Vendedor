@@ -1,3 +1,26 @@
+## 23/11/2026 — Deploy isolado Histórias no Modal concluído (sem crédito gerado)
+
+- CI de deploy `45274711108` aprovado: commit `658d9658fac6d6e8c5c815e06cd122a328d451d7`; função Modal `gateway` publicou no app `meu-vendedor-historia-flow`, mantendo URL `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run` já verificada. `POST /control` sem Authorization devolveu HTTP 401. Cópia original dos seletores de 1/2/3 imagens preservada e certificada pelo workflow.
+- GitHub usou apenas os Secrets já cadastrados `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`. Secret e Volume de Produtos não foram alterados; novo volume `mv-historia-flow-profile`.
+- Ainda necessário: health autenticado, integração real do frontend Cloudflare por merge e deploy, login Google no novo volume, 1/2/3 imagens, geração autorizada e download do MP4. Não confundir endpoint publicado com vídeo gerado.
+
+## 23/11/2026 — Ponte de compatibilidade do Histórias Flow em branch isolada (sem publicação real)
+
+- A cópia treinada permanece byte a byte idêntica no `app.py`, `flow_references/*`, `flow_video_download.py` e demais arquivos listados em `PARIDADE.json`. Uma asserção **somente de teste** foi atualizada de `chromium` para `chrome`, pois o retorno real da origem é `chrome`.
+- Criado `executors/historia_flow/compat_control.py`, sem modificar as rotinas de treinamento, que adapta `POST /control` e `GET /view` aos endpoints nativos `/session/*` e `/viewer`. Inclui autenticação por Secret, pinning do primeiro usuário em volume, limites do corpo, confirmação antes de gerar, status sem declarar MP4 pronto e emissão de ticket temporário. Testes unitários cobrem negação de acesso, isolamento de usuário, ticket, geração e encerramento/salvamento.
+- Na interface somente de Histórias foi removido o autosave de 45s, pois no serviço original o checkpoint seguro exige encerrar o Chrome. O botão virou **Encerrar e salvar login**, com atualização de estado.
+- O CI de paridade Python/Node e compilação passou em `45234329130`; a validação adicional de lint/TypeScript foi incorporada ao workflow e deve ser conferida na execução seguinte.
+- **Não houve deploy do novo Modal nem da Edge, login real, geração de vídeo ou transferência de MP4.** O deploy está intencionalmente bloqueado por `HIST_FLOW_MIGRATION_APPROVED` e depende de origem HTTPS correta `HIST_FLOW_BROWSER_PUBLIC_ORIGIN` e URL `HIST_FLOW_EXECUTOR_URL` no Supabase; manter serviço atual até teste autenticado. Credenciais em valores não foram lidas ou expostas.
+
+## 23/11/2026 — Reconstrução isolada do robô de Histórias pela origem treinada (branch, sem deploy)
+
+- Autorizada exclusão da implementação incorreta `executors/robo_historia_flow/` exclusivamente na branch `feat/historias-flow-copia-fiel-20261123`; produção `main` e dados externos preservados.
+- Origem real: `browser-service/`, branch `feat/navegador-proprio-chromium`, commit `8e661568685358f4ec25d91eaa645119407076e2`. Os arquivos treinados foram incorporados em `executors/historia_flow/` usando os mesmos blobs Git; seleção de 1/2/3 imagens, controlador, configuração e download não foram reescritos.
+- O `modal_app.py` da cópia foi alterado **apenas** para nomes exclusivos: app `meu-vendedor-historia-flow`, secret `mv-historia-flow-control` e volume `mv-historia-flow-profile`. Nomes de tokens preservados: `HIST_MODAL_TOKEN_ID`, `HIST_MODAL_TOKEN_SECRET`, `HIST_FLOW_EXECUTOR_SECRET`, `HIST_FLOW_EXECUTOR_URL`. Nenhum valor de segredo foi registrado.
+- Criados `executors/historia_flow/AGENTS.md`, `README.md`, `PARIDADE.json` e testes que verificam `git hash-object` do código original. Atualizados testes e workflows. Deploy agora é manual e exige `HIST_FLOW_MIGRATION_APPROVED=true`; branch não promove à produção automaticamente.
+- **Bloqueio de integração ainda existente:** `supabase/functions/hist-flow-browser` e a interface atual falam `POST /control` + `/view#`, enquanto o original treinado responde a `/session/*` e `/viewer`. A cópia fiel ainda não substitui o serviço publicado. Não afirmar MP4 gerado ou implantação concluída antes de adaptador e teste de autenticação com sessões isoladas.
+- Validação necessária: GitHub Actions da nova branch, contrato de endpoints, login, seleção 1/2/3 imagens, geração autorizada e download 720p. Não alterar `executors/google-flow/` nem `browser-service/` da branch original.
+
 ## 22/11/2026 — Histórias: uma cena por vez, trocar personagem acima da cena 1 e próximo prompt sem regerar roteiro
 
 - Diagnóstico: a caixa **Projetos salvos (22)** aparecia no topo do editor apesar de o roteiro já ser escolhido na tela Temas. Era um seletor alternativo de projetos, não um requisito para revisar a história; podia fazer a edição saltar de um projeto para outro.

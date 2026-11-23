@@ -1,3 +1,23 @@
+## 23/11/2026 — Modal Histórias publicado: testar a integração
+
+- Deploy validado no GitHub Actions `45274711108`. Endereço preservado `https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run`, proteção de acesso sem token HTTP 401. Volume isolado e seleção de imagens originais preservados.
+- Próximo: validar `GET /health` autenticado em CI, publicar frontend modificado na Cloudflare, testar o usuário no navegador e salvar nova sessão Google. Sem login/MP4 real confirmado.
+
+## 23/11/2026 — Histórias Flow: cópia e adaptador criados, publicação bloqueada
+
+- Branch `feat/historias-flow-copia-fiel-20261123`; diretório `executors/historia_flow/` preserva os módulos treinados originais e hashes `PARIDADE.json`. Pasta antiga removida **só nessa branch**, não na produção.
+- Compatibilidade `compat_control.py` adicionada como ponte para `hist-flow-browser`. Nunca modificar `app.py` ou `flow_references/` para ajustar API. Login salva ao encerrar o Chrome; autosave da interface Histórias foi retirado.
+- CI Python paridade/ponte e Node isolamento aprovado em `45234329130`. Confirmar CI com TypeScript/lint na execução subsequente.
+- **Bloqueios restantes:** não foi realizado deploy do Modal novo; cadastrar origem `HIST_FLOW_BROWSER_PUBLIC_ORIGIN` em GitHub e conferir `HIST_FLOW_EXECUTOR_URL` do Supabase. Não liberar `HIST_FLOW_MIGRATION_APPROVED` antes de validar a URL final, acesso, autenticação, perfil persistente e 1/2/3 imagens no Flow. Nenhum MP4 real confirmado.
+
+## 23/11/2026 — Continuação: migração segura do robô treinado para Histórias
+
+- Nova branch isolada: `feat/historias-flow-copia-fiel-20261123`. Código treinado foi copiado de `feat/navegador-proprio-chromium:browser-service/` (commit `8e661568685358f4ec25d91eaa645119407076e2`) para `executors/historia_flow/`; comparar hashes em `PARIDADE.json` e testes. A antiga pasta `executors/robo_historia_flow/` foi removida apenas nesta branch.
+- Leia o `AGENTS.md` e `README.md` da nova pasta antes de qualquer modificação. **Proibido treinar novamente** a seleção de imagens no lugar de copiar os módulos certificados. Não modificar o robô de Produtos.
+- Modal exclusivo `meu-vendedor-historia-flow`, Secret `mv-historia-flow-control`, volume `mv-historia-flow-profile`. Não tocar Secret ou volume de Produtos. Os valores dos tokens permanecem fora do Git.
+- **Pendente bloqueante:** adaptar com segurança `hist-flow-browser` ao contrato nativo `/session/*` e `/viewer` (o contrato antigo é `/control` e `/view#`); validar autenticação e isolamento por usuário e migração de sessão. A publicação está deliberadamente bloqueada, não configurar `HIST_FLOW_MIGRATION_APPROVED=true` até testes aprovados.
+- Antes de publicar: validar CI, login no Modal novo, direitos de imagens, 1/2/3 referências, geração com confirmação e MP4. Não foram realizados testes com conta real nem consumidos créditos nesta reconstrução.
+
 ## 22/11/2026 — Revisão das 12 cenas sem troca acidental de projeto nem nova geração
 
 - Na etapa **Roteiro**, removido o painel **Projetos salvos (N)** que permitia reabrir outro roteiro quando o usuário já havia selecionado o tema/projeto. A seleção original permanece no fluxo Temas.
