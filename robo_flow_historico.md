@@ -115,3 +115,9 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Expostos somente códigos de erro seguros de projeto e consentimento de imagens no controlador Modal.
 - Acrescentado teste de regressão para não reportar vídeo gerado antes da confirmação.
 - PENDENTE: aprovação real de créditos, detecção de vídeo pronto, download 720p, retorno MP4 por cena e validação no Chrome autenticado; não declarar automação ponta a ponta concluída.
+
+## 23/11/2026 — Retorno de MP4 na interface Histórias
+- Reutilizada a estrutura existente `mv_story_clips` e bucket privado `mv-story-clips` com identificação por projeto e cena.
+- `StoriesStudio.tsx` consulta clipes do projeto ao abrir e permite atualizar, reproduzir e baixar o MP4 da cena correspondente (commits `3da92144`, `e622f7f2`).
+- Esta entrega é a camada de exibição e recuperação do vídeo já armazenado; não equivale à captura automática no Flow nem ao upload pelo executor. Integração Modal → Storage e confirmação real do MP4 ainda pendentes.
+- Não houve alteração no robô de Produtos.
