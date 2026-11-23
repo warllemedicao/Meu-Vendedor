@@ -663,7 +663,8 @@ def gateway():
                                       'prompt_field_not_unique','flow_upload_action_not_found',
                                       'invalid_prompt','invalid_images','invalid_image',
                                       'confirmation_required','images_too_large',
-                                      'flow_file_chooser_unavailable')
+                                      'flow_file_chooser_unavailable',
+                                      'image_rights_dialog_unresolved','flow_project_not_active')
                         return {'active':True,'stage':'browser','generated':False,
                                 'detail':code if code in safe_codes else 'browser_robot_step_failed'}
                     raise HTTPException(503,'browser_inspection_failed')
