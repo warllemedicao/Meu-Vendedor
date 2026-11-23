@@ -9,6 +9,7 @@ export const metadata: Metadata = {
 const recursos = [
   { title: "Pesquisa de produtos", description: "Consulte catálogos e ofertas conforme a disponibilidade e a autorização de cada marketplace.", href: "/produtos", link: "Explorar produtos" },
   { title: "Estúdio de vídeos", description: "Prepare roteiros, imagens e vídeos promocionais com as ferramentas disponíveis em sua conta. A geração depende do provedor e dos créditos.", href: "/videos", link: "Conhecer o estúdio" },
+  { title: "Google Flow", description: "Acesse os navegadores independentes de Produtos e Histórias em Conta e conexões. A conta Google e as sessões ficam sob controle do titular.", href: "/entrar#google", link: "Abrir Google Flow" },
   { title: "Publicações", description: "Organize legendas, links e agendamentos. A publicação automática depende das integrações e permissões efetivamente habilitadas.", href: "/publicacoes", link: "Ver publicações" },
   { title: "Contas e conexões", description: "Gerencie seu acesso e as conexões autorizadas com plataformas externas, conforme os recursos implementados.", href: "/entrar#google", link: "Gerenciar conexões" },
 ];

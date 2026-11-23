@@ -4,6 +4,7 @@ on:
     branches:
       - feat/historias-flow-copia-fiel-20261123
       - fix/historias-viewer-diagnostics-20261123
+      - fix/historias-embedded-viewer-home-20261123
   workflow_dispatch:
 permissions:
   contents: read
