@@ -588,12 +588,12 @@ def gateway():
                 try:
                     sandbox=await modal.Sandbox.create.aio(
                         'uvicorn','browser:app','--host','0.0.0.0','--port','8000','--no-access-log',
-                        app=app, image=modal.Image.from_id(os.environ['MV_FLOW_BROWSER_IMAGE']), workdir='/opt/flow', timeout=600, idle_timeout=120,
+                        app=app, image=modal.Image.from_id(os.environ['MV_FLOW_BROWSER_IMAGE']), workdir='/opt/flow', timeout=3600, idle_timeout=900,
                         cpu=1, memory=2048, encrypted_ports=[8000],
                         secrets=[modal.Secret.from_dict({'VIEW_TOKEN':view_token,'CONTROL_TOKEN':control_token})])
                     tunnels=await sandbox.tunnels.aio()
                     base=tunnels[8000].url.rstrip('/')
-                    row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+600}
+                    row={'id':sandbox.object_id,'url':base,'view':view_token,'control':control_token,'expires':time.time()+3600}
                     # Health wait is bounded; a failed boot always closes its sandbox.
                     for attempt in range(65):
                         if await sandbox.poll.aio() is not None: raise RuntimeError('browser_process_stopped')
