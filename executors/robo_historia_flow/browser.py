@@ -67,7 +67,11 @@ async def lifespan(app):
                 })();"""
                 await context.add_init_script(script=zoom_script)
                 await app.state.page.evaluate(zoom_script)
-                app.state.page.on('domcontentloaded', lambda page=app.state.page: asyncio.create_task(page.evaluate(zoom_script)))
+                def attach_zoom(page):
+                    page.on('domcontentloaded', lambda: asyncio.create_task(page.evaluate(zoom_script)))
+                for existing_page in context.pages:
+                    attach_zoom(existing_page)
+                context.on('page', attach_zoom)
 
                 app.state.lock = asyncio.Lock()
                 yield
