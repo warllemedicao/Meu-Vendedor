@@ -569,9 +569,21 @@ def gateway():
                         response=await client.post(base+'/rpc',headers={'Authorization':'Bearer '+control_token},json={'action':'restore','cookies':cookies})
                         if response.status_code!=200: raise RuntimeError('browser_restore_failed')
                     await sessions.put.aio(user_key,row)
-                except Exception:
-                    if sandbox: await sandbox.terminate.aio()
-                    raise HTTPException(503,'browser_start_failed')
+                except Exception as error:
+                    # Only a fixed, non-sensitive failure category leaves the executor.
+                    # The exception type is useful for Modal logs without exposing
+                    # credentials, browser cookies, volume names, or signed URLs.
+                    print('hist_browser_start_failed exception_type=' + type(error).__name__, flush=True)
+                    if sandbox:
+                        try:
+                            await sandbox.terminate.aio()
+                        except Exception:
+                            pass
+                    if isinstance(error, RuntimeError) and str(error) in ('browser_process_stopped', 'browser_start_timeout', 'browser_restore_failed'):
+                        detail = str(error)
+                    else:
+                        detail = 'sandbox_creation_failed' if sandbox is None else 'browser_start_failed'
+                    raise HTTPException(503, detail) from None
             result={'active':True,'sessionId':row['id'],'expires':int(row['expires']*1000)}
             if action=='start': result['liveViewUrl']=row['url']+'/view#'+row['view']
             if action in ['verify','save','run-test']:
