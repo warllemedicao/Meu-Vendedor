@@ -82,8 +82,9 @@ test("Histórias adapta apenas Padrões de vídeo sem alterar o treinamento das 
   const modal = read("executors/historia_flow/modal_app.py");
   assert.match(modal, /configure_flow_agent = configure_story_video_settings/);
   assert.match(source, /_video_defaults_row/);
-  assert.match(source, /_option\(video_frame, "9:16"\)/);
-  assert.match(source, /_option\(video_frame, "16:9"\)/);
+  assert.match(source, /_video_option_scope/);
+  assert.match(source, /_option\(video_scope, "9:16"\)/);
+  assert.match(source, /_option\(video_scope, "16:9"\)/);
   assert.match(source, /story_video_ratio_verified/);
   assert.match(source, /story_video_back_to_agent/);
   assert.match(source, /story_video_back_to_composer/);
