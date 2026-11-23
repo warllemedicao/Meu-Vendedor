@@ -16,6 +16,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r executors/historia_flow/requirements.txt
+      - name: Install test dependencies from copied service
+        run: python -m pip install -r executors/historia_flow/requirements.txt
       - run: python -m unittest discover -s executors/historia_flow/tests -v
       - run: python -m compileall -q executors/historia_flow scripts/deploy-historias-flow-executor.py
       - run: node --test tests/robo-historia-flow-isolation.test.mjs
