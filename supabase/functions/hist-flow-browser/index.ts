@@ -29,7 +29,7 @@ Deno.serve(async req => {
       let detail = "";
       try {
         const payload = await response.json() as { detail?: unknown };
-        if (typeof payload.detail === "string" && ["browser_start_failed", "browser_start_timeout", "executor_session_check_failed", "browser_inspection_failed"].includes(payload.detail)) detail = payload.detail;
+        if (typeof payload.detail === "string" && /^(?:flow_[a-z_]{3,64}|browser_not_running|invalid_draft|image_rights_confirmation_required|hist_flow_native_operation_failed|browser_start_failed|browser_start_timeout|executor_session_check_failed|browser_inspection_failed)$/.test(payload.detail)) detail = payload.detail;
       } catch { /* Do not expose upstream response bodies. */ }
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }

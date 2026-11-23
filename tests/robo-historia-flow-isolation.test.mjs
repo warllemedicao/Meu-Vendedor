@@ -32,3 +32,19 @@ test("Produtos continua independente e implementação antiga não é fonte",()=
   assert.match(source,/meu-vendedor-flow/);
   assert.ok(!existsSync(new URL("../executors/robo_historia_flow/browser.py", import.meta.url)));
 });
+
+test("Histórias permite ampliar o mesmo iframe sem modificar zoom nem seletores", () => {
+  const ui = read("src/components/auth/FlowBrowserAccounts.tsx");
+  assert.match(ui, /viewerExpanded/);
+  assert.match(ui, /Ampliar navegador/);
+  assert.match(ui, /Voltar à página/);
+  assert.match(ui, /1280 × 800/);
+  assert.ok(!ui.includes('h-[480px]'));
+});
+test("Erros do executor preservam somente códigos diagnósticos controlados", () => {
+  const bridge = read("executors/historia_flow/compat_control.py");
+  const edge = read("supabase/functions/hist-flow-browser/index.ts");
+  assert.match(bridge, /hist_flow_native_operation_failed/);
+  assert.match(bridge, /flow_\[a-z_\]/);
+  assert.match(edge, /executorDetail/);
+});
