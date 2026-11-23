@@ -55,10 +55,11 @@ test("prompts can be edited, saved, copied and checked for YouTube Create limit"
   assert.match(code, /loadPlatformPrompts/);
   assert.match(code, /Salvar edição/);
 });
-test("Histórias removes MP4 upload, clip review and publication UI without deleting stored video data", () => {
+test("Histórias keeps manual MP4 upload disabled while allowing explicit clip deletion", () => {
   assert.doesNotMatch(code, /uploadClip|approveClip|previewClip|Importar MP4|Selecionar MP4/);
   assert.doesNotMatch(code, /stage === "cenas"|stage === "montagem"|stage === "publicacao"/);
-  assert.doesNotMatch(code, /from\("mv_story_clips"\)\.delete\(\)/);
+  assert.match(code, /async function deleteStoryClip\(sceneNumber: number\)/);
+  assert.match(code, /window\.confirm\("Excluir definitivamente o vídeo da cena /);
   assert.match(code, /prepareScenePrompt\(s\.number,false\)/);
 });
 
