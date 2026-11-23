@@ -179,66 +179,93 @@ async def remote_input(request: Request):
     return {'ok':True}
 
 async def run_trained_flow(page, body):
-    """Run the isolated Histórias Flow steps on the existing Chrome session."""
-    from flow_diagnostics import (FlowDiagnostics, wait_for_images, inspect_settings,
-                                  include_references, click_generate_arrow,
-                                  observe_generation_confirmation)
-    prompt = body.get('prompt')
-    images = body.get('images', [])
-    if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 4000:
-        raise HTTPException(400, 'invalid_prompt')
-    if not isinstance(images, list) or len(images) > 3:
-        raise HTTPException(400, 'invalid_images')
-    if body.get('generateConfirmed') is not True or body.get('imageRightsConfirmed') is not True:
-        raise HTTPException(400, 'confirmation_required')
-    image_files = []
-    for index, item in enumerate(images):
-        if not isinstance(item, dict) or item.get('mime') not in ('image/png','image/jpeg','image/webp'):
-            raise HTTPException(400, 'invalid_image')
-        try:
-            data = base64.b64decode(item.get('data',''), validate=True)
-        except (ValueError, TypeError):
-            raise HTTPException(400, 'invalid_image')
-        mime = item['mime']
-        valid = {'image/png': data.startswith(bytes.fromhex('89504e470d0a1a0a')),
-                 'image/jpeg': data.startswith(bytes.fromhex('ffd8ff')),
-                 'image/webp': data.startswith(b'RIFF') and data[8:12] == b'WEBP'}
-        if not data or not valid[mime]:
-            raise HTTPException(400, 'invalid_image')
-        image_files.append({'name':f'historia-{index+1}.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime],
-                            'mimeType':mime,'buffer':data})
-    if sum(len(i['buffer']) for i in image_files)>2500000:
-        raise HTTPException(413, 'images_too_large')
-    trace = FlowDiagnostics(None, 'prepare-draft', 'hist-chrome')
-    if not page.url.startswith('https://flow.google.com/'):
-        raise HTTPException(409, 'flow_page_not_active')
+    from flow_diagnostics import FlowDiagnostics, inspect_settings, click_generate_arrow, observe_generation_confirmation, include_references, wait_for_images
+    prompt=body.get('prompt')
+    images=body.get('images',[])
+    if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=4000: raise HTTPException(400,'invalid_prompt')
+    if not isinstance(images,list) or len(images)>3: raise HTTPException(400,'invalid_images')
+    if body.get('generateConfirmed') is not True or body.get('imageRightsConfirmed') is not True: raise HTTPException(400,'confirmation_required')
+    image_files=[]
+    for index,item in enumerate(images):
+        if not isinstance(item,dict) or item.get('mime') not in ('image/png','image/jpeg','image/webp'): raise HTTPException(400,'invalid_image')
+        try: data=base64.b64decode(item.get('data',''),validate=True)
+        except (ValueError,TypeError): raise HTTPException(400,'invalid_image')
+        mime=item['mime']
+        if not data or not {'image/png':data.startswith(bytes.fromhex('89504e470d0a1a0a')),'image/jpeg':data.startswith(bytes.fromhex('ffd8ff')),'image/webp':data.startswith(b'RIFF') and data[8:12]==b'WEBP'}[mime]: raise HTTPException(400,'invalid_image')
+        image_files.append({'name':'historia-'+str(index+1)+'.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime],'mimeType':mime,'buffer':data})
+    if sum(len(x['buffer']) for x in image_files)>2500000: raise HTTPException(413,'images_too_large')
+    trace=FlowDiagnostics(None,'prepare-draft','hist-chrome')
+    if not page.url.startswith('https://flow.google.com/'): raise HTTPException(409,'flow_page_not_active')
     if not page.url.startswith('https://flow.google.com/project/'):
-        clicked = False
+        clicked=False
         for frame in page.frames[:8]:
-            button = frame.get_by_role('button', name=re.compile(r'novo projeto|new project',re.I))
+            button=frame.get_by_role('button',name=re.compile('novo projeto|new project',re.I))
             if await button.count()==1 and await button.is_visible():
                 await button.click(timeout=8000)
                 clicked=True
                 break
-        if not clicked:
-            raise HTTPException(409, 'new_project_button_not_found')
+        if not clicked: raise HTTPException(409,'new_project_button_not_found')
         await page.wait_for_timeout(2200)
-    fields = []
+    fields=[]
     for frame in page.frames[:8]:
         locator=frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
         for idx in range(min(await locator.count(),30)):
             field=locator.nth(idx)
-            if await field.is_visible():
-                metadata=await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder'),el.getAttribute('data-testid')].filter(Boolean).join(' ')""")
-                if re.search(r'o que você quer criar|what do you want to create',metadata or '',re.I):
-                    fields.append(field)
-    if len(fields)!=1:
-        raise HTTPException(409, 'prompt_field_not_unique')
+            if not await field.is_visible(): continue
+            metadata=await field.evaluate("el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')")
+            if re.search('o que você quer criar|what do you want to create',metadata or '',re.I): fields.append(field)
+    if len(fields)!=1: raise HTTPException(409,'prompt_field_not_unique')
     await fields[0].fill(prompt.strip(),timeout=8000)
     if image_files:
         async def upload():
             for frame in page.frames[:8]:
-                for locator in (frame.get_by_text(re.compile(r'^\\s*Fazer upload\\s*(?:\\.\\.\\.|…)?\\s*
+                buttons=frame.get_by_role('button',name=re.compile('fazer upload|upload',re.I))
+                for idx in range(min(await buttons.count(),12)):
+                    button=buttons.nth(idx)
+                    if not await button.is_visible(): continue
+                    async with page.expect_file_chooser(timeout=3500) as chooser_info:
+                        await button.click(timeout=3500)
+                    await (await chooser_info.value).set_files(image_files,timeout=12000)
+                    return True
+            return False
+        uploaded=await upload()
+        if not uploaded:
+            for frame in page.frames[:8]:
+                for selector in ('button[aria-label*="Adicionar"]','button[aria-label*="Add"]','button[title*="Adicionar"]','button[title*="Add"]'):
+                    button=frame.locator(selector)
+                    if await button.count()==1 and await button.is_visible():
+                        await button.click(timeout=4000)
+                        break
+            await page.wait_for_timeout(500)
+            uploaded=await upload()
+        if not uploaded: raise HTTPException(409,'flow_upload_action_not_found')
+        for _ in image_files:
+            accepted=False
+            for attempt in range(12):
+                for frame in page.frames[:8]:
+                    dialog=frame.get_by_text('Direitos de uso desta imagem',exact=False)
+                    if await dialog.count() and await dialog.first.is_visible():
+                        agree=frame.get_by_role('button',name=re.compile('Concordo',re.I))
+                        if await agree.count()==1 and await agree.is_visible():
+                            await agree.click(timeout=5000)
+                            accepted=True
+                        break
+                if accepted: break
+                await page.wait_for_timeout(350)
+            if not accepted: break
+        await wait_for_images(page,image_files,trace)
+        references=await include_references(page,image_files,fields[0],trace)
+    else: references={'verified':True}
+    settings=await inspect_settings(page,trace)
+    if settings.get('vertical916') is not True or settings.get('singleOutput') is not True or settings.get('errorCode'):
+        return {'stage':'settings','generated':False,'detail':'settings_not_verified'}
+    generation=await click_generate_arrow(page,trace)
+    if not generation.get('clicked'):
+        return {'stage':'generation','generated':False,'detail':generation.get('errorCode') or 'generate_not_clicked'}
+    await observe_generation_confirmation(page,trace)
+    return {'stage':'generation','generated':True,'referencesVerified':references.get('verified',False)}
+
+@app.post('/rpc')
 async def rpc(request: Request):
     authorize(request, 'CONTROL_TOKEN')
     raw = await request.body()
