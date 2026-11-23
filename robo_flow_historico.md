@@ -40,3 +40,7 @@ Este arquivo registra as alterações feitas no navegador e robô **Flow de Hist
 - Solicitação: reduzir zoom do Chrome de Histórias para 90%.
 - Commit `f07a2fb5`: adicionada uma única tecla `Control+-` após a criação da página no `browser.py` (Chrome 100% → 90%). Sem mudanças no tamanho do Xvfb, captura remota, volume ou robô de Produtos.
 - Pendente confirmar visualmente após deploy; atalho depende de o Chrome iniciar no zoom padrão.
+
+## 22/11/2026 — Zoom ajustado para 80%
+- Commit `9e455bbd`: no `executors/robo_historia_flow/browser.py`, adicionado segundo atalho `Control+-` para reduzir o zoom do Chrome de 90% para 80% após iniciar a página.
+- Não alterado o fluxo de autenticação, o armazenamento de sessão ou o robô de Produtos. Aguardando validação visual após deploy.
