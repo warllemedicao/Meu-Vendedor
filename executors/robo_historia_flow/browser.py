@@ -240,6 +240,19 @@ async def run_trained_flow(page, body):
         image_files.append({'name':'historia-'+str(index+1)+'.'+{'image/png':'png','image/jpeg':'jpg','image/webp':'webp'}[mime],'mimeType':mime,'buffer':data})
     if sum(len(x['buffer']) for x in image_files)>2500000: raise HTTPException(413,'images_too_large')
     trace=FlowDiagnostics(None,'prepare-draft','hist-chrome')
+    # Mirror the actual diagnostic timeline into the user-visible test report.
+    # This is the same Histórias Chrome executor, not the Produtos robot.
+    original_event = trace.event
+    def report_flow_event(stage, status='ok', **metrics):
+        original_event(stage, status, **metrics)
+        allowed = {k: v for k, v in metrics.items()
+                   if k in ('expected','visible','selectedExpected','referencesIncluded',
+                            'referencesVerified','attachmentMatches','attachmentCount',
+                            'composerFound','visibleImages','framesRead','frameErrors',
+                            'stableReads','selected','clicked','accepted','vertical916',
+                            'singleOutput') and type(v) in (int,bool)}
+        robot_event('flow_' + stage, status=status, **allowed)
+    trace.event = report_flow_event
     robot_event('test_started', images=len(image_files))
     if not page.url.startswith('https://flow.google.com/'): raise HTTPException(409,'flow_page_not_active')
     robot_event('flow_page_ready', project=page.url.startswith('https://flow.google.com/project/'))
