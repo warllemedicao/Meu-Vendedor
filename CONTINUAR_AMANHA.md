@@ -1,3 +1,10 @@
+## 24/11/2026 — Treinamento B: alvo exato do trecho visível “ncluir”
+
+- Usuário mostrou a área do botão `Concluir` no editor Flow: o painel nativo de downloads do Chrome encobre a parte esquerda; o trecho final **“ncluir”** permanece exposto à direita. Reportado `hist_flow_native_operation_failed (Modal HTTP 409)`, sem etapa detalhada exposta no frontend. O download em 720p já foi confirmado pelo usuário em testes anteriores.
+- Alterado **apenas o seletor isolado de Histórias** `story_download_training_b_selector.py`: selecionar posição interna a **16 pixels da borda direita e a 50% da altura** da caixa do botão; validar por `document.elementFromPoint` que o DOM identifica o botão antes de tentar o clique, manter prova de download MP4 e verificação da saída do editor. Não clicar na lista de downloads ou no arquivo MP4; não modificar fluxo de geração, Produtos, 1/2/3 imagens, dados de login nem segredos.
+- Teste `test_story_download_conclude.py` atualizado para a nova posição; commit do código `ee7411b5` e teste `804a0295`. A existência de um teste de coordenadas não prova sucesso com o painel nativo do Chrome: validar pelo próximo teste real.
+- Leitura integral dos 62 documentos do repositório ainda não realizada nesta sessão; evitar declarar revisão global completa. Verificar CI e deploy Modal isoladamente antes de afirmar publicação.
+
 ## 24/11/2026 — Ajuste fino de altura do clique Concluir no Treinamento B
 
 - Feedback do teste real: a seleção do vídeo e o download 720p funcionaram; o clique em **Concluir** ficou um pouco abaixo do local marcado e o frontend exibiu `hist_flow_native_operation_failed (Modal HTTP 409)`. Esse código genérico sozinho não prova a causa exata do 409.
