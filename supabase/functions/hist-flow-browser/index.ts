@@ -18,13 +18,30 @@ Deno.serve(async req => {
     if (body.length > 4100000) return reply({ error: "payload_too_large" }, 413);
     const parsed = JSON.parse(body) as { action?: string; prompt?: string; images?: Array<{mime:string;data:string}>; imageRightsConfirmed?: boolean; generateConfirmed?: boolean; downloadConfirmed?: boolean };
     const action = parsed.action;
-    if (!["start", "status", "disconnect", "verify", "health", "run-test", "train-download", "save"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    if (!["start", "status", "disconnect", "verify", "health", "run-test", "train-download", "video-file", "save"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
     const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
     const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
     if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
     const keyBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("historias:" + user.id + ":" + secret));
     const userKey = [...new Uint8Array(keyBytes)].map(b => b.toString(16).padStart(2, "0")).join("");
     const response = await fetch(endpoint, { method: "POST", redirect: "manual", headers: { Authorization: "Bearer " + secret, "Content-Type": "application/json" }, body: JSON.stringify({ action, userKey, ...(action === "run-test" ? { prompt: parsed.prompt, images: parsed.images, imageRightsConfirmed: parsed.imageRightsConfirmed, generateConfirmed: parsed.generateConfirmed } : {}), ...(action === "train-download" ? { downloadConfirmed: parsed.downloadConfirmed } : {}) }), signal: AbortSignal.timeout(action === "start" || action === "run-test" || action === "train-download" ? 115000 : 25000) });
+    if (action === "video-file" && response.ok) {
+      if (!response.body || response.headers.get("content-type")?.split(";")[0] !== "video/mp4") {
+        return reply({ error: "invalid_video_response" }, 502);
+      }
+      const length = Number(response.headers.get("content-length") || "0");
+      if (length && (!Number.isSafeInteger(length) || length > 100_000_000)) {
+        await response.body.cancel();
+        return reply({ error: "video_too_large" }, 413);
+      }
+      return new Response(response.body, {
+        status: 200,
+        headers: { ...cors, "Content-Type": "video/mp4",
+          "Content-Disposition": 'attachment; filename="historia-flow.mp4"',
+          "X-Content-Type-Options": "nosniff",
+          "Cache-Control": "private, no-store" },
+      });
+    }
     if (!response.ok) {
       let detail = "";
       try {
