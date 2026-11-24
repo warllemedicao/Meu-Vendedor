@@ -675,9 +675,22 @@ export function StoriesStudio() {
         if (!data.jobId) { setFlowJob(null); return; }
         // A terminal failure from a previous visit is historical. Do not
         // show it again on page reload or when revisiting Histórias.
-        if (data.status === "failed" &&
-            (!flowStartedThisVisitRef.current || flowDismissedJobIdRef.current === data.jobId)) {
+        if (data.status === "failed") {
+          // The server uses 'failed' only after it has confirmed Chrome
+          // shutdown. Keep the failure in logs, not as a stale ENCERRAR button.
+          if (flowLastReportedStatusRef.current !== data.jobId + ":failed") {
+            flowLastReportedStatusRef.current = data.jobId + ":failed";
+            if (flowStartedThisVisitRef.current)
+              addFlowLog("Treinamento interrompido e Chrome encerrado: " +
+                (data.reason || "unknown"));
+          }
+          flowDismissedJobIdRef.current = data.jobId;
+          try { window.localStorage.setItem("mv-story-flow-dismissed-" + owner, data.jobId); }
+          catch { /* Private browsing may disable local storage. */ }
+          setFlowReady(false);
+          setFlowViewerUrl("");
           setFlowJob(null);
+          setFlowStatusError("");
           return;
         }
         if (FLOW_JOB_ACTIVE.has(data.status) && data.status !== "closing_failed")
