@@ -1,3 +1,12 @@
+## 24/11/2026 — MP4 do Flow recebido e opção de salvar na cena
+
+- Além da prévia automática do MP4 baixado pelo Treinamento B em `Conta e conexões > Histórias`, a interface possui uma opção **recolhida** `Vincular este MP4 a uma cena de Histórias`: consultar projetos do usuário, escolher explicitamente projeto + cena de 1 a 12 e gravar no bucket privado `mv-story-clips`, com prefixo `<auth.uid()>/<project>/scene-<number>/<uuid>.mp4`.
+- Antes do upload, valida sessão, projeto pertencente ao usuário e ausência de clipe naquela cena. Upload exige MIME `video/mp4` e a política de Storage já existente. Registro em `mv_story_clips` só é inserido após upload; caso o insert falhe, tenta remover o objeto recém-enviado. Nunca sobrescreve clipes existentes e nunca escolhe cena sozinho.
+- A tela `StoriesStudio.tsx` já possui `refreshStoryClips` e player por cena quando a ferramenta da cena é Google Flow; após salvar, abrir/atualizar o projeto permite assistir ao MP4 privado. Isso não monta vídeo nem publica em plataformas.
+- Consultado remotamente o Supabase: tabela `mv_story_clips`, bucket privado `mv-story-clips` e duas políticas de read/upload por titular existem. `hist-flow-browser` ativo na versão 20, JWT obrigatório. Modal de Histórias passou validação unitária e smoke test. Teste real de transferência, reprodução e upload autenticado depende de execução do responsável.
+- Código isolado no Modal permanece separado do robô de Produtos. Cloudflare da `main` publica após testes em Actions; verificar resultado da action mais recente antes de liberar o teste. A prévia no navegador permanece temporária até o usuário salvar na cena ou no computador.
+- A leitura integral dos 62 arquivos Markdown do repositório não foi concluída nesta sessão; não declarar conformidade documental integral.
+
 ## 24/11/2026 — Transferência privada do MP4 do Treinamento B para o Meu Vendedor
 
 - Responsável confirmou que o treinamento encontra `Concluir` e pediu que o MP4 já baixado apareça na interface Meu Vendedor sem gerar outro vídeo.
