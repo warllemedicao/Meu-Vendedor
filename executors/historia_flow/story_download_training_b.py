@@ -1,4 +1,6 @@
 """Treinamento B isolado: baixar um video concluido da biblioteca sem gerar outro."""
+# Deploy: usa seletor isolado com clique Concluir em 50% da altura do botao.
+
 import json
 from fastapi import HTTPException
 from playwright.async_api import async_playwright
