@@ -153,14 +153,29 @@ class BridgeTests(unittest.TestCase):
         ]
         watch = {"active": True, "startedAt": __import__("time").monotonic(),
                  "projectUrl": "https://flow.google.com/project/test-project"}
-        with patch("app.generation_watch", watch):
+        class DeferredTask:
+            def __init__(self):
+                self.cancelled = False
+            def done(self):
+                return self.cancelled
+            def cancel(self):
+                self.cancelled = True
+        def fake_create(coroutine):
+            # TestClient uses a short-lived event loop for each synchronous
+            # request. Real Modal ASGI has a persistent loop; isolate this
+            # unit test from its artificial cancellation.
+            coroutine.close()
+            return DeferredTask()
+        with patch("app.generation_watch", watch), patch(
+            "compat_control.asyncio.create_task", side_effect=fake_create
+        ):
             result = self.request("run-test", prompt="Cena de teste", images=[],
                                   generateConfirmed=True).json()
             self.assertTrue(result["autoStarted"])
             self.assertRegex(result["autoRunId"], r"^[a-f0-9]{32}$")
             status = self.request("auto-status").json()
             self.assertEqual(status["runId"], result["autoRunId"])
-            self.assertIn(status["status"], ("waiting", "checking"))
+            self.assertEqual(status["status"], "waiting")
             self.assertEqual(status["attempt"], 0)
             self.request("disconnect")
             self.assertEqual(self.request("auto-status").json()["status"], "cancelled")
