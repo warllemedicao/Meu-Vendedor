@@ -567,7 +567,9 @@ export function StoriesStudio() {
         if (!data.jobId) { setFlowJob(null); return; }
         setFlowJob(data);
         if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
-          flowSaveRef.current = data.jobId;
+          const saveIfClaimed = async () => {
+            if (flowSaveRef.current === data.jobId) return;
+            flowSaveRef.current = data.jobId;
           let storagePath = "";
           let uploaded = false;
           try {
@@ -618,6 +620,17 @@ export function StoriesStudio() {
               setFlowStatusError(flowErrorMessage(
                 cause instanceof Error ? cause.message : "video_transfer_failed"));
             }
+          }
+          };
+          // Browser Web Locks keep two open tabs from attempting the same
+          // private MP4 transfer at once. The DB still enforces one generation.
+          if (navigator.locks) {
+            await navigator.locks.request("mv-story-flow-save-" + data.jobId,
+              { ifAvailable: true }, async lock => {
+                if (lock) await saveIfClaimed();
+              });
+          } else {
+            await saveIfClaimed();
           }
         } else if (data.status === "failed" || data.status === "closing_failed") {
           setFlowReady(false);
