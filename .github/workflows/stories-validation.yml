@@ -6,6 +6,7 @@ on:
       - feat/historias-editorial-completo
       - feat/historias-wizard-interface
       - main
+      - fix/historias-viewer-regex-modal-20261124
     paths:
       - "src/components/stories/**"
       - "src/lib/stories/**"
