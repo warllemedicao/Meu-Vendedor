@@ -68,7 +68,7 @@ class TrainingBConclude(unittest.TestCase):
             self.assertTrue(button.positions[0][1])
             self.assertFalse(button.positions[1][1])
             self.assertAlmostEqual(button.positions[1][0]["x"], 76 * .87)
-            self.assertAlmostEqual(button.positions[1][0]["y"], 36 * .68)
+            self.assertAlmostEqual(button.positions[1][0]["y"], 36 * .50)
             self.assertEqual(seen[0][0], "click_video_conclude")
         asyncio.run(run())
 
