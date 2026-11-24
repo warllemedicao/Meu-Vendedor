@@ -2034,13 +2034,13 @@ export function StoriesStudio() {
               </div>}
               {filled && sceneWorkbenchStep === "prompt" && <div className="sm:col-span-2 rounded-xl border border-border p-3 space-y-3">
                 <div className="flex flex-wrap gap-2" aria-label="Personagens desta cena">
-                  {project.characters.filter(char => s.characters.includes(char.name)).map(char => {
+                  {s.characters.map(name => project.characters.find(char => char.name === name)).filter((char): char is Character => Boolean(char)).map((char, imageIndex) => {
                     const imagePath=char.referenceImagePath;
                     const url=imagePath && (characterImageUrls[imagePath] || libraryImageUrls[imagePath]);
                     return <div key={char.name} className="w-20 space-y-1 text-center">
                       {url ? <img src={url} alt={"Imagem de " + char.name} className="aspect-square w-full rounded-lg object-cover"/> :
                         <div className="flex aspect-square items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted">Sem foto</div>}
-                      <p className="truncate text-xs font-medium" title={char.name}>{char.name}</p>
+                      <p className="truncate text-xs font-medium" title={char.name}>Imagem {imageIndex + 1} · {char.name}</p>
                     </div>;
                   })}
                 </div>
@@ -2096,29 +2096,56 @@ export function StoriesStudio() {
                     </button>)}
                 </div>
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold">Vídeo da cena {s.number}</p>
-                    <button type="button" className={button + " !text-xs"} disabled={busy}
-                      onClick={() => void refreshStoryClips(project.id)}>Atualizar vídeo</button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+                      disabled={!scenePromptText.trim() || busy || flowSubmitting ||
+                        Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) ||
+                        Boolean(storyClips[s.number]) ||
+                        countStoryPromptCharacters(scenePromptText) > 1600}
+                      onClick={() => void generateFlowScene(s.number)}>
+                      GERAR
+                    </button>
+                    {flowJob && flowJob.projectId === project.id &&
+                      flowJob.sceneNumber === s.number && FLOW_JOB_ACTIVE.has(flowJob.status) &&
+                      <div className="relative flex h-44 w-[99px] shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-primary/60 bg-gradient-to-b from-sky-950 via-blue-900 to-slate-950 shadow-md"
+                        role="progressbar" aria-label={"Geração da cena " + s.number}
+                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={flowEstimatedPercent(flowJob)}>
+                        <div className="absolute inset-0 animate-pulse bg-gradient-to-tr from-blue-500/20 via-white/20 to-indigo-500/30"/>
+                        <div className="absolute -left-8 top-8 h-28 w-28 animate-pulse rounded-full bg-blue-400/25 blur-2xl"/>
+                        <span className="relative text-xl font-bold tabular-nums text-white drop-shadow-lg">
+                          {flowEstimatedPercent(flowJob)}%
+                        </span>
+                        <div className="absolute bottom-0 left-0 h-1 bg-sky-300 transition-all duration-700"
+                          style={{ width: flowEstimatedPercent(flowJob) + "%" }}/>
+                      </div>}
+                    {storyClipUrls[s.number] &&
+                      <button type="button" onClick={() => setViewingFlowScene(s.number)}
+                        aria-label={"Visualizar vídeo da cena " + s.number}
+                        className="group relative h-44 w-[99px] shrink-0 overflow-hidden rounded-xl border-2 border-border bg-black hover:border-primary">
+                        <video src={storyClipUrls[s.number]} muted playsInline preload="metadata"
+                          className="pointer-events-none h-full w-full object-cover"/>
+                        <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/20 text-3xl text-white transition group-hover:bg-black/40">▶</span>
+                      </button>}
                   </div>
-                  {storyClipUrls[s.number] ? <>
-                    <video key={storyClipUrls[s.number]} controls playsInline preload="metadata"
-                      src={storyClipUrls[s.number]} className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label={"Vídeo da cena " + s.number}/>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className={button + " !text-xs"} disabled={busy}
-                        onClick={() => void downloadStoryClip(s.number)}>Baixar MP4 da cena {s.number}</button>
-                      <button type="button" className={button + " !text-xs !text-red-600"} disabled={busy}
-                        onClick={() => void deleteStoryClip(s.number)}>Excluir vídeo</button>
+                  {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+                  {viewingFlowScene === s.number && storyClipUrls[s.number] && <div role="dialog"
+                    aria-modal="true" aria-label={"Vídeo da cena " + s.number}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+                    <div className="w-full max-w-lg space-y-3 rounded-xl bg-surface p-4 shadow-xl">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-semibold">Cena {s.number}</h3>
+                        <button type="button" className={button} onClick={() => setViewingFlowScene(null)}>Fechar</button>
+                      </div>
+                      <video autoPlay controls playsInline preload="auto"
+                        src={storyClipUrls[s.number]} className="mx-auto max-h-[65vh] w-full rounded-lg bg-black"/>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className={button}
+                          onClick={() => void downloadStoryClip(s.number)}>Baixar MP4</button>
+                        <button type="button" className={button + " !text-red-600"}
+                          onClick={() => {setViewingFlowScene(null);void deleteStoryClip(s.number);}}>Excluir vídeo</button>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted">{storyClips[s.number]?.approved ? "Cena aprovada." : "Vídeo recebido. Confira antes de aprovar a cena."}</p>
-                  </> : <p className="text-xs text-muted">Nenhum MP4 recebido para esta cena. O vídeo aparecerá aqui após ser armazenado.</p>}
-                </div>}
-                {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir Google Flow de Histórias">
-                  <p className="text-xs text-muted">Para usar o Flow, copie o prompt e baixe as imagens acima. A geração automática de Histórias ainda depende da conexão com o executor Modal independente.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <a href="/entrar#lojas" className={button + " !bg-primary !text-primary-foreground !border-primary"}>Configurar login do Flow de Histórias</a>
-                    <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" className={button}>Abrir Google Flow oficial</a>
-                  </div>
+                  </div>}
                 </div>}
                 {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir YouTube Create">
                   {scenePromptText.trim() && countStoryPromptCharacters(scenePromptText) <= PLATFORM_GUIDES["youtube-create"].absoluteChars
