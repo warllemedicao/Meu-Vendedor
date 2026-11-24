@@ -25,29 +25,34 @@ class FakeButton:
         self.positions.append((position, trial))
 
 
-class FakeRole:
-    def __init__(self, button):
+class FakeLocators:
+    def __init__(self, button, indices):
         self.button = button
-    async def count(self):
-        return 1
-    def nth(self, i):
-        assert i == 0
+        self.indices = indices
+    async def evaluate(self, js, timeout):
+        assert "concluir|finish|done" in js
+        assert "r.left<vw*.65" in js
+        assert "r.top>Math.min(210,vh*.30)" in js
+        return self.indices
+    def nth(self, index):
+        assert index == 0
         return self.button
 
 
 class FakeFrame:
-    def __init__(self, button):
+    def __init__(self, button, indices=(0,)):
         self.button = button
-    def get_by_role(self, role, name):
-        assert role == "button"
-        assert name.search("Concluir")
-        return FakeRole(self.button)
+        self.indices = indices
+    def locator(self, query):
+        if query == "body":
+            return FakeLocators(self.button, self.indices)
+        assert query == "button, [role='button']"
+        return FakeLocators(self.button, self.indices)
 
 
 class FakePage:
-    def __init__(self, button):
-        self.frames = [FakeFrame(button)]
-        self.viewport_size = {"width": 980, "height": 700}
+    def __init__(self, button, indices=(0,)):
+        self.frames = [FakeFrame(button, indices)]
         self.waited = False
     async def wait_for_url(self, pattern, timeout):
         assert pattern.search("https://flow.google.com/project/1234")
@@ -80,6 +85,17 @@ class TrainingBConclude(unittest.TestCase):
             self.assertAlmostEqual(button.positions[1][0]["x"], 76 - 6)
             self.assertAlmostEqual(button.positions[1][0]["y"], 36 * .48)
             self.assertEqual(seen[0][0], "click_video_conclude")
+        asyncio.run(run())
+
+    def test_thumbnail_rejected_by_header_filter(self):
+        async def run():
+            button = FakeButton()
+            page = FakePage(button, indices=())
+            async def mark(*args, **kwargs):
+                raise AssertionError("must not highlight")
+            with self.assertRaisesRegex(RuntimeError, "flow_video_finish_control_not_unique"):
+                await mod._conclude_editor_after_mp4(page, mark, {})
+            self.assertEqual(button.positions, [])
         asyncio.run(run())
 
     def test_missing_button_stops_without_click(self):
