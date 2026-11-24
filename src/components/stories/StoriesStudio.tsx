@@ -505,6 +505,10 @@ export function StoriesStudio() {
       const character = project.characters.find(item => item.name === name);
       return { character: name, storagePath: character?.referenceImagePath || "" };
     }).filter(item => Boolean(item.storagePath));
+    if (orderedReferences.length !== new Set(scene.characters).size) {
+      setFlowStatusError("Adicione a imagem de cada personagem desta cena antes de gerar.");
+      return;
+    }
     if (orderedReferences.length > 3) {
       setFlowStatusError("Esta cena tem mais de três imagens. Selecione no máximo três referências antes de gerar.");
       return;
