@@ -192,6 +192,11 @@ def register_compat(api, profile_volume, owner_dir=None):
     async def close_scene_chrome(*, cleanup_download=False):
         # Stop the dedicated Chrome while keeping the Google account profile.
         await native("POST", "/session/stop")
+        # A successful stop response alone does not prove the remote session
+        # is closed; never free a job lock before confirming status.
+        stopped = await native("GET", "/session/status")
+        if stopped.get("running") is not False:
+            raise HTTPException(503, "browser_close_failed")
         if cleanup_download:
             # Delete only the exact last downloaded MP4 after permanent upload.
             marker = owner_path.parent / "historia-last-video.json"
