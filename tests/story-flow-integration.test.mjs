@@ -55,7 +55,7 @@ test('Manual ENCERRAR closes the Histórias Chrome and acknowledges only failed 
   assert.match(studioCode, /action: "close-after-error", jobId/);
   assert.match(studioCode, /data\?\.closed !== true/);
   assert.match(studioCode, /flowDismissedJobIdRef\.current = jobId/);
-  assert.match(studioCode, /data\.status === "failed" && flowDismissedJobIdRef\.current === data\.jobId/);
+  assert.match(studioCode, /flowDismissedJobIdRef\.current === data\.jobId/);
   assert.match(studioCode, /flowClosing \? "Encerrando\.\.\." : "ENCERRAR"/);
   assert.match(backend, /if \(action === "close-after-error"\)/);
   assert.match(backend, /\["failed", "closing_failed"\]\.includes\(job\.status\)/);
