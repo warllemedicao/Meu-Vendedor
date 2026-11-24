@@ -111,6 +111,13 @@ class BridgeTests(unittest.TestCase):
         self.assertTrue(self.running["value"])
         self.assertFalse(self.submitted["value"])
 
+    def test_training_b_rejects_without_confirmation_or_wrong_owner(self):
+        self.request("start")
+        self.assertEqual(self.request("train-download").status_code, 400)
+        self.assertEqual(self.request("train-download", "b" * 64,
+                                      downloadConfirmed=True).status_code, 403)
+        self.assertFalse(self.submitted["value"])
+
     def test_save_closes_session(self):
         self.request("start")
         saved = self.request("save").json()
