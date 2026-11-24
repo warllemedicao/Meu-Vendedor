@@ -29,10 +29,13 @@ async def gallery_thumbnail_fingerprints(page):
                     const isBg=!isVideo&&!isImage&&style.backgroundImage.includes('url(');
                     if (!isVideo&&!isImage&&!isBg) continue;
                     const r=element.getBoundingClientRect(),w=innerWidth,h=innerHeight;
+                    // Same narrow vertical gallery zone as the successful
+                    // Training B first-video selector, including small cards.
                     if (style.display==='none'||style.visibility==='hidden'||
-                        r.width<100||r.height<85||r.bottom<80||r.top>h||
+                        r.width<38||r.height<48||r.bottom<80||r.top>h||
                         r.right<0||r.left>w||r.left<Math.max(75,w*.12)||
-                        r.left>w*.75||r.top<70||r.width>w*.65||r.height>h*.78) continue;
+                        r.left>w*.75||r.top<70||r.width>w*.23||r.height>h*.78||
+                        r.height<r.width*1.12||r.top>h*.58) continue;
                     const key=[Math.round(r.left/8),Math.round(r.top/8),
                         Math.round(r.width/8),Math.round(r.height/8)].join(':');
                     if(seen.has(key))continue;
