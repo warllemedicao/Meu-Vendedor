@@ -1,5 +1,5 @@
 """Treinamento B isolado: baixar um video concluido da biblioteca sem gerar outro."""
-# Deploy: Treinamento B aguarda 6s após selecionar 720p antes de procurar Concluir; mantém clique anterior.
+# Deploy: Concluir exige texto exato e posição no cabeçalho superior direito após 6s de espera.
 
 import json
 from fastapi import HTTPException
