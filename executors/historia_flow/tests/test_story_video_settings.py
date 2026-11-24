@@ -21,6 +21,8 @@ class Button:
 
 
 class Page:
+    frames = [SimpleNamespace(get_by_text=lambda pattern: None)]
+
     async def wait_for_timeout(self, ms):
         return None
 
