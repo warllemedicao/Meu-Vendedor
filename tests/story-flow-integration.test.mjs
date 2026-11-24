@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+const studio = new URL('../src/components/stories/StoriesStudio.tsx', import.meta.url);
+const flowUtil = new URL('../src/lib/stories/flow-video.ts', import.meta.url);
+const edge = new URL('../supabase/functions/story-flow-scene/index.ts', import.meta.url);
+const schema = new URL('../supabase/migrations/20261124140000_story_flow_jobs.sql', import.meta.url);
+
+test('HIST_FLOW scenes start without viewer and show compact GERAR/9:16 video', async () => {
+  const s = await readFile(studio, 'utf8');
+  assert.match(s, /Iniciar navegador do Flow/);
+  assert.match(s, /action: "start-hidden"/);
+  assert.match(s, /Continuar: preparar prompt/);
+  assert.match(s, /action: "generate-scene"/);
+  assert.match(s, />\s*GERAR\s*</);
+  assert.match(s, /role="progressbar"/);
+  assert.match(s, /h-44 w-\[99px\]/);
+  assert.match(s, /flowEstimatedPercent\(flowJob\)/);
+  assert.match(s, /prepareFlowReferenceImages\(orderedReferences/);
+  assert.match(s, /action: "finish-scene"/);
+  assert.match(s, /\.upload\(storagePath, new Blob/);
+  assert.match(s, /downloadStoryClip\(s.number\)/);
+  assert.match(s, /deleteStoryClip\(s.number\)/);
+});
+
+test('referenced images keep scene-defined 1->2->3 order and no fake completion', async () => {
+  const studioCode = await readFile(studio, 'utf8');
+  const helper = await readFile(flowUtil, 'utf8');
+  assert.match(studioCode, /new Set\(scene.characters\)/);
+  assert.match(studioCode, /flowCharacterMapping\(orderedReferences\)/);
+  assert.match(helper, /for \(const \[index, ref\] of references.entries\(\)\)/);
+  assert.match(helper, /if \(job.status === "completed"\) return 100/);
+  assert.match(helper, /Math.min\(94/);
+});
+
+test('Edge validates project/scene, makes one active job, and persists only own video', async () => {
+  const s = await readFile(edge, 'utf8');
+  const sql = await readFile(schema, 'utf8');
+  assert.match(s, /auth\.getUser\(auth\)/);
+  assert.match(s, /\.eq\("id", payload.projectId\)\.eq\("user_id", user.id\)/);
+  assert.match(s, /action: "video-file"/);
+  assert.match(s, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(s, /scene_video_not_saved/);
+  assert.match(s, /scene-finish/);
+  assert.match(sql, /create unique index if not exists mv_story_flow_single_active_user/);
+  assert.match(sql, /enable row level security/);
+  assert.match(sql, /grant select on public\.mv_story_flow_jobs to authenticated/);
+});
