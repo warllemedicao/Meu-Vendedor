@@ -12,6 +12,8 @@ on:
     paths:
       - .github/workflows/deploy-historias-flow-modal.yml
       - executors/historia_flow/compat_control.py
+      - executors/historia_flow/story_generate_locator.py
+      - executors/historia_flow/tests/test_story_generate_locator.py
       - executors/historia_flow/story_download_training_b.py
       - executors/historia_flow/tests/test_compat_control.py
       - executors/historia_flow/story_video_settings.py
