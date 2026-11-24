@@ -193,7 +193,8 @@ export function FlowBrowserAccounts() {
             "s após Gerar): " + (data.reason || state)]);
         }
         if (state === "completed") {
-          setAutoRunId("");
+          // Keep this poll effect alive while the MP4 stream is transferred;
+          // clearing autoRunId first would cancel its own completion handler.
           setAutoStatus("MP4 baixado automaticamente; recebendo no Meu Vendedor.");
           try {
             await receiveLastHistoryMp4();
@@ -207,6 +208,8 @@ export function FlowBrowserAccounts() {
               setAutoStatus("MP4 baixado; transferência pendente.");
               setMessage(detail + " Use 'Receber último MP4 sem baixar novamente'.");
             }
+          } finally {
+            if (!closed) setAutoRunId("");
           }
         } else if (["not_found", "failed", "cancelled"].includes(state)) {
           setAutoRunId("");
