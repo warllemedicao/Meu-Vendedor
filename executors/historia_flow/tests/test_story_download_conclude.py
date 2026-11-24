@@ -1,0 +1,87 @@
+"""Isolated Training B: confirm the visible right edge of Flow's finish button."""
+import asyncio
+import importlib.util
+import pathlib
+import unittest
+
+FILE = pathlib.Path(__file__).resolve().parents[1] / "story_download_training_b_selector.py"
+spec = importlib.util.spec_from_file_location("story_download_training_b_selector_tested", FILE)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+
+class FakeButton:
+    def __init__(self):
+        self.positions = []
+    async def is_visible(self):
+        return True
+    async def is_enabled(self):
+        return True
+    async def bounding_box(self):
+        return {"x": 850, "y": 40, "width": 76, "height": 36}
+    async def click(self, *, position, trial=False, timeout=0):
+        self.positions.append((position, trial))
+
+
+class FakeRole:
+    def __init__(self, button):
+        self.button = button
+    async def count(self):
+        return 1
+    def nth(self, i):
+        assert i == 0
+        return self.button
+
+
+class FakeFrame:
+    def __init__(self, button):
+        self.button = button
+    def get_by_role(self, role, name):
+        assert role == "button"
+        assert name.search("Concluir")
+        return FakeRole(self.button)
+
+
+class FakePage:
+    def __init__(self, button):
+        self.frames = [FakeFrame(button)]
+        self.viewport_size = {"width": 980, "height": 700}
+        self.waited = False
+    async def wait_for_url(self, pattern, timeout):
+        assert pattern.search("https://flow.google.com/project/1234")
+        self.waited = True
+
+
+class TrainingBConclude(unittest.TestCase):
+    def test_clicks_exposed_right_edge_only(self):
+        async def run():
+            button = FakeButton()
+            page = FakePage(button)
+            seen = []
+            async def mark(page, target, stage, position):
+                seen.append((stage, position))
+            diagnostic = {}
+            await mod._conclude_editor_after_mp4(page, mark, diagnostic)
+            self.assertTrue(page.waited)
+            self.assertTrue(diagnostic["editorConcluded"])
+            self.assertEqual(len(button.positions), 2)
+            self.assertTrue(button.positions[0][1])
+            self.assertFalse(button.positions[1][1])
+            self.assertAlmostEqual(button.positions[1][0]["x"], 76 * .87)
+            self.assertAlmostEqual(button.positions[1][0]["y"], 36 * .68)
+            self.assertEqual(seen[0][0], "click_video_conclude")
+        asyncio.run(run())
+
+    def test_missing_button_stops_without_click(self):
+        async def run():
+            page = FakePage(FakeButton())
+            page.frames = []
+            async def mark(*args, **kwargs):
+                raise AssertionError("must not highlight")
+            with self.assertRaisesRegex(RuntimeError, "flow_video_finish_control_not_unique"):
+                await mod._conclude_editor_after_mp4(page, mark, {})
+        asyncio.run(run())
+
+
+if __name__ == "__main__":
+    unittest.main()
