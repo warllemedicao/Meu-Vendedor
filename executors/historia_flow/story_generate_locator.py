@@ -7,7 +7,17 @@ The full prompt and any user material must never appear in diagnostics.
 import json
 
 
-async def click_story_generate_fallback(page, record_event, show_red_click):
+async def click_story_generate_fallback(page, record_event, show_red_click, prompt_control=None):
+    # Reuse the exact composer input already resolved by Training A. A long
+    # prompt can alter or hide placeholder metadata without changing identity.
+    marked = False
+    if prompt_control is not None:
+        try:
+            await prompt_control.evaluate(
+                "(el) => el.setAttribute('data-mv-hist-input', '1')")
+            marked = True
+        except Exception:
+            pass
     candidates = []
     for frame_index, frame in enumerate(page.frames[:8]):
         try:
@@ -21,7 +31,8 @@ async def click_story_generate_fallback(page, record_event, show_red_click):
                     e.getAttribute('aria-disabled')!=='true';
                 const buttons=[...body.querySelectorAll('button,[role="button"]')];
                 const prompts=[...body.querySelectorAll('[role="textbox"],[contenteditable="true"]')]
-                    .filter(visible).filter(e=>/o que você quer criar|what do you want to create/i
+                     .filter(visible).filter(e=>e.getAttribute('data-mv-hist-input')==='1' ||
+                        /o que você quer criar|what do you want to create/i
                         .test([e.getAttribute('aria-label'),e.getAttribute('placeholder'),
                                e.getAttribute('data-placeholder')].filter(Boolean).join(' ')));
                 if (prompts.length!==1) return {indices:[],prompts:prompts.length,
@@ -105,6 +116,12 @@ async def click_story_generate_fallback(page, record_event, show_red_click):
                 "error_type": type(exc).__name__,
             }), flush=True)
 
+    if marked:
+        try:
+            await prompt_control.evaluate(
+                "(el) => el.removeAttribute('data-mv-hist-input')")
+        except Exception:
+            pass
     if len(candidates) != 1:
         record_event("story_generate_target_not_unique")
         raise RuntimeError("flow_generate_button_unverified")
