@@ -1,5 +1,5 @@
 """Treinamento B isolado: baixar um video concluido da biblioteca sem gerar outro."""
-# Deploy: usa seletor isolado no trecho visivel 'ncluir', a 6px da borda direita e 48% da altura.
+# Deploy: Treinamento B aguarda 6s após selecionar 720p antes de procurar Concluir; mantém clique anterior.
 
 import json
 from fastapi import HTTPException
