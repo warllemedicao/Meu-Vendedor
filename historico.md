@@ -1,3 +1,10 @@
+## 24/11/2026 — Validação e publicação parcial de ENCERRAR (Histórias)
+
+- **CI:** GitHub Actions [Validate Histórias #45424776405](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45424776405) concluído com sucesso: testes, typecheck frontend, typecheck Edge, lint e build. Correção posterior só reverteu a inclusão temporária da branch no gatilho do workflow; arquivos executáveis testados não foram alterados.
+- **Supabase:** `story-flow-scene` implantada como **v3 ACTIVE**, `verify_jwt=true`, com `close-after-error`, trava transacional por atualização condicional, conferência remota do Chrome como desligado e preservação de `error_code`. O código publicado foi lido novamente e a presença da ação e das verificações foi confirmada.
+- **Não alterados:** executores Modal Histórias/Produtos, Treinamentos A/B, sessão e cookies Google, migrações, vídeos e prompts.
+- **Pendente nesta etapa:** merge da PR #32 e deploy/verificação do frontend Cloudflare, depois ensaio manual de encerramento de uma sessão com falha. Nenhuma geração de vídeo ou consumo de créditos foi realizado por essa validação.
+
 ## 24/11/2026 — Recuperação manual ENCERRAR na geração Flow de Histórias (branch, sem deploy confirmado)
 
 - **Decisão:** ao receber erro terminal em GERAR, exibir botão **ENCERRAR** ao lado do erro na etapa de prompt Google Flow. Não modificar os treinamentos A/B, o perfil Google, o robô Produtos nem o monitor de vídeo.
