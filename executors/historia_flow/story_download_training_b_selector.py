@@ -254,12 +254,17 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
         const hit=document.elementFromPoint(x,y);
         return !!hit && (hit===element || element.contains(hit));
     }""", position)
+    diagnostic["targetVerified"] = bool(target_valid)
     if not target_valid:
         diagnostic["reason"] = "finish_target_covered"
         raise RuntimeError("flow_video_finish_control_not_unique")
+    diagnostic["clickTrialPassed"] = False
+    diagnostic["clickDispatched"] = False
     await button.click(trial=True, position=position, timeout=3500)
+    diagnostic["clickTrialPassed"] = True
     await show_click(page, button, "click_video_conclude", position=position)
     await button.click(position=position, timeout=3500)
+    diagnostic["clickDispatched"] = True
     try:
         await page.wait_for_url(
             re.compile(r"^https://flow\.google\.com/project/[^/]+/?(?:[?#].*)?$"),
