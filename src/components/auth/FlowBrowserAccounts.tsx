@@ -73,10 +73,10 @@ export function FlowBrowserAccounts() {
       body: { action: "video-file" },
     });
     if (error || !(data instanceof Blob) || data.size < 16 ||
-        data.size > 100_000_000 || data.type.split(";")[0] !== "video/mp4") {
+        data.size > 100_000_000 || data.type.split(";")[0] !== "application/octet-stream") {
       throw new Error("O MP4 foi baixado no Chrome, mas não foi transferido ao Meu Vendedor.");
     }
-    setReceivedMp4Url(URL.createObjectURL(data));
+    setReceivedMp4Url(URL.createObjectURL(new Blob([data], { type: "video/mp4" })));
     setReceivedMp4Bytes(data.size);
     setRobotLog(current => [...current, "MP4 transferido ao Meu Vendedor: " + data.size + " bytes."]);
   }
