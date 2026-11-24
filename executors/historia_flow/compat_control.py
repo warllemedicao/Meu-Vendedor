@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 import httpx
 
 
@@ -146,7 +146,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not isinstance(body, dict):
             raise HTTPException(400, "invalid_request")
         action, key = body.get("action"), body.get("userKey")
-        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download"):
+        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download", "video-file"):
             raise HTTPException(400, "invalid_action")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             raise HTTPException(400, "invalid_user_key")
@@ -197,6 +197,39 @@ def register_compat(api, profile_volume, owner_dir=None):
                 "loginRequired": False,
                 "credits": None,
             }}
+        if action == "video-file":
+            # Same single-user pinning as /control and no public file path.
+            # Transfer only the MP4 ID explicitly confirmed by Training B.
+            import json
+            import time
+            import stat
+            import app as browser_service
+            marker = Path("/data/browser/historia-last-video.json")
+            try:
+                if marker.is_symlink() or not marker.is_file():
+                    raise ValueError("no_marker")
+                record = json.loads(marker.read_text(encoding="ascii"))
+                file_id = record.get("id")
+                when = record.get("at")
+                if not isinstance(file_id, str) or not re.fullmatch(r"[0-9a-f]{64}", file_id):
+                    raise ValueError("invalid_id")
+                if type(when) is not int or not (0 <= time.time() - when <= 86400):
+                    raise ValueError("expired_marker")
+                matches = [entry for entry in browser_service.finished_mp4_files()
+                           if entry["id"] == file_id]
+                if len(matches) != 1:
+                    raise ValueError("mp4_not_found")
+                target = matches[0]["path"]
+                metadata = target.lstat()
+                if not stat.S_ISREG(metadata.st_mode) or target.is_symlink():
+                    raise ValueError("unsafe_file")
+                return FileResponse(
+                    path=str(target), media_type="video/mp4",
+                    filename="historia-flow.mp4", content_disposition_type="attachment",
+                    headers={"Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff"})
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                raise HTTPException(404, "flow_video_file_unavailable") from None
         if action == "train-download":
             if body.get("downloadConfirmed") is not True:
                 raise HTTPException(400, "download_confirmation_required")
