@@ -626,8 +626,17 @@ export function StoriesStudio() {
         action: "generate-scene", projectId: project.id, sceneNumber,
         prompt: materialPrompt, images, imageRightsConfirmed: true,
       } });
-      if (error || !data?.jobId || data.status !== "running")
-        throw new Error(data?.error || "flow_interaction_failed");
+      if (error || !data?.jobId || data.status !== "running") {
+        let reason = data?.error || "flow_interaction_failed";
+        if (error && "context" in error && error.context instanceof Response) {
+          try {
+            const response = await error.context.clone().json() as { error?: unknown };
+            if (typeof response.error === "string" &&
+                /^[a-z][a-z0-9_]{2,64}$/.test(response.error)) reason = response.error;
+          } catch { /* Keep fixed error code only. */ }
+        }
+        throw new Error(reason);
+      }
       setFlowJob({ jobId: data.jobId, projectId: project.id, sceneNumber,
         status: "running", startedAt: new Date().toISOString() });
       addFlowLog("Treinamento A confirmou a geração. Aguardando vídeo novo no Flow.");
