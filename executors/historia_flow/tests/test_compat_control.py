@@ -31,6 +31,7 @@ class BridgeTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.app = FastAPI()
         self.running = {"value": False}
+        self.simulate_stop_not_effective = False
         self.submitted = {"value": False}
         self.stage_failure = None
         self.stage_events = [{"code": "stage_started"}]
@@ -66,7 +67,8 @@ class BridgeTests(unittest.TestCase):
 
         @self.app.post("/session/stop")
         async def stop():
-            self.running["value"] = False
+            if not self.simulate_stop_not_effective:
+                self.running["value"] = False
             return {"status": "stopped"}
 
         register_compat(self.app, FakeVolume(), owner_dir=self.directory.name)
@@ -280,3 +282,23 @@ class BridgeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_scene_stop_must_be_confirmed_before_releasing_lock(self):
+        self.request("start")
+        self.simulate_stop_not_effective = True
+        self.stage_failure = "flow_generate_button_unverified"
+        scene = {"jobId": "12345678-1234-1234-1234-123456789012",
+                 "projectId": "abcdefab-1234-1234-1234-abcdefabcdef",
+                 "sceneNumber": 1, "prompt": "Cena de teste", "images": [],
+                 "imageRightsConfirmed": True, "generateConfirmed": True}
+        result = self.request("scene-generate", **scene)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["detail"], "flow_generate_button_unverified")
+        self.assertTrue(self.request("status").json()["active"])
+        self.assertEqual(self.request("auto-status").json()["status"], "closing_failed")
+        self.assertEqual(self.request("scene-abort", jobId=scene["jobId"]).status_code, 503)
+        self.simulate_stop_not_effective = False
+        success = self.request("scene-abort", jobId=scene["jobId"])
+        self.assertEqual(success.status_code, 200)
+        self.assertTrue(success.json()["closed"])
+        self.assertFalse(self.request("status").json()["active"])
