@@ -36,7 +36,7 @@ Deno.serve(async req => {
       }
       return new Response(response.body, {
         status: 200,
-        headers: { ...cors, "Content-Type": "video/mp4",
+        headers: { ...cors, "Content-Type": "application/octet-stream",
           "Content-Disposition": 'attachment; filename="historia-flow.mp4"',
           "X-Content-Type-Options": "nosniff",
           "Cache-Control": "private, no-store" },
