@@ -211,23 +211,38 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
     matches = []
     for frame in page.frames[:8]:
         try:
-            buttons = frame.get_by_role(
-                "button", name=re.compile(r"^\s*(?:Concluir|Finish|Done)\s*$", re.I)
-            )
-            for i in range(min(await buttons.count(), 4)):
-                control = buttons.nth(i)
+            # The Flow header shifts lower as Chrome UI/zoom changes. Search
+            # exact button text or accessible label within the TOP-RIGHT
+            # editor header, not thumbnails or the right-hand history rail.
+            indices = await frame.locator("body").evaluate(r"""body => {
+                const buttons=[...body.querySelectorAll('button,[role="button"]')];
+                const vw=innerWidth, vh=innerHeight;
+                return buttons.flatMap((button, index) => {
+                    const r=button.getBoundingClientRect();
+                    const style=getComputedStyle(button);
+                    const text=(button.innerText||button.textContent||'').trim();
+                    const label=(button.getAttribute('aria-label')||'').trim();
+                    const title=(button.getAttribute('title')||'').trim();
+                    const exactlyDone=/^(concluir|finish|done)$/i;
+                    const named=exactlyDone.test(text)||exactlyDone.test(label)||
+                                exactlyDone.test(title);
+                    if (!named || button.disabled || button.getAttribute('aria-disabled')==='true' ||
+                        style.display==='none' || style.visibility==='hidden' ||
+                        r.width<36 || r.width>180 || r.height<18 || r.height>76 ||
+                        r.top<0 || r.top>Math.min(210,vh*.30) ||
+                        r.bottom>Math.min(250,vh*.36) ||
+                        r.left<vw*.65 || r.right<vw*.82 || r.right>vw+2) return [];
+                    return [index];
+                });
+            }""", timeout=4500)
+            buttons = frame.locator("button, [role='button']")
+            for index in indices:
+                control = buttons.nth(index)
                 if not await control.is_visible() or not await control.is_enabled():
                     continue
                 rect = await control.bounding_box()
-                if not rect:
-                    continue
-                # Flow editor header only, not Chrome downloads, timeline, or cards.
-                viewport = page.viewport_size or {"width": 1280, "height": 800}
-                if not (35 <= rect["width"] <= 180 and 18 <= rect["height"] <= 75
-                        and 0 <= rect["y"] <= 135
-                        and rect["x"] > viewport["width"] * .63):
-                    continue
-                matches.append((control, rect))
+                if rect:
+                    matches.append((control, rect))
         except Exception:
             continue
     diagnostic["concludeCandidates"] = len(matches)
