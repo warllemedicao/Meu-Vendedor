@@ -51,11 +51,3 @@
 - **Erros:** lista segura inclui `flow_generate_button_unverified`, `flow_upload_incomplete`, `flow_reference_include_unavailable`; UI lê código da resposta 409/502 sanitizada quando disponível. Causa exata da segunda falha continua a exigir logs Modal da janela 15:32–15:34 UTC.
 - **Isolamento:** nenhuma alteração em `executors/historia_flow/`, `executors/google-flow/`, Treinamentos A+B, perfis, Produtos, migrações ou dados. Trabalho em `fix/historias-flow-visor-progresso-20261124`. Não houve nova geração real neste desenvolvimento. Validar CI, deploy Supabase `story-flow-scene`, frontend Cloudflare e teste visual autorizado; manter painel temporário até diagnóstico concluído.
 
-
-## 24/11/2026 — Correção do reconhecimento de Gerar com prompts longos
-
-- Evidência observada pelo responsável: o mesmo Treinamento A de Rede falhou com um prompt de Histórias longo, mas confirmou `click_generate` com prompt curto. O locador imutável original usa distância entre a borda do campo de texto e o botão, que pode variar quando o editor expande.
-- O código do treinamento original `executors/historia_flow/app.py` e o backup final permanecem inalterados. A ponte `compat_control.py` usa o clique original normalmente; somente em `flow_generate_button_unverified` tenta `story_generate_locator.py`, que reaproveita o controle do prompt já identificado, procura um botão único no compositor por metadados semânticos ou por sua relação com o ícone de configurações e executa `click(trial=True)` antes do clique real. Não usa coordenadas de tela fixas, nem faz tentativas de geração adicionais.
-- O diagnóstico de fallback informa apenas quadro, estratégia e contagem de candidatos. Se inexistente ou ambíguo, falha sem clicar. As pausas artificiais de quatro segundos continuam removidas.
-- No frontend, estado `failed` confirmado pelo servidor (Chrome já encerrado) mantém somente os logs e retira o botão ENCERRAR. A Edge `story-flow-scene` reconcilia `closing_failed` somente ao receber `status.active=false` do Modal, sem liberar trava se Chrome puder estar ativo.
-- Validação de código, publicação e teste real autenticado são evidências separadas; testes não consomem créditos, e o comportamento com prompt longo precisa ser observado em uma nova execução autorizada.
