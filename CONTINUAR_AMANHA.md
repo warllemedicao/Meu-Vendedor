@@ -1,3 +1,13 @@
+## 23/11/2026 — Reversão controlada do ajuste de Padrões de vídeo após HTTP 403
+
+- Relato: após PR #28 (ajuste solicitado apenas do painel de vídeo), `hist-flow-browser` começou a retornar `hist_flow_executor_unavailable` e `Modal HTTP 403` já no comando de iniciar o navegador, antes de qualquer clique do robô.
+- Inspeção do diff real de PR #28: além do adaptador `story_video_settings.py`, modificou o carregamento de `modal_app.py`, dois workflows, testes e documentação. O workflow de publicação atualiza `mv-historia-flow-control` usando `HIST_FLOW_EXECUTOR_SECRET` do GitHub. Essas alterações de inicialização e publicação extrapolaram o ajuste visual pedido. 
+- O HTTP 403 específico continua previsto **exclusivamente** na verificação `hist_flow_owner_mismatch` do `compat_control.py`; a Edge Function mascara a resposta e apresenta somente HTTP 403. Seu vínculo é `SHA256(SHA256(historias:user.id:secret))` armazenado em `historia-owner.sha256` no volume Modal. Se o Secret do servidor mudou, o hash muda sem trocar o usuário; isso é hipótese e não prova de que a chave foi alterada.
+- Rollback **exato da árvore do PR #28**: a branch `fix/historias-restore-before-settings-403` restaurou a árvore do commit `4d8444c7224e2cbaaed522effd42eb0b711f4d9e` com commit de reversão, removendo o hook da nova configuração e seu arquivo, sem modificar o perfil persistente, o código treinado, o robô de Produtos nem os segredos diretamente.
+- Reativação do workflow isolado apenas para testar e reimplantar o código anterior do Modal. Esta execução ainda precisa ser verificada. Reverter o código **não garante** corrigir um possível hash de proprietário divergente; nunca apagar/reatribuir o proprietário para contornar isolamento sem verificar a conta titular.
+- Não iniciar geração de vídeo, não limpar cookies, não deletar `historia-owner.sha256` e não modificar autenticação do Google para diagnosticar. 
+- Registro documental: a leitura integral dos 62 arquivos Markdown não foi concluída nesta sessão; este rollback emergencial foi restrito à árvore anteriormente aprovada e ao gatilho de CI. Antes de qualquer desenvolvimento de novas funcionalidades, completar a revisão documental.
+
 
 ## 23/11/2026 — Rastreio de cliques do robô Histórias: 409 com código da etapa
 
