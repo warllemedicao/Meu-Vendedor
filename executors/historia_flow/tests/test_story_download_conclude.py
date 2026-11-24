@@ -55,6 +55,14 @@ class FakePage:
 
 
 class TrainingBConclude(unittest.TestCase):
+    def test_six_second_settle_after_720p_before_search(self):
+        source = FILE.read_text(encoding="utf-8")
+        click = source.index("await options.first.click(timeout=3500)")
+        settle = source.index("await asyncio.sleep(6.0)", click)
+        confirm = source.index("await _conclude_editor_after_mp4(", settle)
+        self.assertLess(click, settle)
+        self.assertLess(settle, confirm)
+
     def test_clicks_exposed_right_edge_only(self):
         async def run():
             button = FakeButton()
