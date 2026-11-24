@@ -55,7 +55,7 @@ test('Manual ENCERRAR closes the Histórias Chrome and acknowledges only failed 
   assert.match(studioCode, /action: "close-after-error", jobId/);
   assert.match(studioCode, /data\?\.closed !== true/);
   assert.match(studioCode, /flowDismissedJobIdRef\.current = jobId/);
-  assert.match(studioCode, /data\.status === "failed" && flowDismissedJobIdRef\.current === data\.jobId/);
+  assert.match(studioCode, /flowDismissedJobIdRef\.current === data\.jobId/);
   assert.match(studioCode, /flowClosing \? "Encerrando\.\.\." : "ENCERRAR"/);
   assert.match(backend, /if \(action === "close-after-error"\)/);
   assert.match(backend, /\["failed", "closing_failed"\]\.includes\(job\.status\)/);
@@ -65,4 +65,24 @@ test('Manual ENCERRAR closes the Histórias Chrome and acknowledges only failed 
   assert.match(backend, /job.status === "closing_failed"\)\s*return ok\(safeJob\(job, "closing_failed", "browser_close_failed"\)\)/);
   assert.match(backend, /if \(updateError \|\| !updated\)/);
   assert.match(backend, /Preserve the original error_code/);
+});
+
+test('Histórias hides historical failures per visit and shows same Chrome and phase logs', async () => {
+  const s = await readFile(studio, 'utf8');
+  const p = await readFile(flowUtil, 'utf8');
+  const backend = await readFile(edge, 'utf8');
+  assert.match(s, /flowStartedThisVisitRef/);
+  assert.match(s, /data\.status === "failed" &&/);
+  assert.match(s, /!flowStartedThisVisitRef\.current/);
+  assert.match(s, /action: "status"/);
+  assert.match(s, /"hist-flow-browser", \{ body: \{ action: "start" \} \}/);
+  assert.match(s, /title="Navegador Google Flow de Histórias/);
+  assert.match(s, /Mostrar navegador e logs \(temporário\)/);
+  assert.match(s, /addFlowLog\("Enviando comando ao Supabase/);
+  assert.match(s, /addFlowLog\("MP4 persistido/);
+  assert.match(p, /job\.status === "starting"/);
+  assert.match(p, /job\.status === "downloading"/);
+  assert.match(p, /job\.status === "saving"/);
+  assert.match(p, /Math\.min\(82/);
+  assert.match(backend, /flow_generate_button_unverified/);
 });

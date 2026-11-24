@@ -27,6 +27,8 @@ const allowedReasons = new Set(["not_started","waiting_first_check","checking","
   "readiness_probe_failed","download_failed","mp4_received_by_browser",
   "check_limit_reached","browser_closed","browser_close_failed","preparing",
   "generation_not_confirmed","stored","invalid_draft","flow_interaction_failed",
+  "flow_generate_button_unverified","flow_upload_incomplete",
+  "flow_reference_include_unavailable",
   "browser_not_running","browser_start_failed","credits_unavailable","unknown"]);
 const reasonSafe = (value: unknown) => typeof value === "string" && allowedReasons.has(value)
   ? value : "unknown";
