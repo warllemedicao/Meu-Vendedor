@@ -200,7 +200,6 @@ def register_compat(api, profile_volume, owner_dir=None):
         if action == "video-file":
             # Same single-user pinning as /control and no public file path.
             # Transfer only the MP4 ID explicitly confirmed by Training B.
-            import json
             import time
             import stat
             import app as browser_service
