@@ -6,7 +6,6 @@ on:
       - feat/historias-editorial-completo
       - feat/historias-wizard-interface
       - main
-      - fix/hist-flow-reconcile-executor-20261124
     paths:
       - "src/components/stories/**"
       - "src/lib/stories/**"
