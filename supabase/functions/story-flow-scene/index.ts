@@ -228,6 +228,9 @@ Deno.serve(async req => {
       // Starting is an in-flight HTTP submit, not an available Flow video.
       if (job.status === "starting")
         return ok(safeJob(job, "starting", "preparing"));
+      // Manual shutdown owns this lock; polling must not run auto-status/abort.
+      if (job.status === "closing_failed")
+        return ok(safeJob(job, "closing_failed", "browser_close_failed"));
       try {
         const state = await modal("auto-status", {}, 30000);
         if (state.jobId !== job.id || state.runId !== job.run_id) {
