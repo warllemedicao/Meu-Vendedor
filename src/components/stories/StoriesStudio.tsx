@@ -606,6 +606,12 @@ export function StoriesStudio() {
           "story-flow-scene", { body: { action: "scene-status" } });
         if (disposed || error || !data || data.error) return;
         if (!data.jobId) { setFlowJob(null); return; }
+        // An acknowledged terminal error is historical, not the live session.
+        // Do not overwrite newer browser-start errors with the old job's state.
+        if (data.status === "failed" && flowDismissedJobIdRef.current === data.jobId) {
+          setFlowJob(null);
+          return;
+        }
         setFlowJob(data);
         if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
           const saveIfClaimed = async () => {
@@ -675,7 +681,7 @@ export function StoriesStudio() {
           }
         } else if (data.status === "failed" || data.status === "closing_failed") {
           setFlowReady(false);
-          setFlowStatusError(flowDismissedJobIdRef.current === data.jobId ? "" : flowErrorMessage(data.reason));
+          setFlowStatusError(flowErrorMessage(data.reason));
         }
       } finally { checking = false; }
     }
