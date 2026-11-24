@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
@@ -60,6 +60,40 @@ export function FlowBrowserAccounts() {
   const [robotImages, setRobotImages] = useState<File[]>([]);
   const [robotConsent, setRobotConsent] = useState(false);
   const [robotLog, setRobotLog] = useState<string[]>([]);
+  const [receivedMp4Url, setReceivedMp4Url] = useState("");
+  const [receivedMp4Bytes, setReceivedMp4Bytes] = useState(0);
+  useEffect(() => {
+    return () => { if (receivedMp4Url) URL.revokeObjectURL(receivedMp4Url); };
+  }, [receivedMp4Url]);
+
+  async function receiveLastHistoryMp4() {
+    const client = getSupabase();
+    if (!client) throw new Error("Autenticação indisponível.");
+    const { data, error } = await client.functions.invoke<Blob>("hist-flow-browser", {
+      body: { action: "video-file" },
+    });
+    if (error || !(data instanceof Blob) || data.size < 16 ||
+        data.size > 100_000_000 || data.type.split(";")[0] !== "video/mp4") {
+      throw new Error("O MP4 foi baixado no Chrome, mas não foi transferido ao Meu Vendedor.");
+    }
+    setReceivedMp4Url(URL.createObjectURL(data));
+    setReceivedMp4Bytes(data.size);
+    setRobotLog(current => [...current, "MP4 transferido ao Meu Vendedor: " + data.size + " bytes."]);
+  }
+
+  async function retryReceiveHistoryMp4() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await receiveLastHistoryMp4();
+      setMessage("Vídeo recebido! Você pode assistir e baixar o MP4 abaixo.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Falha ao receber MP4.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function historyBrowser(action: "start" | "status" | "disconnect") {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -192,7 +226,14 @@ export function FlowBrowserAccounts() {
       setRobotLog(current => [...current,
         "Download MP4 confirmado: " + result.bytes + " bytes.",
         "Nenhuma geração foi solicitada."]);
-      setMessage("Treinamento B concluiu o download do vídeo existente em 720p.");
+      try {
+        await receiveLastHistoryMp4();
+        setMessage("Vídeo baixado e recebido no Meu Vendedor. Veja a prévia abaixo.");
+      } catch (transferError) {
+        const detail = transferError instanceof Error ? transferError.message : "Falha na transferência.";
+        setRobotLog(current => [...current, "Download confirmado, transferência pendente: " + detail]);
+        setMessage("Download concluído no Chrome; transferência ao Meu Vendedor pendente.");
+      }
     } catch (e) {
       const reason = e instanceof Error ? e.message : "Falha desconhecida";
       setRobotLog(current => [...current, "Falha de comunicação: " + reason]);
@@ -308,6 +349,17 @@ export function FlowBrowserAccounts() {
             <button type="button" disabled={busy || !active}
               onClick={() => void trainHistoryDownload()}
               className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">Testar download de vídeo existente</button>
+            <button type="button" disabled={busy || !active}
+              onClick={() => void retryReceiveHistoryMp4()}
+              className="ml-2 rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">Receber último MP4 sem baixar novamente</button>
+            {receivedMp4Url && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo recebido do Google Flow">
+              <p className="text-sm font-semibold">Vídeo recebido do Google Flow · MP4</p>
+              <video key={receivedMp4Url} src={receivedMp4Url} controls playsInline preload="metadata"
+                className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label="Prévia do vídeo recebido" />
+              <p className="text-xs text-muted">{(receivedMp4Bytes / 1048576).toFixed(1)} MB · Prévia nesta sessão.</p>
+              <a href={receivedMp4Url} download="historia-flow.mp4"
+                className="inline-block rounded-lg border border-border px-3 py-2 text-sm">Salvar MP4</a>
+            </div>}
           </div>
           <div className="space-y-2 border-t border-border pt-3">
             <label htmlFor="hist-robot-prompt" className="block text-sm font-medium">Prompt do vídeo</label>
