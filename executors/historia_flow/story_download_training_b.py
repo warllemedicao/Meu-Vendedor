@@ -12,6 +12,20 @@ ALLOWED = frozenset({
     "flow_video_finish_control_not_unique", "flow_video_finish_not_confirmed",
 })
 
+
+def safe_diagnostic(diag):
+    """Expose fixed labels and bounded button geometry, never DOM or URLs."""
+    stages = {"initializing", "start", "project_check", "find_video_preview", "click_video_preview", "wait_for_editor", "editor_check", "editor_open", "find_download_button", "find_720p", "wait_for_mp4", "mp4_confirmed", "find_conclude_button", "click_conclude", "concluded", "completed"}
+    reasons = {"started", "verified", "mp4_not_confirmed", "download_complete", "conclude_button_not_verified", "conclude_pending", "finish_target_covered", "editor_did_not_close", "editor_closed", "mp4_and_editor_confirmed", "download_timeout", "resolution_not_verified"}
+    result = {"stage": diag.get("stage") if diag.get("stage") in stages else "unknown", "reason": diag.get("reason") if diag.get("reason") in reasons else "unknown"}
+    for key in ("concludeX", "concludeY", "concludeCandidates"):
+        value = diag.get(key)
+        if type(value) is int and 0 <= value <= 10000:
+            result[key] = value
+    for key in ("resolutionClicked", "clickTrialPassed", "clickDispatched", "targetVerified", "editorConcluded"):
+        result[key] = diag.get(key) is True
+    return result
+
 async def train_existing_library_video():
     import app as browser_service
     if not browser_service.chrome_running():
@@ -41,17 +55,18 @@ async def train_existing_library_video():
                         browser_service.record_event,
                         browser_service.show_red_click, diagnostic
                     )
-                    return {"downloaded": True, "concluded": True, "stage": "completed",
-                            "bytes": result["bytes"]}
+                    return {"downloaded": True, "concluded": True, "failed": False,
+                            "bytes": result["bytes"], "diagnostic": safe_diagnostic(diagnostic)}
                 finally:
                     await browser.close()  # Detach CDP; leave Chrome running.
         except Exception as exc:
             code = str(exc) if str(exc) in ALLOWED else "flow_video_download_failed"
+            info = safe_diagnostic(diagnostic)
             print("mv_story_download_b " + json.dumps({
-                "stage": diagnostic.get("stage", "initializing"),
-                "error": code,
-                "videoCandidates": diagnostic.get("videoCandidates", 0),
-                "toolbarCandidates": diagnostic.get("toolbarCandidates", 0),
-                "resolutionCandidates": diagnostic.get("resolutionCandidates", 0)
+                "error": code, "diagnostic": info,
             }), flush=True)
-            raise HTTPException(409, code) from None
+            # Controlled failure response: preserves the stage and coordinates
+            # through the Modal bridge and Supabase instead of generic HTTP 409.
+            # A failure never claims the editor was closed.
+            return {"downloaded": False, "concluded": False, "failed": True,
+                    "error": code, "diagnostic": info}
