@@ -41,7 +41,7 @@ Deno.serve(async req => {
       const diagnostic = {
         stage: typeof raw?.stage === "string" && stages.has(raw.stage) ? raw.stage : "unknown",
         reason: typeof raw?.reason === "string" && reasons.has(raw.reason) ? raw.reason : "unknown",
-        ...Object.fromEntries(["concludeX", "concludeY", "concludeCandidates"].filter(k => Number.isInteger(raw?.[k]) && (raw?.[k] as number) >= 0 && (raw?.[k] as number) <= 10000).map(k => [k, raw?.[k]])),
+        ...Object.fromEntries(["concludeX", "concludeY", "concludeCandidates"].filter(k => typeof raw?.[k] === "number" && Number.isInteger(raw[k] as number) && (raw[k] as number) >= 0 && (raw?.[k] as number) <= 10000).map(k => [k, raw?.[k]])),
         ...Object.fromEntries(["resolutionClicked", "clickTrialPassed", "clickDispatched", "targetVerified", "editorConcluded"].map(k => [k, raw?.[k] === true])),
       };
       const failCodes = new Set(["flow_video_download_failed", "flow_video_project_not_unique", "flow_video_download_control_not_unique", "flow_video_download_not_started", "flow_video_not_unique", "flow_video_editor_not_open", "flow_native_download_behavior_unverified", "flow_video_finish_control_not_unique", "flow_video_finish_not_confirmed"]);
