@@ -1,3 +1,11 @@
+## 24/11/2026 — Treinamento B: clicar em Concluir após baixar 720p
+
+- Usuário confirmou em captura a conclusão real do download MP4 e marcou o canto direito inferior do botão **Concluir**, parcialmente coberto pelo painel nativo de downloads do Chrome.
+- Foi alterada exclusivamente a cópia isolada `executors/historia_flow/story_download_training_b_selector.py`: após detectar exatamente um MP4 novo e completo, localizar o botão acessível `Concluir` no cabeçalho superior direito do editor e clicar em 87% da largura e 68% da altura do próprio botão (não por coordenada fixa da tela).
+- Não interagir com a lista de downloads do Chrome, não clicar no arquivo baixado, não gerar vídeo novo. Exigir unicidade do botão e confirmar que a URL voltou para `/project/<id>`; na dúvida, falhar sem escolher outro controle. A ponte `story_download_training_b.py` permite códigos específicos de falha e informa `concluded: true` apenas depois da confirmação.
+- Criado `executors/historia_flow/tests/test_story_download_conclude.py` com cenários de clique na borda direita e ausência do botão. O arquivo de download treinado `flow_video_download.py`, a configuração de vídeo, o código de Produtos, os módulos de 1/2/3 imagens, login, volumes e segredos não foram alterados.
+- **Status:** mudança em branch de teste; publicação Modal e validação do clique real ainda requerem comprovação pelas Actions e pelo usuário. Não foi gerado vídeo nem usado crédito durante o ajuste. Inventário de 62 arquivos Markdown existente, leitura integral nesta sessão não concluída.
+
 ## 24/11/2026 — Ajuste de primeiro clique no Treinamento B da biblioteca Flow (Histórias)
 
 - Evidência do responsável: o download do vídeo 720p pelo Treinamento B funcionou parcialmente, mas o primeiro clique selecionava a mídia errada. Captura anotada aponta a miniatura **vertical pequena no canto superior esquerdo** da galeria; não as imagens horizontais abaixo.
