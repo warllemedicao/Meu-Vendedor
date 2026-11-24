@@ -1,3 +1,9 @@
+## 24/11/2026 — Validação concluída do visor temporário de Histórias
+
+- **CI aprovado:** `Validate Histórias` [#45429698308](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45429698308), testes Node, TypeScript frontend e Edge, lint e build estático. Workflow de validação restaurado à configuração original após aprovação. As falhas CI anteriores foram asserção legada de erro histórico e duplicidade de mensagens TypeScript; ambas corrigidas.
+- **Backend publicado:** Supabase `story-flow-scene` **v4 ACTIVE**, `verify_jwt=true`, com allowlist para `flow_generate_button_unverified` e demais códigos seguros. Código publicado reconferido. **Nenhuma mudança no Modal ou nos arquivos dos treinamentos**.
+- **Frontend:** código na PR #33; merge e deploy Cloudflare devem ser verificados separadamente. Nenhuma geração real durante implementação; diagnóstico da segunda falha ainda depende do Modal.
+
 ## 24/11/2026 — Investigação da segunda falha e diagnóstico temporário na própria aba Histórias
 
 - **Evidência remota:** nova tarefa da Cena 1 `6114d60a-0199-441c-bb48-2cbea56903b6` registrada `2026-11-24T15:32:32Z`, falha `15:33:08Z`, status `failed`, `error_code=unknown`. O job anterior estava em `failed/unknown` e foi reconhecido pela ação ENCERRAR; a alteração anterior não impedia que o polling reapresentasse erro antigo em nova visita.
