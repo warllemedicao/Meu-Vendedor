@@ -76,7 +76,7 @@ test('Histórias hides historical failures per visit and shows same Chrome and p
   assert.match(s, /!flowStartedThisVisitRef\.current/);
   assert.match(s, /action: "status"/);
   assert.match(s, /"hist-flow-browser", \{ body: \{ action: "start" \} \}/);
-  assert.match(s, /title="Navegador Google Flow de Histórias/);
+  assert.match(s, /<HistoryFlowChromeFrame src={flowViewerUrl} \/>/);
   assert.match(s, /Mostrar navegador e logs \(temporário\)/);
   assert.match(s, /addFlowLog\("Enviando comando ao Supabase/);
   assert.match(s, /addFlowLog\("MP4 persistido/);
@@ -98,4 +98,18 @@ test('Histórias uses the same trusted Modal viewer host regex as Redes', async 
   assert.equal(regex.test(hostname), true);
   assert.equal(regex.test('malicious-modal.run.evil.invalid'), false);
   assert.equal(regex.test('example.com'), false);
+});
+
+test('Redes and Histórias render one identical shared 1280x800-scaled Chrome frame', async () => {
+  const redes = await readFile(new URL('../src/components/auth/FlowBrowserAccounts.tsx', import.meta.url), 'utf8');
+  const stories = await readFile(studio, 'utf8');
+  const shared = await readFile(new URL('../src/components/auth/HistoryFlowChromeFrame.tsx', import.meta.url), 'utf8');
+  assert.match(redes, /<HistoryFlowChromeFrame src={viewUrl} \/>/);
+  assert.match(stories, /<HistoryFlowChromeFrame src={flowViewerUrl} \/>/);
+  assert.match(shared, /min-w-0 w-full overflow-hidden rounded-lg border border-border/);
+  assert.match(shared, /block aspect-\[8\/5\] w-full border-0/);
+  assert.match(shared, /referrerPolicy="no-referrer"/);
+  assert.match(shared, /1280×800/);
+  assert.doesNotMatch(redes, /<iframe/);
+  assert.doesNotMatch(stories, /<iframe/);
 });
