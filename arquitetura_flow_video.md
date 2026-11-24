@@ -1,0 +1,35 @@
+# arquitetura_flow_video
+
+**Projeto:** Meu Vendedor — Histórias, integração com HIST_FLOW.
+
+**Decisão aprovada em 24/11/2026:** integrar o robô isolado e validado A+B ao estúdio Histórias, preservando o backup final e o robô de Produtos. Este documento é a especificação de implementação e de validação; distinguir código implementado, CI, publicação e teste real.
+
+## Navegação e operação por cena
+1. Na etapa **Personagens e imagens**, mostrar botão com ícone do Google Flow **Iniciar navegador do Flow**. O clique abre o **mesmo Chrome privado do HIST_FLOW** da seção Rede, via Modal isolado, mas **sem abrir visualização** ou página adicional no computador. Browser fica pronto enquanto a pessoa segue revisando roteiro, imagens e prompts.
+2. O botão preexistente **Continuar: preparar prompt** permanece independente. A pessoa pode usar YouTube Create, Dreamina ou copiar prompt manualmente sem iniciar o Flow.
+3. Na etapa **Preparar prompt**, ao escolher Google Flow e gerar ou editar o prompt, mostrar as referências reais na ordem definida **Imagem 1, Imagem 2, Imagem 3**, e somente um botão principal **GERAR**. O clique autoriza uma geração pelo Flow, possivelmente com consumo de créditos; não copiar/baixar imagens manualmente.
+4. No **GERAR**, importar prompt e até três imagens na ordem da cena para o Treinamento A. Compactar imagens temporárias para respeitar limite do executor sem alterar as imagens originais privadas. Validar referências no Flow e aguardar **4 segundos depois da preparação** e antes do clique de geração, sem outro clique de usuário.
+5. Após clicar **GERAR**, mostrar **apenas miniatura pequena vertical 9:16** com animação suave e porcentagem no centro, sem descrição, slider, painel de acompanhamento ou texto longo. Enquanto não existir telemetria percentual real do Google Flow, tratar como **estimativa de andamento**, nunca progresso garantido. A miniatura mantém contexto da cena.
+6. Manter monitor A+B com verificações após clicar Gerar aos **90s**, **120s**, depois **130/140/150/160/170/180/190/200/210/220s** (12 no total). Interromper ao encontrar o vídeo NOVO da geração atual; não reutilizar vídeo antigo, não gerar novamente após erro, não consumir créditos extras.
+7. Treinamento B preservado: selecionar vídeo pronto, baixar em **720p**, aguardar **6 segundos** após 720p, verificar MP4, clicar **Concluir** no topo direito e confirmar. Transferir MP4 pelo endpoint autenticado e **persistir de forma permanente** no bucket privado `mv-story-clips`, com registro `mv_story_clips` vinculado por `user_id`, `project_id`, `scene_number` e identificador único de job. Não sobrescrever vídeos existentes sem decisão explícita.
+8. Após salvar e confirmar o MP4, miniatura 9:16 abre o player ao clicar. Incluir **Visualizar, Baixar e Excluir**. Exclusão requer confirmação e remove arquivo/registro da cena.
+9. **Encerrar o Chrome de Histórias após a importação e persistência verificadas**. Limpar somente arquivos temporários/cache seguro, sem apagar tokens, cookies, preferências, login Google nem dados persistidos necessários. Na próxima abertura, Chrome inicia em `https://flow.google.com/` para novo projeto. Não tocar no Chrome de Produtos.
+10. Durante geração de uma cena, continuar permitindo preparação/edição de roteiros, personagens e prompts das outras. Contudo **bloquear GERAR de todas as outras cenas**, com trava real no servidor, até a conclusão e encerramento da tarefa atual, incluindo acesso em outra aba. Não criar fila que dispare geração por conta própria.
+11. Erros devem exibir motivo conhecido: Chrome não abriu, login necessário, Flow tentou novamente, créditos insuficientes, imagens não reconhecidas, geração não concluída no limite ou falha de transferência. Para motivos não reconhecidos, orientar a testar **Rede → Flow Histórias**. Em **falha terminal**, parar tarefa, encerrar Chrome imediatamente (preservando sessão de login), liberar trava apenas depois de encerrado, pedir retorno a Personagens e imagens → **Iniciar navegador do Flow** → **GERAR**. Nunca repetir geração automaticamente.
+12. Uma tarefa pertence unicamente ao usuário e à cena: `user_id, project_id, scene_number, job_id, run_id`. Validar autenticação JWT e RLS, posse do projeto, imagens e alvo, impedir acesso cruzado e duplicação. Persistência do MP4 é definitiva; progresso visual não é arquivo temporário. Evitar guardar prompt/imagens, URLs de acesso ou tokens em logs.
+
+## Componentes e limites
+- **Frontend:** `src/components/stories/StoriesStudio.tsx` e utilitário de preparo das referências: dois botões, envio ordenado, miniatura 9:16, monitor não intrusivo, player e ações.
+- **Supabase:** Edge Function `hist-flow-browser` já autenticada e bucket privado `mv-story-clips`; validar pertencimento ao projeto/cena e isolamento. Se necessário criar tabela de jobs e RLS para trava de sessão entre abas.
+- **Modal:** `executors/historia_flow/compat_control.py` (camada de integração) e `story_auto_chain.py` (agenda A+B), sem alterar `app.py`, `flow_references/`, `flow_video_download.py` nem seletor B já validado. A mesma sessão privada é usada, mas a interface não recebe ticket de visualização durante uso oculto.
+- **Falhas/recuperação:** estados tipados, diagnóstico seguro, reconciliação de tarefa ativa após atualização da página, recuperação de MP4 sem gerar novamente quando o Flow já concluiu, encerrar Chrome em falha terminal.
+- **Backup:** imutável em `backup/historia-flow-geracao-confirmada-20261124` commit `891b1f476e6e70600b7cc53591a849b5a1f0298f`; novas alterações fora dele. Robô de Produtos estritamente isolado.
+- **Duração:** manter configuração já treinada do Flow, sem presumir vídeo de 10s apenas porque o roteiro tem 12 cenas de 10s.
+
+## Critérios de aceite
+- Navegador inicia oculto com o login existente, não abre janela; continuar sem Flow segue manual.
+- Cena 1 envia prompt e imagens 1→2→3, aguarda 4s antes de Gerar; outras cenas podem ser editadas, mas GERAR fica bloqueado.
+- Miniatura 9:16 animada apresenta porcentagem discreta, sem texto adicional; conclusão só após MP4 privado permanente.
+- Cada cena recebe apenas seu MP4; usuário pode visualizar, baixar e excluir.
+- Chrome é encerrado em sucesso e erro; próxima abertura na página inicial do Flow, sem apagar login; erro pede reinicialização do Flow.
+- Testes, lint, typecheck, build, deploy Modal/Supabase/Cloudflare concluídos; validação real requer observar uma geração autorizada.
