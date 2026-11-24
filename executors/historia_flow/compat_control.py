@@ -106,19 +106,48 @@ def register_compat(api, profile_volume, owner_dir=None):
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "").rstrip("/")
 
+    selector_patch_lock = asyncio.Lock()
+
     async def native(method, path, payload=None):
         headers = {"Authorization": "Bearer " + secret}
-        # Apply the new Flow settings navigation ONLY during the explicitly
-        # authorized stage. Never patch Chrome startup, owner checks or login.
-        import sys
-        trained = sys.modules.get("app") if path == "/session/stage" else None
+        # Only during Stage A and its readiness checks, temporarily reuse the
+        # proven B gallery locator. Never edit the original trained modules.
+        patch_selectors = path in ("/session/stage", "/session/video/generated-ready")
+        if patch_selectors:
+            await selector_patch_lock.acquire()
         original_settings = None
-        if trained is not None and hasattr(trained, "configure_flow_agent"):
-            from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
-            original_settings = trained.configure_flow_agent
-            trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
-            trained.configure_flow_agent = configure_story_video_settings
+        trained = None
+        original_selectors = {}
+        selector_module = None
         try:
+            if patch_selectors:
+                import flow_video_download as selector_module
+                from story_download_training_b_selector import (
+                    gallery_thumbnail_fingerprints, _open_completed_video,
+                    _locate_editor_download,
+                )
+                replacements = {
+                    "gallery_thumbnail_fingerprints": gallery_thumbnail_fingerprints,
+                }
+                if path == "/session/video/generated-ready":
+                    replacements.update({
+                        "_open_completed_video": _open_completed_video,
+                        "_locate_editor_download": _locate_editor_download,
+                    })
+                for name, new_fn in replacements.items():
+                    original_selectors[name] = getattr(selector_module, name)
+                    setattr(selector_module, name, new_fn)
+
+            # Preserve the established Histórias-only agent settings override.
+            # It is restored even when the native controller throws an error.
+            import sys
+            trained = sys.modules.get("app") if path == "/session/stage" else None
+            if trained is not None and hasattr(trained, "configure_flow_agent"):
+                from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
+                original_settings = trained.configure_flow_agent
+                trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
+                trained.configure_flow_agent = configure_story_video_settings
+
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=api),
                 base_url="http://localhost",
@@ -128,9 +157,14 @@ def register_compat(api, profile_volume, owner_dir=None):
         finally:
             if original_settings is not None:
                 trained.configure_flow_agent = original_settings
+            if selector_module is not None:
+                for name, prior in original_selectors.items():
+                    setattr(selector_module, name, prior)
+            if patch_selectors:
+                selector_patch_lock.release()
         if response.status_code >= 400:
             # Return only fixed codes produced by the original trained controller.
-            # Never return page content, prompts, or credentials.
+            # Never return page content, prompts or credentials.
             code = "hist_flow_native_operation_failed"
             try:
                 candidate = response.json().get("detail")
