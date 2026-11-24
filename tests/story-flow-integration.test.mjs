@@ -110,6 +110,8 @@ test('Redes and Histórias render one identical shared 1280x800-scaled Chrome fr
   assert.match(shared, /block aspect-\[8\/5\] w-full border-0/);
   assert.match(shared, /referrerPolicy="no-referrer"/);
   assert.match(shared, /1280×800/);
+  const nativeChrome = await readFile(new URL('../executors/historia_flow/app.py', import.meta.url), 'utf8');
+  assert.match(nativeChrome, /--window-size=1280,800/);
   assert.doesNotMatch(redes, /<iframe/);
   assert.doesNotMatch(stories, /<iframe/);
 });
