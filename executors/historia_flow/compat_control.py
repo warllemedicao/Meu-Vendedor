@@ -203,7 +203,7 @@ def register_compat(api, profile_volume, owner_dir=None):
             import time
             import stat
             import app as browser_service
-            marker = Path("/data/browser/historia-last-video.json")
+            marker = owner_path.parent / "historia-last-video.json"
             try:
                 if marker.is_symlink() or not marker.is_file():
                     raise ValueError("no_marker")
