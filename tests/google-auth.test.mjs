@@ -47,8 +47,13 @@ test('formulário mantém login Google e PKCE, com navegador Chromium próprio e
  assert.match(hub,/<FlowBrowserAccounts/);
  assert.match(hub,/import \{ FlowBrowserAccounts \} from "\.\/FlowBrowserAccounts"/);
  assert.match(flowBrowsers,/<PrivateBrowserConnection/);
- assert.match(flowBrowsers,/Flow de Produtos/);
- assert.match(flowBrowsers,/Flow de Histórias/);
+ assert.match(flowBrowsers,/Flow Produtos/);
+ assert.match(flowBrowsers,/Flow Histórias/);
+ assert.match(flowBrowsers,/useState<FlowModule \| null>\(null\)/);
+ assert.match(flowBrowsers,/aria-expanded=\{module === "products"\}/);
+ assert.match(flowBrowsers,/aria-expanded=\{module === "stories"\}/);
+ assert.match(flowBrowsers,/setModule\(current => current === "products" \? null : "products"\)/);
+ assert.match(flowBrowsers,/setModule\(current => current === "stories" \? null : "stories"\)/);
  assert.doesNotMatch(hub,/<GoogleFlowConnection/);
  assert.doesNotMatch(hub,/<HyperbrowserProfile/);
  assert.match(studio,/Abrir Google Flow/);
