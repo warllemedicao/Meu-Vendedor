@@ -31,6 +31,10 @@ SAFE_NATIVE_ERRORS = frozenset({
     "flow_generate_button_unverified", "flow_interaction_failed",
     "browser_not_running", "invalid_draft",
     "image_rights_confirmation_required",
+    "flow_video_project_not_unique", "flow_video_download_control_not_unique",
+    "flow_video_download_not_started", "flow_video_not_unique",
+    "flow_video_editor_not_open", "flow_native_download_behavior_unverified",
+    "flow_video_download_failed",
 })
 
 
@@ -77,6 +81,17 @@ def stage_diagnostic(code, events):
 def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
     owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
+
+    @api.post("/session/video/train-existing")
+    async def train_existing(request: Request):
+        control_secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
+        if len(control_secret) < 32 or not hmac.compare_digest(
+            request.headers.get("authorization", ""), "Bearer " + control_secret
+        ):
+            raise HTTPException(401, "unauthorized")
+        from story_download_training_b import train_existing_library_video
+        return await train_existing_library_video()
+
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "").rstrip("/")
 
@@ -131,7 +146,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not isinstance(body, dict):
             raise HTTPException(400, "invalid_request")
         action, key = body.get("action"), body.get("userKey")
-        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test"):
+        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download"):
             raise HTTPException(400, "invalid_action")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             raise HTTPException(400, "invalid_user_key")
@@ -182,6 +197,10 @@ def register_compat(api, profile_volume, owner_dir=None):
                 "loginRequired": False,
                 "credits": None,
             }}
+        if action == "train-download":
+            if body.get("downloadConfirmed") is not True:
+                raise HTTPException(400, "download_confirmation_required")
+            return await native("POST", "/session/video/train-existing", {})
         if action == "run-test":
             if body.get("generateConfirmed") is not True:
                 raise HTTPException(400, "generation_confirmation_required")
