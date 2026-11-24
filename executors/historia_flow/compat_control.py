@@ -365,8 +365,6 @@ def register_compat(api, profile_volume, owner_dir=None):
                 scene_meta = {"jobId": job_id, "projectId": project_id, "sceneNumber": scene_number}
             if auto_job.get("status") in ("staging", "waiting", "checking", "downloading", "completed", "closing_failed"):
                 raise HTTPException(409, "scene_generation_active")
-            if scene_mode:
-                auto_job = {**scene_meta, "status": "staging", "attempt": 0, "reason": "preparing"}
             if body.get("generateConfirmed") is not True:
                 raise HTTPException(400, "generation_confirmation_required")
             images = body.get("images", [])
@@ -374,6 +372,8 @@ def register_compat(api, profile_volume, owner_dir=None):
                 raise HTTPException(400, "invalid_images")
             if images and body.get("imageRightsConfirmed") is not True:
                 raise HTTPException(400, "image_rights_confirmation_required")
+            if scene_mode:
+                auto_job = {**scene_meta, "status": "staging", "attempt": 0, "reason": "preparing"}
             try:
                 staged = await native("POST", "/session/stage", {
                     "prompt": body.get("prompt"),
