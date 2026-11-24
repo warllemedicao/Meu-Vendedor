@@ -231,8 +231,20 @@ Deno.serve(async req => {
       if (job.status === "starting")
         return ok(safeJob(job, "starting", "preparing"));
       // Manual shutdown owns this lock; polling must not run auto-status/abort.
-      if (job.status === "closing_failed")
+      if (job.status === "closing_failed") {
+        // Chrome may have stopped after a delayed stop response. Reconcile
+        // only when the owner-pinned Modal confirms there is no active Chrome.
+        // Never release the cross-tab generation lock on an unverified stop.
+        try {
+          const browser = await modal("status", {}, 15000);
+          if (browser.active === false) {
+            const preserved = reasonSafe(job.error_code || "browser_closed");
+            await update(job.id, { status: "failed", error_code: preserved });
+            return ok({ ...safeJob(job, "failed", preserved), closed: true });
+          }
+        } catch { /* Keep the lock if status is unavailable. */ }
         return ok(safeJob(job, "closing_failed", "browser_close_failed"));
+      }
       try {
         const state = await modal("auto-status", {}, 30000);
         if (state.jobId !== job.id || state.runId !== job.run_id) {
