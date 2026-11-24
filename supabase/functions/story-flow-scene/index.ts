@@ -63,7 +63,7 @@ Deno.serve(async req => {
     if (!payload || typeof payload !== "object") return ok({ error: "invalid_request" }, 400);
     const action = payload.action;
     if (!["start-hidden", "generate-scene", "scene-status", "video-file",
-          "finish-scene", "abort-scene"].includes(action || ""))
+          "finish-scene", "abort-scene", "close-after-error"].includes(action || ""))
       return ok({ error: "invalid_action" }, 400);
 
     const admin = createClient(supabaseUrl, service, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -116,6 +116,28 @@ Deno.serve(async req => {
         return "closing_failed";
       }
     };
+
+    if (action === "close-after-error") {
+      // Manual recovery is allowed only for the owner's failed/closing-failed
+      // latest task. Do not interrupt a generation that might be in progress.
+      const job = await ownJob();
+      const current = await latest();
+      if (!job || !current || current.id !== job.id ||
+          !["failed", "closing_failed"].includes(job.status))
+        return ok({ error: "scene_generation_active", closed: false }, 409);
+      try {
+        await modal("disconnect", {}, 30000);
+        const stopped = await modal("status", {}, 15000);
+        if (stopped.active !== false) throw new Error("browser_close_failed");
+        // Preserve the original error_code for future diagnosis.
+        if (job.status === "closing_failed")
+          await update(job.id, { status: "failed" });
+        return ok({ closed: true, status: "failed", jobId: job.id });
+      } catch {
+        // A failed shutdown cannot release a server-side active lock.
+        return ok({ error: "browser_close_failed", closed: false }, 503);
+      }
+    }
 
     if (action === "start-hidden") {
       const current = await latest();
