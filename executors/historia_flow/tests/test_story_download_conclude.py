@@ -13,6 +13,8 @@ spec.loader.exec_module(mod)
 class FakeButton:
     def __init__(self):
         self.positions = []
+    async def evaluate(self, script, position):
+        return True
     async def is_visible(self):
         return True
     async def is_enabled(self):
@@ -67,7 +69,7 @@ class TrainingBConclude(unittest.TestCase):
             self.assertEqual(len(button.positions), 2)
             self.assertTrue(button.positions[0][1])
             self.assertFalse(button.positions[1][1])
-            self.assertAlmostEqual(button.positions[1][0]["x"], 76 * .87)
+            self.assertAlmostEqual(button.positions[1][0]["x"], 76 - 16)
             self.assertAlmostEqual(button.positions[1][0]["y"], 36 * .50)
             self.assertEqual(seen[0][0], "click_video_conclude")
         asyncio.run(run())
