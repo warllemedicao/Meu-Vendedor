@@ -212,7 +212,7 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
     for frame in page.frames[:8]:
         try:
             buttons = frame.get_by_role(
-                "button", name=re.compile(r"^\\s*(?:Concluir|Finish|Done)\\s*$", re.I)
+                "button", name=re.compile(r"^\s*(?:Concluir|Finish|Done)\s*$", re.I)
             )
             for i in range(min(await buttons.count(), 4)):
                 control = buttons.nth(i)
@@ -245,7 +245,7 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
     await button.click(position=position, timeout=3500)
     try:
         await page.wait_for_url(
-            re.compile(r"^https://flow\\.google\\.com/project/[^/]+/?(?:[?#].*)?$"),
+            re.compile(r"^https://flow\.google\.com/project/[^/]+/?(?:[?#].*)?$"),
             timeout=12000
         )
     except Exception:
