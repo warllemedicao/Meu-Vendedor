@@ -140,6 +140,40 @@ export function FlowBrowserAccounts() {
     } catch (e) { setMessage(e instanceof Error ? e.message : "Erro desconhecido."); }
     finally { setBusy(false); }
   }
+  async function trainHistoryDownload() {
+    if (busy) return;
+    if (!active) { setMessage("Abra o navegador de Histórias primeiro."); return; }
+    if (!window.confirm("Baixar o primeiro vídeo concluído da biblioteca aberta? Esse teste não gera vídeos novos.")) return;
+    setBusy(true);
+    setRobotLog(["Treinamento B iniciado", "Procurando vídeo concluído no projeto aberto…"]);
+    setMessage("Testando download 720p do vídeo existente, sem gerar outro.");
+    try {
+      const supabase = getSupabase();
+      if (!supabase) throw new Error("Autenticação indisponível.");
+      const { data, error } = await supabase.functions.invoke<{
+        downloaded?: boolean; stage?: string; bytes?: number; error?: string;
+        executorStatus?: number; executorDetail?: string;
+      }>("hist-flow-browser", { body: { action: "train-download", downloadConfirmed: true } });
+      let result = data;
+      if (error && "context" in error && error.context instanceof Response) {
+        try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve original error. */ }
+      }
+      if (error || !result || result.error || !result.downloaded) {
+        throw new Error((result?.executorDetail || result?.error || "Download não confirmado.") +
+          (result?.executorStatus ? " (Modal HTTP " + result.executorStatus + ")" : ""));
+      }
+      setRobotLog(current => [...current,
+        "Download MP4 confirmado: " + result.bytes + " bytes.",
+        "Nenhuma geração foi solicitada."]);
+      setMessage("Treinamento B concluiu o download do vídeo existente em 720p.");
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "Falha desconhecida";
+      setRobotLog(current => [...current, "Download não confirmado: " + reason]);
+      setMessage("Treinamento B: " + reason);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function runHistoryRobot() {
     if (busy) return;
     if (!active) { setMessage("Abra primeiro o navegador de Histórias."); return; }
@@ -240,6 +274,13 @@ export function FlowBrowserAccounts() {
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} onClick={() => void testHistoryRobot("health")} className="rounded-lg border border-border px-3 py-2 text-sm">Testar conexão do robô</button>
             <button type="button" disabled={busy || !active} onClick={() => void testHistoryRobot("verify")} className="rounded-lg border border-border px-3 py-2 text-sm">Inspecionar página do Flow</button>
+          </div>
+          <div className="space-y-2 border-t border-border pt-3">
+            <p className="text-sm font-semibold">Treinamento B · Baixar vídeo da biblioteca</p>
+            <p className="text-xs text-muted">Abra no Chrome de Histórias um projeto com vídeo já concluído. O robô tentará baixar o primeiro vídeo visível em 720p, sem enviar prompt ou gerar outro vídeo.</p>
+            <button type="button" disabled={busy || !active}
+              onClick={() => void trainHistoryDownload()}
+              className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">Testar download de vídeo existente</button>
           </div>
           <div className="space-y-2 border-t border-border pt-3">
             <label htmlFor="hist-robot-prompt" className="block text-sm font-medium">Prompt do vídeo</label>
