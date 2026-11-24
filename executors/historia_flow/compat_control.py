@@ -150,14 +150,39 @@ def register_compat(api, profile_volume, owner_dir=None):
                 original_settings = trained.configure_flow_agent
                 trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
                 trained.configure_flow_agent = configure_story_video_settings
-            if trained is not None and pre_generate_delay == 4:
-                # After all refs and settings are prepared, wait four seconds
-                # immediately before the original trained Generate click.
+            if trained is not None:
+                # Observe the SAME trained click in both callers. Only the
+                # already approved scene-specific delay differs.
                 original_generate_click = trained.click_flow_generate
-                async def delayed_generate(*args, **kwargs):
-                    await asyncio.sleep(4)
+                async def observed_generate(*args, **kwargs):
+                    if pre_generate_delay == 4:
+                        await asyncio.sleep(4)
+                    # Only numeric viewport metrics and tab count are logged;
+                    # never capture prompts, images, URLs, cookies or HTML.
+                    try:
+                        page = args[0] if args else kwargs.get("page")
+                        if page is not None:
+                            viewport = await page.evaluate("""() => ({
+                                width: window.innerWidth, height: window.innerHeight,
+                                dpr: window.devicePixelRatio,
+                                scale: window.visualViewport?.scale ?? null,
+                                visible: document.visibilityState === 'visible'
+                            })""")
+                            if isinstance(viewport, dict):
+                                metrics = {
+                                    "mode": "scene-generate" if pre_generate_delay == 4 else "run-test",
+                                    "width": viewport.get("width"),
+                                    "height": viewport.get("height"),
+                                    "dpr": viewport.get("dpr"),
+                                    "scale": viewport.get("scale"),
+                                    "visible": viewport.get("visible"),
+                                    "tabs": len(page.context.pages),
+                                }
+                                print("mv_flow_generate_viewport " + json.dumps(metrics), flush=True)
+                    except Exception:
+                        print("mv_flow_generate_viewport_unavailable", flush=True)
                     return await original_generate_click(*args, **kwargs)
-                trained.click_flow_generate = delayed_generate
+                trained.click_flow_generate = observed_generate
 
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=api),
