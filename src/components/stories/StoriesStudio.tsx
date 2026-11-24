@@ -120,6 +120,17 @@ export function StoriesStudio() {
   const [flowSubmitting, setFlowSubmitting] = useState(false);
   const [flowJob, setFlowJob] = useState<FlowSceneJob | null>(null);
   const [flowStatusError, setFlowStatusError] = useState("");
+  const [flowDebugOpen, setFlowDebugOpen] = useState(false);
+  const [flowViewerUrl, setFlowViewerUrl] = useState("");
+  const [flowViewerBusy, setFlowViewerBusy] = useState(false);
+  const [flowDebugError, setFlowDebugError] = useState("");
+  const [flowDebugLog, setFlowDebugLog] = useState<string[]>([]);
+  const flowStartedThisVisitRef = useRef(false);
+  const flowLastReportedStatusRef = useRef("");
+  const addFlowLog = useCallback((event: string) => {
+    const at = new Date().toLocaleTimeString("pt-BR", { hour12: false });
+    setFlowDebugLog(previous => [...previous.slice(-79), at + " · " + event]);
+  }, []);
   const [flowClosing, setFlowClosing] = useState(false);
   const flowDismissedJobIdRef = useRef<string | null>(null);
   const [viewingFlowScene, setViewingFlowScene] = useState<number | null>(null);
@@ -460,6 +471,39 @@ export function StoriesStudio() {
   flowCurrentProjectRef.current = project?.id || null;
   flowRefreshRef.current = refreshStoryClips;
 
+  async function openFlowViewer() {
+    if (flowViewerBusy) return;
+    setFlowViewerBusy(true);
+    setFlowDebugError("");
+    try {
+      const client = getSupabase();
+      if (!client) throw new Error("Supabase indisponível.");
+      // Verify that the same Chrome is already running. Viewing must never
+      // silently start an additional browser or generation.
+      const status = await client.functions.invoke<{ active?: boolean }>(
+        "hist-flow-browser", { body: { action: "status" } });
+      if (status.error || status.data?.active !== true)
+        throw new Error("Inicie o navegador de Histórias antes de abrir a tela.");
+      const { data, error } = await client.functions.invoke<{
+        active?: boolean; viewUrl?: string
+      }>("hist-flow-browser", { body: { action: "start" } });
+      if (error || !data?.active || !data.viewUrl)
+        throw new Error("O Modal não entregou a visualização do Chrome.");
+      const url = new URL(data.viewUrl);
+      if (url.protocol !== "https:" ||
+          !/^([a-z0-9-]+\\.)+(modal\\.run|modal\\.host)$/.test(url.hostname) ||
+          url.pathname !== "/view" || !url.hash)
+        throw new Error("Endereço privado de visualização inválido.");
+      setFlowViewerUrl(url.toString());
+      addFlowLog("Tela privada do mesmo Chrome de Redes conectada.");
+    } catch (cause) {
+      setFlowDebugError(cause instanceof Error ? cause.message : "Falha na visualização.");
+      addFlowLog("Não foi possível abrir a tela do navegador.");
+    } finally {
+      setFlowViewerBusy(false);
+    }
+  }
+
   async function startFlowHidden() {
     const client = getSupabase();
     if (!client || !user || flowOpening) return;
@@ -475,9 +519,11 @@ export function StoriesStudio() {
       }>("story-flow-scene", { body: { action: "start-hidden" } });
       if (startError || !data?.active) throw new Error(data?.error || "browser_start_failed");
       setFlowReady(true);
+      addFlowLog("Chrome de Histórias confirmado pelo serviço Modal.");
       setMessage("Navegador do Flow iniciado em segundo plano.");
     } catch (cause) {
       setFlowReady(false);
+      addFlowLog("Falha ao iniciar o navegador: " + (cause instanceof Error ? cause.message : "browser_start_failed"));
       setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "browser_start_failed"));
     } finally { setFlowOpening(false); }
   }
@@ -502,6 +548,8 @@ export function StoriesStudio() {
       catch { /* Private browsing may disable local storage. */ }
       setFlowReady(false);
       setFlowJob(null);
+      setFlowViewerUrl("");
+      addFlowLog("Chrome encerrado e tarefa liberada após confirmação do servidor.");
       setFlowStatusError("");
       setSceneWorkbenchStep("personagens");
       setMessage("Navegador encerrado. Inicie o Flow novamente para gerar a cena.");
@@ -552,9 +600,11 @@ export function StoriesStudio() {
       return;
     }
     flowSubmitRef.current = true;
+    flowStartedThisVisitRef.current = true;
     setFlowSubmitting(true);
     setFlowJob({ jobId: "pending", projectId: project.id, sceneNumber,
-      status: "starting", startedAt: new Date().toISOString() });
+      status: "starting", progress: 3, startedAt: new Date().toISOString() });
+    addFlowLog("Cena " + sceneNumber + ": preparando " + orderedReferences.length + " imagem(ns) privadas e prompt.");
     setFlowStatusError("");
     try {
       const client = getSupabase();
@@ -566,6 +616,10 @@ export function StoriesStudio() {
         if (error || !data) throw new Error("Falha ao recuperar uma imagem privada.");
         return data;
       });
+      setFlowJob(previous => previous?.jobId === "pending" ? { ...previous, progress: 12 } : previous);
+      addFlowLog("Imagem(ns) convertida(s) para JPEG; prompt e imagens prontos para envio.");
+      setFlowJob(previous => previous?.jobId === "pending" ? { ...previous, progress: 18 } : previous);
+      addFlowLog("Enviando comando ao Supabase → Modal → Treinamento A.");
       const { data, error } = await client.functions.invoke<{
         jobId?: string; status?: string; error?: string
       }>("story-flow-scene", { body: {
@@ -576,10 +630,12 @@ export function StoriesStudio() {
         throw new Error(data?.error || "flow_interaction_failed");
       setFlowJob({ jobId: data.jobId, projectId: project.id, sceneNumber,
         status: "running", startedAt: new Date().toISOString() });
+      addFlowLog("Treinamento A confirmou a geração. Aguardando vídeo novo no Flow.");
       setMessage("Geração da cena " + sceneNumber + " iniciada.");
     } catch (cause) {
       setFlowReady(false);
       setFlowJob(null);
+      addFlowLog("Falha na solicitação de geração: " + (cause instanceof Error ? cause.message : "unknown"));
       setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "unknown"));
     } finally {
       flowSubmitRef.current = false;
@@ -606,11 +662,29 @@ export function StoriesStudio() {
           "story-flow-scene", { body: { action: "scene-status" } });
         if (disposed || error || !data || data.error) return;
         if (!data.jobId) { setFlowJob(null); return; }
-        // An acknowledged terminal error is historical, not the live session.
-        // Do not overwrite newer browser-start errors with the old job's state.
-        if (data.status === "failed" && flowDismissedJobIdRef.current === data.jobId) {
+        // A terminal failure from a previous visit is historical. Do not
+        // show it again on page reload or when revisiting Histórias.
+        if (data.status === "failed" &&
+            (!flowStartedThisVisitRef.current || flowDismissedJobIdRef.current === data.jobId)) {
           setFlowJob(null);
           return;
+        }
+        if (FLOW_JOB_ACTIVE.has(data.status) && data.status !== "closing_failed")
+          flowStartedThisVisitRef.current = true;
+        const reportKey = data.jobId + ":" + data.status + ":" +
+          (data.status === "downloading" ? String(data.attempt || 0) : data.reason || "");
+        if (flowLastReportedStatusRef.current !== reportKey) {
+          flowLastReportedStatusRef.current = reportKey;
+          const labels: Record<string,string> = {
+            starting: "Treinamento A: preparação no navegador em andamento.",
+            running: "Geração confirmada; monitor aguardando o novo vídeo.",
+            downloading: "Treinamento B: download do vídeo em andamento.",
+            saving: "MP4 recebido; salvando arquivo privado no Meu Vendedor.",
+            completed: "MP4 salvo e navegador encerrado.",
+            closing_failed: "O Chrome não confirmou o encerramento.",
+            failed: "Falha na tarefa: " + (data.reason || "unknown"),
+          };
+          addFlowLog(labels[data.status] || "Estado: " + data.status);
         }
         setFlowJob(data);
         if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
@@ -654,6 +728,7 @@ export function StoriesStudio() {
               if (flowCurrentProjectRef.current === data.projectId)
                 void flowRefreshRef.current(data.projectId);
               setFlowJob({ ...data, status: "completed" });
+              addFlowLog("MP4 persistido na cena e Chrome encerrado com confirmação.");
               setMessage("Vídeo da cena " + data.sceneNumber + " salvo no Meu Vendedor.");
             }
           } catch (cause) {
@@ -664,6 +739,7 @@ export function StoriesStudio() {
             }).catch(() => undefined);
             if (!disposed) {
               setFlowReady(false);
+              addFlowLog("Erro na transferência do MP4: " + (cause instanceof Error ? cause.message : "video_transfer_failed"));
               setFlowStatusError(flowErrorMessage(
                 cause instanceof Error ? cause.message : "video_transfer_failed"));
             }
@@ -688,7 +764,7 @@ export function StoriesStudio() {
     void check();
     const handle = window.setInterval(() => { void check(); }, 4000);
     return () => { disposed = true; window.clearInterval(handle); };
-  }, [user?.id]);
+  }, [user?.id, addFlowLog]);
 
   async function downloadStoryClip(sceneNumber: number) {
     if (!project || !user) return;
@@ -1507,6 +1583,39 @@ export function StoriesStudio() {
   const subjects = Array.from(new Set(topics.filter(t => user && t.user_id === user.id).map(t => t.subject))).sort();
   const maxPrompt = platformOptions.find(p => p.value === platform)?.maximum;
 
+  function renderFlowDebugPanel() {
+    return <div className="rounded-lg border border-border p-2" aria-label="Diagnóstico temporário do Flow">
+      <button type="button" className="text-xs font-semibold underline"
+        onClick={() => setFlowDebugOpen(previous => !previous)}>
+        {flowDebugOpen ? "Ocultar navegador e logs" : "Mostrar navegador e logs (temporário)"}
+      </button>
+      {flowDebugOpen && <div className="mt-2 space-y-2">
+        <button type="button" className={button + " !text-xs"} disabled={flowViewerBusy}
+          onClick={() => void openFlowViewer()}>
+          {flowViewerBusy ? "Conectando tela..." : "Visualizar o mesmo Chrome de Redes"}
+        </button>
+        {flowDebugError && <p role="alert" className="text-xs text-red-600">{flowDebugError}</p>}
+        {flowViewerUrl && <div className="w-full overflow-hidden rounded-lg border border-border">
+          <iframe title="Navegador Google Flow de Histórias (mesma sessão de Redes)"
+            src={flowViewerUrl} referrerPolicy="no-referrer"
+            className="block aspect-[8/5] w-full border-0"/>
+        </div>}
+        <p className="text-xs text-muted">Registro das etapas confirmadas pela integração. Os detalhes internos de cliques permanecem nos logs do Modal. A porcentagem da miniatura é estimada por fase, não informada pelo Google Flow.</p>
+        <div className="max-h-52 overflow-y-auto rounded-lg bg-surface-secondary p-2">
+          {flowDebugLog.length === 0
+            ? <p className="text-xs text-muted">Nenhum evento registrado nesta visita.</p>
+            : <ol className="space-y-1 font-mono text-xs" aria-live="polite">
+                {flowDebugLog.map((entry,index) => <li key={index}>{entry}</li>)}
+              </ol>}
+        </div>
+        <button type="button" className={button + " !text-xs"}
+          onClick={() => void navigator.clipboard.writeText(flowDebugLog.join("\\n"))}>
+          Copiar logs da integração
+        </button>
+      </div>}
+    </div>;
+  }
+
   const currentStage = STORY_STAGES.findIndex(item => item.key === stage);
   return <div className="space-y-6">
     {stage !== "temas" && stage !== "roteiro" && <details className="rounded-lg border border-border p-2">
@@ -1963,6 +2072,7 @@ export function StoriesStudio() {
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
         </div>
         {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+        {renderFlowDebugPanel()}
       </div>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
         <h3 className="font-semibold">Alterar personagem · Cena {expandedScene}</h3>
@@ -2175,6 +2285,7 @@ export function StoriesStudio() {
                         <span className="relative text-xl font-bold tabular-nums text-white drop-shadow-lg">
                           {flowEstimatedPercent(flowJob)}%
                         </span>
+                        <span className="absolute bottom-3 text-[9px] text-white/80">estimado</span>
                         <div className="absolute bottom-0 left-0 h-1 bg-sky-300 transition-all duration-700"
                           style={{ width: flowEstimatedPercent(flowJob) + "%" }}/>
                       </div>}
@@ -2188,6 +2299,7 @@ export function StoriesStudio() {
                       </button>}
                   </div>
                   {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+                  {renderFlowDebugPanel()}
                   {flowStatusError && flowJob && ["failed", "closing_failed"].includes(flowJob.status) &&
                     <button type="button" className={button + " !text-red-600 !border-red-500"}
                       disabled={flowClosing || flowSubmitting}
