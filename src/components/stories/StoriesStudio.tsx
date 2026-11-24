@@ -120,6 +120,8 @@ export function StoriesStudio() {
   const [flowSubmitting, setFlowSubmitting] = useState(false);
   const [flowJob, setFlowJob] = useState<FlowSceneJob | null>(null);
   const [flowStatusError, setFlowStatusError] = useState("");
+  const [flowClosing, setFlowClosing] = useState(false);
+  const flowDismissedJobIdRef = useRef<string | null>(null);
   const [viewingFlowScene, setViewingFlowScene] = useState<number | null>(null);
   const flowSaveRef = useRef<string | null>(null);
   const flowSubmitRef = useRef(false);
@@ -480,6 +482,36 @@ export function StoriesStudio() {
     } finally { setFlowOpening(false); }
   }
 
+  async function closeFlowAfterError() {
+    if (!user || !flowJob || flowClosing ||
+        !["failed", "closing_failed"].includes(flowJob.status)) return;
+    const jobId = flowJob.jobId;
+    const client = getSupabase();
+    if (!client) return;
+    setFlowClosing(true);
+    try {
+      const { data, error } = await client.functions.invoke<{
+        closed?: boolean; jobId?: string; error?: string
+      }>("story-flow-scene", { body: { action: "close-after-error", jobId } });
+      if (error || data?.closed !== true || data.jobId !== jobId)
+        throw new Error(data?.error || "browser_close_failed");
+      // The database retains the original failure reason. Remember only the
+      // acknowledged job ID so returning to Histórias does not show it again.
+      flowDismissedJobIdRef.current = jobId;
+      try { window.localStorage.setItem("mv-story-flow-dismissed-" + user.id, jobId); }
+      catch { /* Private browsing may disable local storage. */ }
+      setFlowReady(false);
+      setFlowJob(null);
+      setFlowStatusError("");
+      setSceneWorkbenchStep("personagens");
+      setMessage("Navegador encerrado. Inicie o Flow novamente para gerar a cena.");
+    } catch {
+      setFlowStatusError("Não foi possível confirmar o encerramento do Chrome. Tente ENCERRAR novamente.");
+    } finally {
+      setFlowClosing(false);
+    }
+  }
+
   async function generateFlowScene(sceneNumber: number) {
     if (!user || !project || flowSubmitRef.current || busy) return;
     if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
@@ -562,6 +594,8 @@ export function StoriesStudio() {
     let disposed = false;
     let checking = false;
     const owner = user.id;
+    try { flowDismissedJobIdRef.current = window.localStorage.getItem("mv-story-flow-dismissed-" + owner); }
+    catch { flowDismissedJobIdRef.current = null; }
     async function check() {
       if (disposed || checking || flowSubmitRef.current) return;
       checking = true;
@@ -572,6 +606,12 @@ export function StoriesStudio() {
           "story-flow-scene", { body: { action: "scene-status" } });
         if (disposed || error || !data || data.error) return;
         if (!data.jobId) { setFlowJob(null); return; }
+        // An acknowledged terminal error is historical, not the live session.
+        // Do not overwrite newer browser-start errors with the old job's state.
+        if (data.status === "failed" && flowDismissedJobIdRef.current === data.jobId) {
+          setFlowJob(null);
+          return;
+        }
         setFlowJob(data);
         if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
           const saveIfClaimed = async () => {
@@ -2148,6 +2188,12 @@ export function StoriesStudio() {
                       </button>}
                   </div>
                   {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+                  {flowStatusError && flowJob && ["failed", "closing_failed"].includes(flowJob.status) &&
+                    <button type="button" className={button + " !text-red-600 !border-red-500"}
+                      disabled={flowClosing || flowSubmitting}
+                      onClick={() => void closeFlowAfterError()}>
+                      {flowClosing ? "Encerrando..." : "ENCERRAR"}
+                    </button>}
                   {viewingFlowScene === s.number && storyClipUrls[s.number] && <div role="dialog"
                     aria-modal="true" aria-label={"Vídeo da cena " + s.number}
                     className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">

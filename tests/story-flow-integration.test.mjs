@@ -47,3 +47,22 @@ test('Edge validates project/scene, makes one active job, and persists only own 
   assert.match(sql, /enable row level security/);
   assert.match(sql, /grant select on public\.mv_story_flow_jobs to authenticated/);
 });
+
+test('Manual ENCERRAR closes the Histórias Chrome and acknowledges only failed jobs', async () => {
+  const studioCode = await readFile(studio, 'utf8');
+  const backend = await readFile(edge, 'utf8');
+  assert.match(studioCode, /async function closeFlowAfterError\(\)/);
+  assert.match(studioCode, /action: "close-after-error", jobId/);
+  assert.match(studioCode, /data\?\.closed !== true/);
+  assert.match(studioCode, /flowDismissedJobIdRef\.current = jobId/);
+  assert.match(studioCode, /data\.status === "failed" && flowDismissedJobIdRef\.current === data\.jobId/);
+  assert.match(studioCode, /flowClosing \? "Encerrando\.\.\." : "ENCERRAR"/);
+  assert.match(backend, /if \(action === "close-after-error"\)/);
+  assert.match(backend, /\["failed", "closing_failed"\]\.includes\(job\.status\)/);
+  assert.match(backend, /await modal\("disconnect"/);
+  assert.match(backend, /await modal\("status"/);
+  assert.match(backend, /stopped\.active !== false/);
+  assert.match(backend, /job.status === "closing_failed"\)\s*return ok\(safeJob\(job, "closing_failed", "browser_close_failed"\)\)/);
+  assert.match(backend, /if \(updateError \|\| !updated\)/);
+  assert.match(backend, /Preserve the original error_code/);
+});

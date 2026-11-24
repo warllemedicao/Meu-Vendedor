@@ -33,3 +33,10 @@
 - Cada cena recebe apenas seu MP4; usuário pode visualizar, baixar e excluir.
 - Chrome é encerrado em sucesso e erro; próxima abertura na página inicial do Flow, sem apagar login; erro pede reinicialização do Flow.
 - Testes, lint, typecheck, build, deploy Modal/Supabase/Cloudflare concluídos; validação real requer observar uma geração autorizada.
+
+## Recuperação manual após erro (24/11/2026)
+
+- Na etapa Google Flow de Preparar prompt, mostrar **ENCERRAR** somente quando a tarefa mais recente estiver em `failed` ou `closing_failed` e houver um erro visível. Não encerrar automaticamente uma tarefa ativa nem disparar geração de vídeo.
+- O botão envia `close-after-error` autenticado com `jobId` ao `story-flow-scene`. O backend valida proprietário e última tarefa, adquire estado `closing_failed` para impedir corrida com outra aba, chama `disconnect` no MESMO Modal HIST_FLOW e confere `status.active === false` antes de voltar o job a `failed` e liberar a trava. Se não confirmar fechamento ou gravação no banco, manter travado para recuperação posterior.
+- Preservar o `error_code` original para investigação; esconder no frontend apenas o aviso do job encerrado manualmente, associando o reconhecimento ao usuário e ID do job. Após sucesso, retornar a Personagens e imagens para usar **Iniciar navegador do Flow** novamente, sem alterar prompts, imagens, MP4, cookies ou os treinamentos A/B.
+- Implementação em branch `fix/historias-encerrar-erro-flow-20261124`. CI, merge, deploys e teste real precisam de confirmação independente.

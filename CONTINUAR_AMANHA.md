@@ -1,3 +1,19 @@
+## 24/11/2026 — Validação e publicação parcial de ENCERRAR (Histórias)
+
+- **CI:** GitHub Actions [Validate Histórias #45424776405](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45424776405) concluído com sucesso: testes, typecheck frontend, typecheck Edge, lint e build. Correção posterior só reverteu a inclusão temporária da branch no gatilho do workflow; arquivos executáveis testados não foram alterados.
+- **Supabase:** `story-flow-scene` implantada como **v3 ACTIVE**, `verify_jwt=true`, com `close-after-error`, trava transacional por atualização condicional, conferência remota do Chrome como desligado e preservação de `error_code`. O código publicado foi lido novamente e a presença da ação e das verificações foi confirmada.
+- **Não alterados:** executores Modal Histórias/Produtos, Treinamentos A/B, sessão e cookies Google, migrações, vídeos e prompts.
+- **Pendente nesta etapa:** merge da PR #32 e deploy/verificação do frontend Cloudflare, depois ensaio manual de encerramento de uma sessão com falha. Nenhuma geração de vídeo ou consumo de créditos foi realizado por essa validação.
+
+## 24/11/2026 — Recuperação manual ENCERRAR na geração Flow de Histórias (branch, sem deploy confirmado)
+
+- **Decisão:** ao receber erro terminal em GERAR, exibir botão **ENCERRAR** ao lado do erro na etapa de prompt Google Flow. Não modificar os treinamentos A/B, o perfil Google, o robô Produtos nem o monitor de vídeo.
+- **Frontend:** `StoriesStudio.tsx` chama a ação autenticada `close-after-error` com `jobId`, desabilita o botão durante a execução, exige confirmação `closed: true`, esconde erro já reconhecido (ID guardado localmente por usuário) e retorna a Personagens e imagens para novo clique em Iniciar navegador do Flow. Não dispara nova geração, não remove MP4 nem apaga imagens/prompts.
+- **Backend:** `story-flow-scene` aceita `close-after-error` somente para o último job do usuário em `failed` ou `closing_failed`; envia `disconnect` ao mesmo executor Modal Histórias, verifica `status.active === false`; para `closing_failed`, somente após confirmação atualiza status para `failed` e exige sucesso da escrita. Mantém `error_code` original para diagnóstico; se o fechamento ou a escrita falhar, não reporta sucesso.
+- **Validação adicionada:** teste estático em `tests/story-flow-integration.test.mjs` conferindo botão, guarda de tarefa, comandos de encerramento/verificação e preservação do motivo. **Ainda não há validação runtime ou deploy comprovados nesta branch**. Não iniciar geração para testar apenas o encerramento.
+- **Diagnóstico motivador:** em 24/11 11:14 BRT, logs Modal registraram `flow_generate_button_unverified` após inclusão de duas imagens e seleção de Nunca/9:16. O Supabase conservou `failed/unknown`, e o polling de Histórias reapresentava erro antigo; o encerramento de Redes fecha Chrome sem conciliar o job. A nova recuperação cobre a conciliação controlada.
+- **Pendências:** executar testes Node, lint/typecheck/build, revisão do workflow e publicação da Edge + frontend; testar manualmente ENCERRAR com sessão e job em falha, verificando `status.active=false` e liberação antes de nova geração. A aba Redes tem teste manual do Treinamento A confirmado pelo responsável; a geração end-to-end de Histórias permanece não confirmada.
+
 ## 24/11/2026 — Integração Histórias ↔ HIST_FLOW com miniatura 9:16 e MP4 permanente
 
 - **Especificação aprovada:** `arquitetura_flow_video.md`, contendo as decisões de Personagens e imagens → iniciar navegador oculto → preparar prompt → **GERAR** → miniatura vertical animada 9:16 com porcentagem compacta → MP4 privado visualizável/baixável/excluível. O indicador é estimado até a persistência final, não percentual provido pelo Google Flow.
