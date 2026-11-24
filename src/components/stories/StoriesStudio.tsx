@@ -455,6 +455,99 @@ export function StoriesStudio() {
     setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
     setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
   }
+  flowCurrentProjectRef.current = project?.id || null;
+  flowRefreshRef.current = refreshStoryClips;
+
+  async function startFlowHidden() {
+    const client = getSupabase();
+    if (!client || !user || flowOpening) return;
+    if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
+      setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
+      return;
+    }
+    setFlowOpening(true);
+    setFlowStatusError("");
+    try {
+      const { data, error: startError } = await client.functions.invoke<{
+        active?: boolean; error?: string
+      }>("story-flow-scene", { body: { action: "start-hidden" } });
+      if (startError || !data?.active) throw new Error(data?.error || "browser_start_failed");
+      setFlowReady(true);
+      setMessage("Navegador do Flow iniciado em segundo plano.");
+    } catch (cause) {
+      setFlowReady(false);
+      setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "browser_start_failed"));
+    } finally { setFlowOpening(false); }
+  }
+
+  async function generateFlowScene(sceneNumber: number) {
+    if (!user || !project || flowSubmitRef.current || busy) return;
+    if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
+      setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
+      return;
+    }
+    if (!flowReady) {
+      setFlowStatusError("Volte a Personagens e imagens e clique em Iniciar navegador do Flow.");
+      return;
+    }
+    if (storyClips[sceneNumber]) {
+      setFlowStatusError("Esta cena já tem um vídeo. Exclua-o antes de gerar novamente.");
+      return;
+    }
+    const prompt = scenePromptDrafts[promptKey(sceneNumber, "google-flow")]?.trim() || "";
+    if (!prompt || countStoryPromptCharacters(prompt) > 1600) {
+      setFlowStatusError("Gere e revise um prompt de até 1600 caracteres para o Flow.");
+      return;
+    }
+    const scene = project.scenes.find(entry => entry.number === sceneNumber);
+    if (!scene) { setFlowStatusError("Cena não encontrada."); return; }
+    const orderedReferences: FlowReference[] = [...new Set(scene.characters)].map(name => {
+      const character = project.characters.find(item => item.name === name);
+      return { character: name, storagePath: character?.referenceImagePath || "" };
+    }).filter(item => Boolean(item.storagePath));
+    if (orderedReferences.length > 3) {
+      setFlowStatusError("Esta cena tem mais de três imagens. Selecione no máximo três referências antes de gerar.");
+      return;
+    }
+    const mapping = flowCharacterMapping(orderedReferences);
+    const materialPrompt = mapping ? mapping + "\n" + prompt : prompt;
+    if (countStoryPromptCharacters(materialPrompt) > 1600) {
+      setFlowStatusError("Prompt e referências excedem 1600 caracteres. Reduza o texto antes de gerar.");
+      return;
+    }
+    flowSubmitRef.current = true;
+    setFlowSubmitting(true);
+    setFlowStatusError("");
+    try {
+      const client = getSupabase();
+      if (!client) throw new Error("flow_not_configured");
+      const images = await prepareFlowReferenceImages(orderedReferences, async storagePath => {
+        if (!storagePath.startsWith(user.id + "/"))
+          throw new Error("A imagem não pertence à sua biblioteca privada.");
+        const { data, error } = await client.storage.from("mv-story-images").download(storagePath);
+        if (error || !data) throw new Error("Falha ao recuperar uma imagem privada.");
+        return data;
+      });
+      const { data, error } = await client.functions.invoke<{
+        jobId?: string; status?: string; error?: string
+      }>("story-flow-scene", { body: {
+        action: "generate-scene", projectId: project.id, sceneNumber,
+        prompt: materialPrompt, images, imageRightsConfirmed: true,
+      } });
+      if (error || !data?.jobId || data.status !== "running")
+        throw new Error(data?.error || "flow_interaction_failed");
+      setFlowJob({ jobId: data.jobId, projectId: project.id, sceneNumber,
+        status: "running", startedAt: new Date().toISOString() });
+      setMessage("Geração da cena " + sceneNumber + " iniciada.");
+    } catch (cause) {
+      setFlowReady(false);
+      setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "unknown"));
+    } finally {
+      flowSubmitRef.current = false;
+      setFlowSubmitting(false);
+    }
+  }
+
   async function downloadStoryClip(sceneNumber: number) {
     if (!project || !user) return;
     const clip = storyClips[sceneNumber];
