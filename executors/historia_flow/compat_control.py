@@ -1,12 +1,17 @@
 """Compatibility-only HTTP control layer. Never modify the trained app.py routines."""
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import re
+import shutil
+import stat
+import time
+import uuid
 from pathlib import Path
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 import httpx
 
 
@@ -81,6 +86,14 @@ def stage_diagnostic(code, events):
 def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
     owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
+    # One private in-process job per authenticated owner; no video URLs exposed.
+    auto_job = {"status": "idle", "attempt": 0, "reason": "not_started"}
+    auto_task = None
+
+    def auto_snapshot():
+        return {key: auto_job[key] for key in
+                ("runId", "jobId", "projectId", "sceneNumber", "status", "attempt", "elapsedSeconds", "reason", "bytes")
+                if key in auto_job}
 
     @api.post("/session/video/train-existing")
     async def train_existing(request: Request):
@@ -95,19 +108,57 @@ def register_compat(api, profile_volume, owner_dir=None):
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "").rstrip("/")
 
-    async def native(method, path, payload=None):
+    selector_patch_lock = asyncio.Lock()
+
+    async def native(method, path, payload=None, *, pre_generate_delay=0):
         headers = {"Authorization": "Bearer " + secret}
-        # Apply the new Flow settings navigation ONLY during the explicitly
-        # authorized stage. Never patch Chrome startup, owner checks or login.
-        import sys
-        trained = sys.modules.get("app") if path == "/session/stage" else None
+        # Only during Stage A and its readiness checks, temporarily reuse the
+        # proven B gallery locator. Never edit the original trained modules.
+        patch_selectors = path in ("/session/stage", "/session/video/generated-ready")
+        if patch_selectors:
+            await selector_patch_lock.acquire()
         original_settings = None
-        if trained is not None and hasattr(trained, "configure_flow_agent"):
-            from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
-            original_settings = trained.configure_flow_agent
-            trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
-            trained.configure_flow_agent = configure_story_video_settings
+        original_generate_click = None
+        trained = None
+        original_selectors = {}
+        selector_module = None
         try:
+            if patch_selectors:
+                import flow_video_download as selector_module
+                from story_download_training_b_selector import (
+                    gallery_thumbnail_fingerprints, _open_completed_video,
+                    _locate_editor_download,
+                )
+                replacements = {
+                    "gallery_thumbnail_fingerprints": gallery_thumbnail_fingerprints,
+                }
+                if path == "/session/video/generated-ready":
+                    replacements.update({
+                        "_open_completed_video": _open_completed_video,
+                        "_locate_editor_download": _locate_editor_download,
+                    })
+                for name, new_fn in replacements.items():
+                    original_selectors[name] = getattr(selector_module, name)
+                    setattr(selector_module, name, new_fn)
+
+            # Preserve the established Histórias-only agent settings override.
+            # It is restored even when the native controller throws an error.
+            import sys
+            trained = sys.modules.get("app") if path == "/session/stage" else None
+            if trained is not None and hasattr(trained, "configure_flow_agent"):
+                from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
+                original_settings = trained.configure_flow_agent
+                trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
+                trained.configure_flow_agent = configure_story_video_settings
+            if trained is not None and pre_generate_delay == 4:
+                # After all refs and settings are prepared, wait four seconds
+                # immediately before the original trained Generate click.
+                original_generate_click = trained.click_flow_generate
+                async def delayed_generate(*args, **kwargs):
+                    await asyncio.sleep(4)
+                    return await original_generate_click(*args, **kwargs)
+                trained.click_flow_generate = delayed_generate
+
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=api),
                 base_url="http://localhost",
@@ -117,9 +168,16 @@ def register_compat(api, profile_volume, owner_dir=None):
         finally:
             if original_settings is not None:
                 trained.configure_flow_agent = original_settings
+            if original_generate_click is not None:
+                trained.click_flow_generate = original_generate_click
+            if selector_module is not None:
+                for name, prior in original_selectors.items():
+                    setattr(selector_module, name, prior)
+            if patch_selectors:
+                selector_patch_lock.release()
         if response.status_code >= 400:
             # Return only fixed codes produced by the original trained controller.
-            # Never return page content, prompts, or credentials.
+            # Never return page content, prompts or credentials.
             code = "hist_flow_native_operation_failed"
             try:
                 candidate = response.json().get("detail")
@@ -130,8 +188,41 @@ def register_compat(api, profile_volume, owner_dir=None):
             raise HTTPException(409 if response.status_code < 500 else 503, code)
         return response.json()
 
+
+    async def close_scene_chrome(*, cleanup_download=False):
+        # Stop the dedicated Chrome while keeping the Google account profile.
+        await native("POST", "/session/stop")
+        if cleanup_download:
+            # Delete only the exact last downloaded MP4 after permanent upload.
+            marker = owner_path.parent / "historia-last-video.json"
+            try:
+                import app as browser_service
+                if marker.is_file() and not marker.is_symlink():
+                    record = json.loads(marker.read_text("ascii"))
+                    matches = [p for p in browser_service.finished_mp4_files()
+                               if p["id"] == record.get("id")]
+                    if len(matches) == 1:
+                        file = matches[0]["path"]
+                        root = Path(browser_service.DOWNLOAD_DIR).resolve()
+                        if file.is_file() and not file.is_symlink() and root in file.resolve().parents:
+                            file.unlink()
+                    marker.unlink(missing_ok=True)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+        # Optional non-auth cache removal, only after process is stopped.
+        try:
+            import app as browser_service
+            profile = Path(browser_service.selected_chrome_profile()).resolve()
+            for sub in ("Default/Cache", "Default/Code Cache", "Default/GPUCache", "ShaderCache"):
+                folder = profile.joinpath(sub)
+                if folder.is_dir() and not folder.is_symlink() and profile in folder.resolve().parents:
+                    shutil.rmtree(folder)
+        except (OSError, ValueError, AttributeError):
+            pass
+
     @api.post("/control")
     async def story_control(request: Request):
+        nonlocal auto_job, auto_task
         if len(secret) < 32 or not hmac.compare_digest(
             request.headers.get("authorization", ""), "Bearer " + secret
         ):
@@ -146,7 +237,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not isinstance(body, dict):
             raise HTTPException(400, "invalid_request")
         action, key = body.get("action"), body.get("userKey")
-        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download"):
+        if action not in ("start", "start-hidden", "status", "disconnect", "verify", "health", "save", "run-test", "scene-generate", "scene-finish", "scene-abort", "train-download", "video-file", "auto-status"):
             raise HTTPException(400, "invalid_action")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             raise HTTPException(400, "invalid_user_key")
@@ -155,7 +246,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         # Personal browser: persist one owner, never allow another user to see
         # the shared native Chrome profile. Pinning uses an exclusive file create.
         if not owner_path.exists():
-            if action != "start":
+            if action not in ("start", "start-hidden"):
                 return {"active": False, "ready": action == "health", "generationReady": False}
             owner_path.parent.mkdir(parents=True, exist_ok=True)
             try:
@@ -169,24 +260,53 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not hmac.compare_digest(saved, digest):
             raise HTTPException(403, "hist_flow_owner_mismatch")
 
+        if action == "auto-status":
+            return auto_snapshot()
         if action == "health":
             result = await native("GET", "/health")
             return {"ready": bool(result.get("configured")), "generationReady": bool(result.get("ready"))}
         if action == "status":
             result = await native("GET", "/session/status")
             return {"active": bool(result.get("running"))}
-        if action == "start":
+        if action in ("start", "start-hidden"):
+            if action == "start-hidden" and auto_job.get("status") in ("staging", "waiting", "checking", "downloading", "completed"):
+                raise HTTPException(409, "scene_generation_active")
             await native("POST", "/session/start", {"purpose": "flow"})
+            if action == "start-hidden":
+                return {"active": True}
+
             ticket = await native("POST", "/session/view-ticket")
             token = ticket.get("ticket")
             if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
                 raise HTTPException(503, "view_ticket_unavailable")
             return {"active": True, "liveViewUrl": origin + "/view#" + token}
         if action in ("disconnect", "save"):
+            if auto_task is not None and not auto_task.done():
+                auto_task.cancel()
+                auto_job.update({"status": "cancelled", "reason": "browser_closed"})
             await native("POST", "/session/stop")
             if action == "save":
                 return {"active": False, "loginSaved": True, "cookieCount": 0}
             return {"active": False}
+        if action in ("scene-finish", "scene-abort"):
+            job_id = body.get("jobId")
+            if not isinstance(job_id, str) or not re.fullmatch(
+                r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", job_id):
+                raise HTTPException(400, "invalid_scene_job")
+            if auto_job.get("jobId") != job_id:
+                raise HTTPException(409, "scene_job_mismatch")
+            if action == "scene-finish" and auto_job.get("status") != "completed":
+                raise HTTPException(409, "scene_video_not_ready")
+            if action == "scene-abort" and auto_task is not None and not auto_task.done():
+                auto_task.cancel()
+            try:
+                await close_scene_chrome(cleanup_download=action == "scene-finish")
+            except Exception:
+                auto_job.update({"status": "closing_failed", "reason": "browser_close_failed"})
+                raise HTTPException(503, "browser_close_failed") from None
+            auto_job.update({"status": "stored" if action == "scene-finish" else "failed",
+                             "reason": "stored" if action == "scene-finish" else "browser_closed"})
+            return {"active": False, "closed": True}
         if action == "verify":
             status = await native("GET", "/session/status")
             if not status.get("running"):
@@ -197,11 +317,54 @@ def register_compat(api, profile_volume, owner_dir=None):
                 "loginRequired": False,
                 "credits": None,
             }}
+        if action == "video-file":
+            # Same single-user pinning as /control and no public file path.
+            # Transfer only the MP4 ID explicitly confirmed by Training B.
+            import time
+            import stat
+            import app as browser_service
+            marker = owner_path.parent / "historia-last-video.json"
+            try:
+                if marker.is_symlink() or not marker.is_file():
+                    raise ValueError("no_marker")
+                record = json.loads(marker.read_text(encoding="ascii"))
+                file_id = record.get("id")
+                when = record.get("at")
+                if not isinstance(file_id, str) or not re.fullmatch(r"[0-9a-f]{64}", file_id):
+                    raise ValueError("invalid_id")
+                if type(when) is not int or not (0 <= time.time() - when <= 86400):
+                    raise ValueError("expired_marker")
+                matches = [entry for entry in browser_service.finished_mp4_files()
+                           if entry["id"] == file_id]
+                if len(matches) != 1:
+                    raise ValueError("mp4_not_found")
+                target = matches[0]["path"]
+                metadata = target.lstat()
+                if not stat.S_ISREG(metadata.st_mode) or target.is_symlink():
+                    raise ValueError("unsafe_file")
+                return FileResponse(
+                    path=str(target), media_type="video/mp4",
+                    filename="historia-flow.mp4", content_disposition_type="attachment",
+                    headers={"Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff"})
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                raise HTTPException(404, "flow_video_file_unavailable") from None
         if action == "train-download":
             if body.get("downloadConfirmed") is not True:
                 raise HTTPException(400, "download_confirmation_required")
             return await native("POST", "/session/video/train-existing", {})
-        if action == "run-test":
+        if action in ("run-test", "scene-generate"):
+            scene_mode = action == "scene-generate"
+            scene_meta = None
+            if scene_mode:
+                job_id, project_id, scene_number = (body.get("jobId"), body.get("projectId"), body.get("sceneNumber"))
+                if (not isinstance(job_id, str) or not isinstance(project_id, str)
+                        or not all(re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", v) for v in (job_id, project_id))
+                        or type(scene_number) is not int or not 1 <= scene_number <= 12):
+                    raise HTTPException(400, "invalid_scene_context")
+                scene_meta = {"jobId": job_id, "projectId": project_id, "sceneNumber": scene_number}
+            if auto_job.get("status") in ("staging", "waiting", "checking", "downloading", "completed", "closing_failed"):
+                raise HTTPException(409, "scene_generation_active")
             if body.get("generateConfirmed") is not True:
                 raise HTTPException(400, "generation_confirmation_required")
             images = body.get("images", [])
@@ -209,13 +372,15 @@ def register_compat(api, profile_volume, owner_dir=None):
                 raise HTTPException(400, "invalid_images")
             if images and body.get("imageRightsConfirmed") is not True:
                 raise HTTPException(400, "image_rights_confirmation_required")
+            if scene_mode:
+                auto_job = {**scene_meta, "status": "staging", "attempt": 0, "reason": "preparing"}
             try:
                 staged = await native("POST", "/session/stage", {
                     "prompt": body.get("prompt"),
                     "images": images,
                     "imageRightsConfirmed": body.get("imageRightsConfirmed"),
                     "configureSettings": True,
-                })
+                }, pre_generate_delay=4 if scene_mode else 0)
                 failure_code = None
             except HTTPException as exc:
                 # Important: the trained controller stores click events on failure.
@@ -231,6 +396,13 @@ def register_compat(api, profile_volume, owner_dir=None):
                                 if e["code"].startswith("click_")
                                 or e["code"] == "stage_prompt_filled"), None)
             if failure_code is not None:
+                if scene_mode:
+                    try:
+                        await close_scene_chrome()
+                    except Exception:
+                        auto_job.update({"status": "closing_failed", "reason": "browser_close_failed"})
+                    else:
+                        auto_job.update({"status": "failed", "reason": failure_code})
                 return {
                     "stage": stage_diagnostic(failure_code, events),
                     "generated": False, "failed": True,
@@ -238,7 +410,59 @@ def register_compat(api, profile_volume, owner_dir=None):
                     "lastAction": last_action,
                 }
             submitted = staged.get("generationStarted") is True
+            auto_started = False
+            run_id = ""
+            # Start only when the original Generate click was dispatched.
+            # Do not turn staged-only drafts into download jobs.
+            if submitted and last_action == "click_generate":
+                import app as browser_service
+                watch = browser_service.generation_watch
+                started_at = watch.get("startedAt")
+                if (watch.get("active") is True and
+                        isinstance(started_at, (float, int)) and
+                        started_at > 0 and
+                        isinstance(watch.get("projectUrl"), str) and
+                        watch["projectUrl"].startswith("https://flow.google.com/project/")):
+                    from story_auto_chain import monitor_generated_video
+                    if auto_task is not None and not auto_task.done():
+                        auto_task.cancel()
+                    run_id = uuid.uuid4().hex
+                    auto_job = {**(scene_meta or {}), "runId": run_id, "status": "waiting",
+                                "attempt": 0, "elapsedSeconds": 0,
+                                "reason": "waiting_first_check"}
+
+                    def is_current():
+                        return auto_job.get("runId") == run_id
+
+                    async def check_ready():
+                        return await native("GET", "/session/video/generated-ready")
+
+                    async def download_new_video():
+                        return await native("POST", "/session/video/train-existing", {})
+
+                    async def run_monitor_and_cleanup():
+                        try:
+                            await monitor_generated_video(
+                                auto_job, started_at=started_at, is_current=is_current,
+                                check_ready=check_ready, download_new_video=download_new_video)
+                        finally:
+                            if is_current() and scene_mode and auto_job.get("status") in (
+                                    "failed", "not_found", "cancelled"):
+                                try:
+                                    await close_scene_chrome()
+                                except Exception:
+                                    auto_job.update({"status": "closing_failed", "reason": "browser_close_failed"})
+                    auto_task = asyncio.create_task(run_monitor_and_cleanup())
+                    auto_started = True
+            if scene_mode and not auto_started and failure_code is None:
+                try:
+                    await close_scene_chrome()
+                except Exception:
+                    auto_job.update({"status": "closing_failed", "reason": "browser_close_failed"})
+                else:
+                    auto_job.update({"status": "failed", "reason": "generation_not_confirmed"})
             return {
+                "autoStarted": auto_started, "autoRunId": run_id,
                 "stage": "generation" if submitted else "references",
                 "generated": False,
                 "failed": False,
