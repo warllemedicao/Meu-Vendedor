@@ -1,3 +1,11 @@
+## 24/11/2026 — Correção do visor do Chrome Histórias (regex da URL Modal)
+
+- **Diagnóstico confirmado no código:** Histórias em `StoriesStudio.tsx` chamava a Edge Function correta `hist-flow-browser` (mesmo serviço de Redes de Histórias) e recebia `viewUrl`. Contudo, validava o host com `\\\\.` na expressão regular JavaScript; essa expressão exige um caractere barra invertida na posição do ponto e rejeita os hosts reais `*.modal.run`. O componente de Redes `FlowBrowserAccounts.tsx` usa corretamente `\\.`. Reprodução local de regex mostrou antigo=false, correto=true no hostname Modal de Histórias.
+- **Isolamento dos executores verificado:** Produto usa `executors/google-flow/modal_app.py`, aplicação `meu-vendedor-flow`. Histórias usa `executors/historia_flow/modal_app.py`, aplicação `meu-vendedor-historia-flow`, perfil `mv-historia-flow-profile`, `HIST_FLOW_EXECUTOR_URL` no Supabase. `story-flow-scene` e `hist-flow-browser` consultam esse mesmo nome de variável. Não houve referência ao executor de Produtos no visor.
+- **Correção estritamente frontend:** trocar apenas regex de Histórias para ser idêntica à allowlist HTTPS `modal.run/modal.host` de Redes; manter validação do caminho `/view` e token no fragmento. Teste de contrato estático confirma paridade e hosts permitidos/não permitidos. Não modificar endpoints, secret, autenticação, controle de sessão nem treinamentos A/B.
+- **Limites:** essa correção visa apenas a mensagem `Endereço privado de visualização inválido`. A geração ainda apresentou `flow_generate_button_unverified` e precisa de teste de observação visual com o Chrome; não afirmá-la corrigida. Validação real do iframe e publicação precisam confirmação.
+- **Branch:** `fix/historias-viewer-regex-modal-20261124`. Nenhuma geração de vídeo foi iniciada por esta mudança.
+
 ## 24/11/2026 — Validação concluída do visor temporário de Histórias
 
 - **CI aprovado:** `Validate Histórias` [#45429698308](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45429698308), testes Node, TypeScript frontend e Edge, lint e build estático. Workflow de validação restaurado à configuração original após aprovação. As falhas CI anteriores foram asserção legada de erro histórico e duplicidade de mensagens TypeScript; ambas corrigidas.
