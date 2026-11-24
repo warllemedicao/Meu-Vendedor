@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
+import { HistoryFlowChromeFrame } from "./HistoryFlowChromeFrame";
 
 type FlowModule = "products" | "stories";
 
@@ -552,14 +553,7 @@ export function FlowBrowserAccounts() {
           <button type="button" className="mt-2 rounded border border-border px-2 py-1 text-xs" onClick={() => void navigator.clipboard.writeText(robotLog.join("\n"))}>Copiar relatório</button>
         </details>}
         {message && <p role="status" className="text-sm">{message}</p>}
-        {viewUrl && <div className="min-w-0 w-full overflow-hidden rounded-lg border border-border" aria-label="Tela incorporada do Chrome de Histórias">
-          <iframe
-            title="Navegador Google Flow de Histórias"
-            src={viewUrl}
-            referrerPolicy="no-referrer"
-            className="block aspect-[8/5] w-full border-0"
-          />
-        </div>}
+        {viewUrl && <HistoryFlowChromeFrame src={viewUrl} />}
         <p className="text-xs text-muted">A sessão temporária expira automaticamente. Não informe senhas ao Meu Vendedor.</p>
       </article>}
     </div>

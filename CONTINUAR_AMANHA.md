@@ -1,3 +1,11 @@
+## 24/11/2026 — Visor Chrome Histórias exatamente igual ao visor Redes (componente compartilhado)
+
+- **Pedido:** igualar janela exibida em Histórias à usada em Conta e conexões → Rede → Flow Histórias, com a mesma moldura, proporção, quantidade de sessões e dimensões. Não tocar Treinamentos A/B nem Produtos.
+- **Código:** adicionado o único componente `src/components/auth/HistoryFlowChromeFrame.tsx` para renderizar o iframe nos dois locais. `FlowBrowserAccounts.tsx` (Rede) e `StoriesStudio.tsx` (Histórias) usam a mesma implementação com `min-w-0 w-full overflow-hidden rounded-lg border border-border` e `block aspect-[8/5] w-full border-0`. O protocolo de ticket/modal, mesma sessão HIST_FLOW, origin, referrerPolicy e autenticação permanecem. Não cria outra aba Chrome, não altera viewport real 1280×800, zoom, cliques, seletores, uploads, login Google ou perfil.
+- **Limitação declarada:** as telas continuam com contêineres externos diferentes (menu de Histórias versus Conta e conexões), portanto bordas e posição absoluta da página poderão diferir; isso não altera o desktop remoto ou coordenadas internas do robô. Alinhamento pixel a pixel dos contêineres externos não é garantido.
+- **Teste:** `tests/story-flow-integration.test.mjs` atualizado para exigir o mesmo componente nas duas telas e ausência de iframes duplicados. CI e deploy precisam ser verificados separadamente; não houve geração de vídeo com créditos para validar esta mudança.
+- **Leitura documental:** AGENTS.md e documentos relacionados à integração foram consultados, porém não foi concluída a leitura integral dos 63 arquivos Markdown; não afirmar cumprimento integral dessa etapa. Prosseguir com cautela para mudanças maiores.
+
 ## 24/11/2026 — Correção do visor do Chrome Histórias (regex da URL Modal)
 
 - **Diagnóstico confirmado no código:** Histórias em `StoriesStudio.tsx` chamava a Edge Function correta `hist-flow-browser` (mesmo serviço de Redes de Histórias) e recebia `viewUrl`. Contudo, validava o host com `\\\\.` na expressão regular JavaScript; essa expressão exige um caractere barra invertida na posição do ponto e rejeita os hosts reais `*.modal.run`. O componente de Redes `FlowBrowserAccounts.tsx` usa corretamente `\\.`. Reprodução local de regex mostrou antigo=false, correto=true no hostname Modal de Histórias.
