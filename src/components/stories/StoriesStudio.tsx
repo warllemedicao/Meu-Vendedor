@@ -2183,7 +2183,6 @@ export function StoriesStudio() {
                   </div>
                   {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
                   {flowStatusError && flowJob && ["failed", "closing_failed"].includes(flowJob.status) &&
-                    flowDismissedJobIdRef.current !== flowJob.jobId &&
                     <button type="button" className={button + " !text-red-600 !border-red-500"}
                       disabled={flowClosing || flowSubmitting}
                       onClick={() => void closeFlowAfterError()}>
