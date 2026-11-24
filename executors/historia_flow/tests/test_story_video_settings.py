@@ -78,7 +78,7 @@ class SettingsOrderTests(unittest.TestCase):
             required = ["open_settings", "nunca", "story_video_never_clicked",
                         "story_video_never_verified", "video_defaults",
                         "story_video_tab_opened", "9:16",
-                        "story_video_ratio_verified", "back",
+                        "story_video_ratio_clicked", "story_video_ratio_verified", "back",
                         "story_video_back_to_agent", "back",
                         "story_video_back_to_composer"]
             self.assertEqual(steps, required)
