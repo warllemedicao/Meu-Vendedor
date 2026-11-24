@@ -559,7 +559,7 @@ export function StoriesStudio() {
     let checking = false;
     const owner = user.id;
     async function check() {
-      if (disposed || checking) return;
+      if (disposed || checking || flowSubmitRef.current) return;
       checking = true;
       try {
         const client = getSupabase();
@@ -2135,7 +2135,7 @@ export function StoriesStudio() {
                           style={{ width: flowEstimatedPercent(flowJob) + "%" }}/>
                       </div>}
                     {storyClipUrls[s.number] &&
-                      <button type="button" onClick={() => setViewingFlowScene(s.number)}
+                      <button type="button" onClick={() => { void refreshStoryClips(project.id); setViewingFlowScene(s.number); }}
                         aria-label={"Visualizar vídeo da cena " + s.number}
                         className="group relative h-44 w-[99px] shrink-0 overflow-hidden rounded-xl border-2 border-border bg-black hover:border-primary">
                         <video src={storyClipUrls[s.number]} muted playsInline preload="metadata"
