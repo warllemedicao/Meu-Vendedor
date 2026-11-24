@@ -1,3 +1,14 @@
+## 24/11/2026 — Transferência privada do MP4 do Treinamento B para o Meu Vendedor
+
+- Responsável confirmou que o treinamento encontra `Concluir` e pediu que o MP4 já baixado apareça na interface Meu Vendedor sem gerar outro vídeo.
+- No serviço Modal **isolado** de Histórias: `story_download_training_b.py` grava apenas a identidade HMAC do último MP4 concluído em arquivo privado do volume `/data/browser`, com validade de até 24h; `compat_control.py` expõe a ação autenticada `video-file` restrita ao proprietário pinado, que compara identidade, validade e arquivo regular e devolve somente os bytes MP4 via `FileResponse`. Nunca fornece path de Chrome, nome pessoal, cookies, prompt, segredo ou URL pública. Foram acrescentados testes de pinning de proprietário, ausência do arquivo e transmissão fiel dos bytes em `test_compat_control.py`.
+- Em `supabase/functions/hist-flow-browser/index.ts` no branch `main`: `video-file` reutiliza Auth JWT e a chave de proprietário derivada, repassa o stream do Modal sem expor segredo; limita Content-Length a 100 MB e entrega `application/octet-stream` ao SDK Supabase para ser interpretado como Blob, mantendo o MP4 de origem validado como `video/mp4`. Função `hist-flow-browser` publicada na versão **19**, JWT obrigatório.
+- Em `src/components/auth/FlowBrowserAccounts.tsx` no `main`: após Treinamento B bem-sucedido, solicita os bytes, cria Blob `video/mp4`, mostra player e botão `Salvar MP4` em Conta e conexões / Histórias; botão `Receber último MP4 sem baixar novamente` permite retry. Player é prévia temporária **na sessão do navegador** e ainda não associa automaticamente MP4 ao projeto/cena nem salva no bucket `mv-story-clips`. Não afirmar persistência por cena.
+- Transferência, seleção, download 720p e clique Concluir independentes: se transferência falhar, manter no relatório que download foi confirmado e transferência pendente.
+- Modal de Histórias passou deploy e smoke test `45390534759` e validação de paridade `45390534974`. Frontend em publicação automática CI/CD na main; confirmar deploy Cloudflare e teste real autenticado separadamente.
+- Robô de Produtos, módulos 1/2/3 imagens, `app.py` imutável, perfil Chrome, geração e credenciais não foram alterados. Não foi gerado vídeo adicional nesta mudança.
+- Inventário anterior de 62 documentos Markdown permanece com leitura integral não concluída; não declarar auditoria documental completa.
+
 ## 24/11/2026 — Relatório detalhado do Treinamento B (clique Concluir)
 
 - Problema reportado: tela mostrava apenas “Treinamento B iniciado / Procurando vídeo concluído / Download não confirmado: hist_flow_native_operation_failed (Modal HTTP 409)” sem coordenadas nem etapa; confirmar download ou clique pela mensagem genérica era impossível.
