@@ -491,7 +491,7 @@ export function StoriesStudio() {
         throw new Error("O Modal não entregou a visualização do Chrome.");
       const url = new URL(data.viewUrl);
       if (url.protocol !== "https:" ||
-          !/^([a-z0-9-]+\\.)+(modal\\.run|modal\\.host)$/.test(url.hostname) ||
+          !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(url.hostname) ||
           url.pathname !== "/view" || !url.hash)
         throw new Error("Endereço privado de visualização inválido.");
       setFlowViewerUrl(url.toString());
