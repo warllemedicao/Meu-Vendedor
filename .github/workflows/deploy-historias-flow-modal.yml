@@ -5,12 +5,10 @@ on:
       - feat/historias-flow-copia-fiel-20261123
       - fix/historias-viewer-diagnostics-20261123
       - fix/hist-flow-409-click-trace-20261123
-      - fix/historias-video-settings-submenu-20261123
+      - fix/historias-restore-before-settings-403
     paths:
       - .github/workflows/deploy-historias-flow-modal.yml
       - executors/historia_flow/compat_control.py
-      - executors/historia_flow/modal_app.py
-      - executors/historia_flow/story_video_settings.py
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,21 +43,14 @@ jobs:
       - name: Smoke test gateway without credentials
         run: |
           python - <<'PY'
-          import time, urllib.request, urllib.error
+          import urllib.request, urllib.error
           url="https://proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run/control"
           req=urllib.request.Request(url,data=b'{}',headers={'Content-Type':'application/json'},method='POST')
-          for attempt in (1, 2):
-              try:
-                  with urllib.request.urlopen(req, timeout=90) as response:
-                      raise SystemExit("ERRO: endpoint público não exigiu autorização (HTTP "+str(response.status)+")")
-              except urllib.error.HTTPError as e:
-                  print("Resposta sem autenticação: HTTP",e.code,flush=True)
-                  if e.code == 401:
-                      break
-                  raise SystemExit("Endpoint falhou no teste de autorização (HTTP "+str(e.code)+")")
-              except (TimeoutError, OSError) as exc:
-                  if attempt == 2:
-                      raise SystemExit("Modal não respondeu após duas tentativas; falha de disponibilidade: "+type(exc).__name__)
-                  print("Inicialização lenta do Modal; repetindo verificação sem autenticação",flush=True)
-                  time.sleep(3)
+          try:
+              urllib.request.urlopen(req,timeout=35)
+              raise SystemExit("ERRO: endpoint público não exigiu autorização")
+          except urllib.error.HTTPError as e:
+              print("Resposta sem autenticação: HTTP",e.code)
+              if e.code!=401:
+                  raise SystemExit("Endpoint falhou no teste de autorização")
           PY
