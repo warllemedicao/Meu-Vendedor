@@ -1,3 +1,11 @@
+## 24/11/2026 — Correção do alvo Concluir após evidência das setas
+
+- Usuário identificou diferença entre as posições: a seta amarela mostra miniaturas no painel lateral, enquanto a seta vermelha indica o botão `Concluir` no canto superior direito do editor. Em teste anterior, o relatório registrou 0 botões identificados e nenhum clique confirmado; não tratar somente essa ocorrência como prova de clique na miniatura.
+- O localizador na cópia **isolada do Treinamento B** `story_download_training_b_selector.py` deixou de depender apenas de `get_by_role` e do limite anterior de 135px. Agora identifica elementos `button`/`role=button` pelo texto, `aria-label` ou `title` exatamente `Concluir`/`Finish`/`Done`, confirma geometria de botão, restringe a região do **cabeçalho superior direito** e rejeita área de miniaturas. Se não houver exatamente um candidato válido, para sem clicar.
+- A espera de **6 segundos após o clique em 720p**, a confirmação do MP4, o cálculo relativo do clique `(largura-6px, altura×0,48)`, a verificação de elemento e o relatório com coordenadas permaneceram. Nenhuma mudança nos módulos treinados originais, robô de Produtos, sessão Google, geração ou outras ferramentas.
+- Teste `test_story_download_conclude.py` atualizado com mocks do novo seletor e caso sem candidatos para evitar clique na miniatura. Commits `ecb1b784`, `5d2fa34b` e `a2891055`. Validar pelo CI de Histórias e publicar somente Modal isolado; confirmação real do botão ainda depende do usuário.
+- Leitura integral de todos os arquivos Markdown do projeto permanece incompleta nesta sessão; os documentos do módulo foram verificados diretamente.
+
 ## 24/11/2026 — Treinamento B: espera de 6 segundos após 720p + investigação desktop Debian
 
 - Evidência do teste real: o relatório indicou `find_conclude_button`, `conclude_button_not_verified`, **0 botões Concluir**, `720p acionado: sim`, sem coordenadas X/Y nem tentativa de clique. Logo, não há prova de clique no lugar errado nessa execução; o localizador não achou o botão.
