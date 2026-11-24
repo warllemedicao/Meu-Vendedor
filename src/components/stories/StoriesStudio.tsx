@@ -548,6 +548,88 @@ export function StoriesStudio() {
     }
   }
 
+  // Polling is independent of which scene is being edited.
+  // The MP4 is retained privately in Supabase before the Chrome is stopped.
+  useEffect(() => {
+    if (!user?.id) return;
+    let disposed = false;
+    let checking = false;
+    const owner = user.id;
+    async function check() {
+      if (disposed || checking) return;
+      checking = true;
+      try {
+        const client = getSupabase();
+        if (!client) return;
+        const { data, error } = await client.functions.invoke<FlowSceneJob & { error?: string }>(
+          "story-flow-scene", { body: { action: "scene-status" } });
+        if (disposed || error || !data || data.error) return;
+        if (!data.jobId) { setFlowJob(null); return; }
+        setFlowJob(data);
+        if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
+          flowSaveRef.current = data.jobId;
+          let storagePath = "";
+          let uploaded = false;
+          try {
+            const { data: video, error: transferError } = await client.functions.invoke<Blob>(
+              "story-flow-scene", { body: { action: "video-file", jobId: data.jobId } });
+            if (transferError || !(video instanceof Blob) || video.size < 16 ||
+                video.size > 100_000_000 ||
+                video.type.split(";")[0] !== "application/octet-stream")
+              throw new Error("video_transfer_failed");
+            const { data: already, error: checkError } = await client.from("mv_story_clips")
+              .select("storage_path").eq("user_id", owner).eq("project_id", data.projectId)
+              .eq("scene_number", data.sceneNumber).maybeSingle();
+            if (checkError || already) throw new Error("scene_video_already_exists");
+            storagePath = owner + "/" + data.projectId + "/scene-" +
+              data.sceneNumber + "/" + data.jobId + ".mp4";
+            const { error: uploadError } = await client.storage.from("mv-story-clips")
+              .upload(storagePath, new Blob([video], { type: "video/mp4" }), {
+                contentType: "video/mp4", upsert: false, cacheControl: "3600",
+              });
+            if (uploadError) throw new Error("video_transfer_failed");
+            uploaded = true;
+            const { error: rowError } = await client.from("mv_story_clips").insert({
+              user_id: owner, project_id: data.projectId,
+              scene_number: data.sceneNumber, storage_path: storagePath, approved: false,
+            });
+            if (rowError) throw new Error("scene_video_not_saved");
+            uploaded = false; // Permanent video now referenced by its DB row.
+            const { data: done, error: finishError } = await client.functions.invoke<{
+              status?: string; closed?: boolean; error?: string
+            }>("story-flow-scene", { body: { action: "finish-scene", jobId: data.jobId } });
+            if (finishError || !done?.closed) throw new Error(done?.error || "browser_close_failed");
+            if (!disposed) {
+              setFlowReady(false);
+              setFlowStatusError("");
+              if (flowCurrentProjectRef.current === data.projectId)
+                void flowRefreshRef.current(data.projectId);
+              setFlowJob({ ...data, status: "completed" });
+              setMessage("Vídeo da cena " + data.sceneNumber + " salvo no Meu Vendedor.");
+            }
+          } catch (cause) {
+            if (uploaded && storagePath)
+              await client.storage.from("mv-story-clips").remove([storagePath]);
+            await client.functions.invoke("story-flow-scene", {
+              body: { action: "abort-scene", jobId: data.jobId },
+            }).catch(() => undefined);
+            if (!disposed) {
+              setFlowReady(false);
+              setFlowStatusError(flowErrorMessage(
+                cause instanceof Error ? cause.message : "video_transfer_failed"));
+            }
+          }
+        } else if (data.status === "failed" || data.status === "closing_failed") {
+          setFlowReady(false);
+          setFlowStatusError(flowErrorMessage(data.reason));
+        }
+      } finally { checking = false; }
+    }
+    void check();
+    const handle = window.setInterval(() => { void check(); }, 4000);
+    return () => { disposed = true; window.clearInterval(handle); };
+  }, [user?.id]);
+
   async function downloadStoryClip(sceneNumber: number) {
     if (!project || !user) return;
     const clip = storyClips[sceneNumber];
