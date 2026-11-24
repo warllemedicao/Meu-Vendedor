@@ -1,3 +1,12 @@
+## 24/11/2026 — Relatório detalhado do Treinamento B (clique Concluir)
+
+- Problema reportado: tela mostrava apenas “Treinamento B iniciado / Procurando vídeo concluído / Download não confirmado: hist_flow_native_operation_failed (Modal HTTP 409)” sem coordenadas nem etapa; confirmar download ou clique pela mensagem genérica era impossível.
+- Causa identificada: `story_download_training_b.py` lançava HTTP 409 e registrava somente `stage`/contagens em logs Modal; `compat_control.py` convertia alguns códigos desconhecidos em erro genérico; Supabase Edge e frontend não tinham contrato de diagnóstico do Treinamento B.
+- Implementado: na **cópia isolada** `story_download_training_b_selector.py`, capturar `clickTrialPassed`, `clickDispatched` e `targetVerified` sem mudar coordenadas nem sequência de 720p; no `story_download_training_b.py`, retornar resposta controlada com `failed`, código permitido, etapa, motivo, coordenadas inteiras e flags, inclusive em falhas, evitando perder tudo no HTTP 409. A função `hist-flow-browser` sanitiza e repassa esses campos; `FlowBrowserAccounts.tsx` exibe etapa, motivo, quantidade de botões, X/Y, 720p, verificação de alvo, tentativa de clique, envio do clique e fechamento do editor.
+- Resposta de erro não contém prompt, cookies, tokens, URL de sessão ou conteúdo da página. O download só é marcado concluído quando a rotina informa sucesso; a mudança **não** envia MP4 ao Storage Meu Vendedor nem gera vídeo novo.
+- Alterações do Modal permaneceram no branch `feat/historias-treino-b-download-existente-20261124`, enquanto Edge e frontend foram gravados na `main` para o deploy de produção. Supabase Edge `hist-flow-browser` foi publicado na versão 17. Modal publicado por Actions `45385580388`. A publicação do frontend depende da conclusão do workflow `45385672201`; validar antes de orientar novo teste.
+- Inventário de 62 documentos Markdown foi identificado anteriormente, mas leitura integral não concluída nesta sessão. Não declarar revisão documental completa.
+
 ## 24/11/2026 — Ajuste fino Concluir pela referência do canto do editor
 
 - Usuário marcou novamente o trecho visível “ncluir” à direita da janela nativa de downloads do Chrome e indicou deslocamento mínimo **para a direita e para baixo**.
