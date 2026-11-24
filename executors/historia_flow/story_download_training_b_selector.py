@@ -237,9 +237,9 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
     button, rect = matches[0]
     # The native Chrome downloads bubble covers the LEFT portion of this
     # Flow button. The screenshot shows only the final "ncluir" on its right.
-    # Aim 9px inward from the RIGHT edge, slightly above mid-height; do not aim at
+    # Aim 6px inward from the RIGHT edge, near mid-height; do not aim at
     # the bubble, its "Done" text, or a downloaded MP4.
-    position = {"x": rect["width"] - 9, "y": rect["height"] * .40}
+    position = {"x": rect["width"] - 6, "y": rect["height"] * .48}
     if position["x"] <= 0:
         raise RuntimeError("flow_video_finish_control_not_unique")
     diagnostic.update({"stage": "click_conclude", "reason": "conclude_pending",
