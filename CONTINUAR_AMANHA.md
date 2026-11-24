@@ -1,3 +1,12 @@
+## 24/11/2026 — Treinamento B: espera de 6 segundos após 720p + investigação desktop Debian
+
+- Evidência do teste real: o relatório indicou `find_conclude_button`, `conclude_button_not_verified`, **0 botões Concluir**, `720p acionado: sim`, sem coordenadas X/Y nem tentativa de clique. Logo, não há prova de clique no lugar errado nessa execução; o localizador não achou o botão.
+- Pedido do responsável: após selecionar 720p, aguardar **6 segundos** e só depois procurar/clicar em `Concluir`, sem gerar vídeos novos.
+- Na cópia isolada `executors/historia_flow/story_download_training_b_selector.py`, a pausa anterior de observação (~2,5s) após o clique em 720p foi substituída por `await asyncio.sleep(6.0)`, antes da procura de MP4 concluído e do localizador do botão `Concluir`. A verificação de MP4 completo permanece. O clique existente `(largura-6px, altura×0,48)` não mudou. Adicionado teste de ordem em `tests/test_story_download_conclude.py`; comentário de `story_download_training_b.py` atualizado para disparar deploy do serviço isolado.
+- Problema visual separado: usuário às vezes vê fundo cinza com logotipo Debian ao iniciar e precisa encerrar/reabrir. O `modal_app.py` inicia Xvfb/Fluxbox/noVNC; o `app.py` libera a sessão com `chrome_running()` após uma espera inicial fixa de 2s e a ponte `compat_control.py` emite ticket de visualização logo após `/session/start`. Hipótese técnica: a captura mostra o desktop remoto antes do Chrome estar visível/em primeiro plano, não necessariamente falha do Google Flow. Não há logs de sessão que provem essa causa; nenhum ajuste feito no controlador imutável, sessão Google ou processo de inicialização nesta etapa.
+- Não alterados o robô de Produtos, seleção inicial de vídeo, botão de download, opção 720p, módulos 1/2/3 imagens, credenciais, cookies, perfil ou controle de usuário. Validar CI e deploy do Modal e depois confirmar em teste real; 6s não garante que o elemento tenha nome acessível `Concluir`.
+- A documentação integral dos Markdown do projeto não foi concluída nesta sessão, conforme inventário prévio; mudança foi limitada ao treinamento isolado.
+
 ## 24/11/2026 — Relatório detalhado do Treinamento B (clique Concluir)
 
 - Problema reportado: tela mostrava apenas “Treinamento B iniciado / Procurando vídeo concluído / Download não confirmado: hist_flow_native_operation_failed (Modal HTTP 409)” sem coordenadas nem etapa; confirmar download ou clique pela mensagem genérica era impossível.
