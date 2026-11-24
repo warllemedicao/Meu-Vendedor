@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
@@ -1605,11 +1606,7 @@ export function StoriesStudio() {
           {flowViewerBusy ? "Conectando tela..." : "Visualizar o mesmo Chrome de Redes"}
         </button>
         {flowDebugError && <p role="alert" className="text-xs text-red-600">{flowDebugError}</p>}
-        {flowViewerUrl && <div className="w-full overflow-hidden rounded-lg border border-border">
-          <iframe title="Navegador Google Flow de Histórias (mesma sessão de Redes)"
-            src={flowViewerUrl} referrerPolicy="no-referrer"
-            className="block aspect-[8/5] w-full border-0"/>
-        </div>}
+        {flowViewerUrl && <HistoryFlowChromeFrame src={flowViewerUrl} />}
         <p className="text-xs text-muted">Registro das etapas confirmadas pela integração. Os detalhes internos de cliques permanecem nos logs do Modal. A porcentagem da miniatura é estimada por fase, não informada pelo Google Flow.</p>
         <div className="max-h-52 overflow-y-auto rounded-lg bg-surface-secondary p-2">
           {flowDebugLog.length === 0
