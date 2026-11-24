@@ -70,6 +70,7 @@ export type FlowSceneJob = {
   jobId: string; projectId: string; sceneNumber: number;
   status: string; reason?: string; startedAt?: string;
   elapsedSeconds?: number; attempt?: number;
+  progress?: number;
 };
 export const FLOW_JOB_ACTIVE = new Set([
   "starting", "running", "downloading", "saving", "closing_failed"
@@ -79,12 +80,18 @@ export const FLOW_JOB_ACTIVE = new Set([
  * This deliberately capped estimate never signals completion until upload. */
 export function flowEstimatedPercent(job: FlowSceneJob, now = Date.now()): number {
   if (job.status === "completed") return 100;
-  if (job.status === "saving") return 96;
-  if (job.status === "starting") return 5;
+  if (job.status === "saving") return 97; // MP4 received, private upload still pending.
+  if (job.status === "downloading") return Math.min(94, 86 + Math.max(0, job.attempt || 0));
+  if (job.status === "starting")
+    return Math.max(3, Math.min(22, job.progress ?? 5));
+  if (job.status !== "running") return 0;
+  // This is an ESTIMATE inside the confirmed running phase, not provider
+  // telemetry. Never show the download/persistence range before those states.
+  const serverElapsed = job.elapsedSeconds;
   const start = Date.parse(job.startedAt || "");
-  if (!Number.isFinite(start)) return 8;
-  const elapsed = Math.max(0, (now - start) / 1000);
-  return Math.max(8, Math.min(94, Math.round(8 + elapsed * 86 / 250)));
+  const elapsed = typeof serverElapsed === "number" && serverElapsed >= 0
+    ? serverElapsed : Number.isFinite(start) ? Math.max(0, (now - start) / 1000) : 0;
+  return Math.min(82, 40 + Math.round(Math.min(180, elapsed) * 42 / 180));
 }
 
 export function flowErrorMessage(code?: string): string {
