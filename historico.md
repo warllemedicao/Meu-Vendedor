@@ -1,3 +1,10 @@
+## 24/11/2026 — Marco validado: Treinamento B entrega MP4 na interface do Meu Vendedor
+
+- **Confirmação do responsável em teste real:** "Perfeito chat, funcionou." O Treinamento B reconheceu `Concluir`, baixou o MP4 do Flow e conseguiu trazer o vídeo para a interface do Meu Vendedor. Este resultado real substitui o status anterior de "transferência pendente de confirmação"; a gravação manual em uma cena específica é outra funcionalidade e não foi atestada por essa confirmação.
+- Componentes envolvidos: robô isolado `executors/historia_flow/story_download_training_b_selector.py`, `story_download_training_b.py`, ponte autenticada `compat_control.py`, `hist-flow-browser` no Supabase e player em `FlowBrowserAccounts.tsx`.
+- **Próxima fase solicitada:** unir Treinamento A (clicar Gerar) e B (verificar novo vídeo, download 720p, Concluir, transferência). Cadência a partir do clique em Gerar: primeira verificação aos 90 segundos; segunda aos 120 segundos; mais dez tentativas de 10 em 10 segundos (130 a 220 segundos). Encerrar assim que o vídeo novo esteja comprovadamente pronto, sem selecionar mídia antiga, sem refazer geração e sem alterar o robô de Produtos.
+- **Status desta seção:** marco real do B confirmado pelo responsável; união A→B ainda é uma solicitação em implementação, não validar como concluída antes de testes CI, deploy e teste real. Não incluir credenciais, cookies nem nome/URL de arquivo pessoal.
+
 ## 24/11/2026 — MP4 do Flow recebido e opção de salvar na cena
 
 - Além da prévia automática do MP4 baixado pelo Treinamento B em `Conta e conexões > Histórias`, a interface possui uma opção **recolhida** `Vincular este MP4 a uma cena de Histórias`: consultar projetos do usuário, escolher explicitamente projeto + cena de 1 a 12 e gravar no bucket privado `mv-story-clips`, com prefixo `<auth.uid()>/<project>/scene-<number>/<uuid>.mp4`.
