@@ -1,3 +1,10 @@
+## 24/11/2026 — HIST_FLOW: remover pausa artificial antes de Gerar (código, sem deploy)
+
+- **Diagnóstico:** Redes (`run-test`) e Histórias (`scene-generate`) enviam prompt e imagens no corpo da mesma chamada autenticada ao Modal e ambas acionam `/session/stage`. As imagens são preparadas no frontend antes da chamada, não em uma caixa intermediária; o treinamento A depois cria/seleciona projeto, preenche prompt, inclui referências, configura o Flow e clica em Gerar.
+- **Erro de paridade confirmado:** a ponte `executors/historia_flow/compat_control.py` inseria `asyncio.sleep(4)` somente em `scene-generate` antes do clique treinado, enquanto Redes não tinha essa espera. Não foi encontrada uma segunda pausa de 4s entre o envio e início do treino.
+- **Correção commitada:** removidos `pre_generate_delay` e `sleep(4)`. Ambos os modos continuam usando `click_flow_generate` original; `caller_mode` mantém diagnóstico de viewport por origem. Documento `arquitetura_historia_flow.md` atualizado para clique sem espera artificial após configurações. `app.py`, seleção de imagens, B, Produtos, Chrome/Volume/Secrets não alterados.
+- **Status:** commits no GitHub da `main`; CI, deploy Modal e teste real autenticado ainda não comprovados. Sem nova geração ou consumo de créditos nesta mudança. O backup final HIST_FLOW A+B permanece preservado.
+
 ## 24/11/2026 — Reparos HIST_FLOW: validação e publicação do executor isolado
 
 - **Executor Modal Histórias implantado:** [Deploy #45450170810](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45450170810) concluído com sucesso após testes da cópia fiel, integração e compilação. Aplicação `meu-vendedor-historia-flow`, gateway original e perfil Google isolados. Smoke HTTP sem Authorization confirmou proteção 401; nenhum vídeo real ou crédito foi utilizado. Gatilho temporário da branch para deploy removido após publicação, workflow restabelecido ao conteúdo da main.
