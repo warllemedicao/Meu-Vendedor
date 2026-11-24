@@ -12,6 +12,7 @@ VIDEO_EVENTS = frozenset({
     "story_video_tab_opened",
     "story_video_never_clicked",
     "story_video_never_verified",
+    "story_video_ratio_clicked",
     "story_video_ratio_verified",
     "story_video_back_to_agent",
     "story_video_back_to_composer",
@@ -240,13 +241,17 @@ async def configure_story_video_settings(page, prompt_control):
     video_scope = await _video_option_scope(video_title)
     ratio = await _option(video_scope, "9:16")
     other_ratio = await _option(video_scope, "16:9")
-    if await _confirmed_selected(ratio, other_ratio) is not True:
-        await show_red_click(page, ratio, "click_settings")
-        await ratio.click(timeout=4000)
-        await page.wait_for_timeout(200)
-        if await _confirmed_selected(ratio, other_ratio) is not True:
-            raise RuntimeError("flow_settings_missing_video_ratio")
-    record_event("story_video_ratio_verified")
+    # Click 9:16 explicitly as instructed, even if it already seems active.
+    await show_red_click(page, ratio, "click_settings")
+    await ratio.click(timeout=4000)
+    record_event("story_video_ratio_clicked")
+    for _ in range(8):
+        if await _confirmed_selected(ratio, other_ratio) is True:
+            record_event("story_video_ratio_verified")
+            break
+        await page.wait_for_timeout(250)
+    else:
+        raise RuntimeError("flow_settings_missing_video_ratio")
 
     # Two explicit back navigations, no Save (not present in the new UI).
     await _click_back(page, video_frame, video_title, show_red_click)
