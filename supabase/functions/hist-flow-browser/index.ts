@@ -18,7 +18,7 @@ Deno.serve(async req => {
     if (body.length > 4100000) return reply({ error: "payload_too_large" }, 413);
     const parsed = JSON.parse(body) as { action?: string; prompt?: string; images?: Array<{mime:string;data:string}>; imageRightsConfirmed?: boolean; generateConfirmed?: boolean; downloadConfirmed?: boolean };
     const action = parsed.action;
-    if (!["start", "status", "disconnect", "verify", "health", "run-test", "train-download", "video-file", "save"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
+    if (!["start", "status", "disconnect", "verify", "health", "run-test", "train-download", "video-file", "auto-status", "save"].includes(action || "")) return reply({ error: "invalid_action" }, 400);
     const endpoint = Deno.env.get("HIST_FLOW_EXECUTOR_URL") || "";
     const secret = Deno.env.get("HIST_FLOW_EXECUTOR_SECRET") || "";
     if (!/^https:\/\/[a-zA-Z0-9.-]+\.modal\.run\/control$/.test(endpoint) || secret.length < 32) return reply({ error: "hist_flow_not_configured" }, 503);
@@ -72,7 +72,23 @@ Deno.serve(async req => {
         bytes: typeof data.bytes === "number" && Number.isSafeInteger(data.bytes) && data.bytes > 0 ? data.bytes : 0,
       });
     }
-    if (action === "run-test") return reply({ stage: typeof data.stage === "string" && /^[a-z_]{3,48}$/.test(data.stage) ? data.stage : "executor", generated: data.generated === true, failed: data.failed === true, lastAction: typeof data.lastAction === "string" && /^click_[a-z_]{3,40}$/.test(data.lastAction) ? data.lastAction : null, ...(data.detail ? { detail: data.detail } : { detail: "test_not_executed" }), events: Array.isArray(data.events) ? data.events.slice(0, 80).filter(e => e && typeof e.code === "string").map(e => ({ code: e.code.slice(0, 64), ...(typeof e.at === "number" && Number.isInteger(e.at) ? { at: e.at } : {}), ...(typeof e.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}), ...(typeof e.images === "number" ? { images: e.images } : {}), ...(typeof e.verified === "boolean" ? { verified: e.verified } : {}), ...(typeof e.status === "string" ? { status: e.status.slice(0, 24) } : {}), ...(typeof e.expected === "number" ? { expected: e.expected } : {}), ...(typeof e.selectedExpected === "number" ? { selectedExpected: e.selectedExpected } : {}), ...(typeof e.attachmentMatches === "number" ? { attachmentMatches: e.attachmentMatches } : {}), ...(typeof e.visibleImages === "number" ? { visibleImages: e.visibleImages } : {}), ...(typeof e.referencesIncluded === "boolean" ? { referencesIncluded: e.referencesIncluded } : {}), ...(typeof e.referencesVerified === "boolean" ? { referencesVerified: e.referencesVerified } : {}), ...(typeof e.composerFound === "boolean" ? { composerFound: e.composerFound } : {}) })) : [] });
+    if (action === "auto-status") {
+      const states = new Set(["idle", "waiting", "checking", "downloading", "completed", "not_found", "failed", "cancelled"]);
+      const reasons = new Set(["not_started", "waiting_first_check", "checking", "still_processing",
+        "gallery_not_visible", "project_not_visible", "preview_not_openable", "editor_not_ready",
+        "editor_confirmed", "flow_try_again", "generation_expired", "generation_not_registered",
+        "readiness_probe_failed", "download_failed", "mp4_received_by_browser",
+        "check_limit_reached", "cancelled", "browser_closed"]);
+      return reply({
+        runId: typeof data.runId === "string" && /^[0-9a-f]{32}$/.test(data.runId) ? data.runId : "",
+        status: typeof data.status === "string" && states.has(data.status) ? data.status : "idle",
+        reason: typeof data.reason === "string" && reasons.has(data.reason) ? data.reason : "not_started",
+        attempt: typeof data.attempt === "number" && Number.isInteger(data.attempt) && data.attempt >= 0 && data.attempt <= 12 ? data.attempt : 0,
+        elapsedSeconds: typeof data.elapsedSeconds === "number" && Number.isInteger(data.elapsedSeconds) && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 240 ? data.elapsedSeconds : 0,
+        bytes: typeof data.bytes === "number" && Number.isSafeInteger(data.bytes) && data.bytes >= 0 ? data.bytes : 0,
+      });
+    }
+    if (action === "run-test") return reply({ autoStarted: data.autoStarted === true, autoRunId: typeof data.autoRunId === "string" && /^[0-9a-f]{32}$/.test(data.autoRunId) ? data.autoRunId : "", stage: typeof data.stage === "string" && /^[a-z_]{3,48}$/.test(data.stage) ? data.stage : "executor", generated: data.generated === true, failed: data.failed === true, lastAction: typeof data.lastAction === "string" && /^click_[a-z_]{3,40}$/.test(data.lastAction) ? data.lastAction : null, ...(data.detail ? { detail: data.detail } : { detail: "test_not_executed" }), events: Array.isArray(data.events) ? data.events.slice(0, 80).filter(e => e && typeof e.code === "string").map(e => ({ code: e.code.slice(0, 64), ...(typeof e.at === "number" && Number.isInteger(e.at) ? { at: e.at } : {}), ...(typeof e.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}), ...(typeof e.images === "number" ? { images: e.images } : {}), ...(typeof e.verified === "boolean" ? { verified: e.verified } : {}), ...(typeof e.status === "string" ? { status: e.status.slice(0, 24) } : {}), ...(typeof e.expected === "number" ? { expected: e.expected } : {}), ...(typeof e.selectedExpected === "number" ? { selectedExpected: e.selectedExpected } : {}), ...(typeof e.attachmentMatches === "number" ? { attachmentMatches: e.attachmentMatches } : {}), ...(typeof e.visibleImages === "number" ? { visibleImages: e.visibleImages } : {}), ...(typeof e.referencesIncluded === "boolean" ? { referencesIncluded: e.referencesIncluded } : {}), ...(typeof e.referencesVerified === "boolean" ? { referencesVerified: e.referencesVerified } : {}), ...(typeof e.composerFound === "boolean" ? { composerFound: e.composerFound } : {}) })) : [] });
     if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });
     if (action === "save") return reply({ active: data.active === true, loginSaved: data.loginSaved === true, cookieCount: data.cookieCount ?? 0 });
     if (action === "verify") return reply({ active: data.active === true, observed: data.observed ? { editor: data.observed.editor === true, loginRequired: data.observed.loginRequired === true, credits: typeof data.observed.credits === "number" ? data.observed.credits : null } : null });
