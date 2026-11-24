@@ -1,3 +1,12 @@
+## 24/11/2026 — Treinamento B isolado para baixar vídeo da biblioteca (sem gerar outro)
+
+- Resultado informado pelo responsável: o robô Histórias já gera vídeo, mas o download automático ainda falha. Objetivo atual é recuperar exatamente o treino separado de download de vídeo **já existente**, como no robô de Produtos, sem consumir créditos de geração.
+- Encontrado treinamento original em `browser-service/app.py` commit `fe614cf4` (ação `/session/video/train-download`) e rotina `flow_video_download.py` no commit `8e661568`. O controlador de Histórias preservou a função original, mas a ação antiga exigia `generation_watch.active/ready`, impedindo testes com vídeo da biblioteca anterior.
+- Branch de teste `feat/historias-treino-b-download-existente-20261124`: criado apenas `story_download_training_b.py`, nova rota privada e ação `train-download` em `compat_control.py`, passagem JWT Supabase na Edge `hist-flow-browser` e botão separado na interface Histórias. Confirmar explicitamente antes de baixar. O teste não envia prompts, imagens, nem clica em Gerar; reutiliza a seleção de vídeo/editor/download/720p original e exige um MP4 novo concluído no Chrome.
+- Nunca alterar `app.py`, `flow_references/single_image.py`, `two_images.py`, `three_images.py`, `flow_video_download.py`, robô de Produtos, cookies, login, Secrets, usuário dono ou volume. Backup principal permanece na branch `backup/historia-flow-geracao-confirmada-20261124` commit `18bb8edb0146dabea94c78ca11ca60a8ec676b26`.
+- Estado **não concluído** até testes/CI, deploy isolado Modal, deploy Edge Supabase e Cloudflare, e teste de download autenticado. Não afirmar que vídeo baixou nem que foi entregue à biblioteca Meu Vendedor. O arquivo `historico.md` existente possuía versões históricas; esta entrada prevalece só como descrição do teste atual, não substitui logs.
+- Regra AGENTS: 62 documentos Markdown identificados; leitura integral geral não concluída, incluindo `historico.md` extenso. Antes de outras mudanças amplas, completar leitura dos documentos pendentes.
+
 ## 23/11/2026 — Correção estritamente sequencial das configurações do Google Flow de Histórias
 
 - Usuário identificou falha real `flow_settings_panel_not_found` às 21h38 após upload/inclusão de três imagens e clique no ícone de configurações; a interface nova divide o menu em `Configurações do agente` e `Padrões de vídeo` e não apresenta mais o painel único com botão `Salvar`. O código treinado original procurava precisamente o painel antigo e falhava antes de chegar à proporção.

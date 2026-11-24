@@ -8,6 +8,7 @@ on:
       - fix/hist-flow-409-click-trace-20261123
       - fix/historias-restore-before-settings-403
       - fix/historias-nunca-video-ratio-20261123
+      - feat/historias-treino-b-download-existente-20261124
   workflow_dispatch:
 permissions:
   contents: read

@@ -60,3 +60,15 @@ Em 23/11/2026, GitHub Actions `45274711108` concluiu o deploy da função `gatew
 - Testes simulam falha antes de localizar o botão, erro de navegação depois de marcar clique, e sanitização de mensagens potencialmente sensíveis. Código treinado, módulos `single_image.py`, `two_images.py`, `three_images.py`, perfis Google e Produto mantidos.
 - Evidência externa: Supabase `hist-flow-browser` retornou HTTP 502 em 23/11/2026 22:48:33Z, após resposta 200 às 22:47:35Z. Os logs do Supabase não identificam qual seletor falhou; a instrumentação detalhada ainda depende de novo teste controlado na conta autorizada.
 - Estado de entrega: código em branch `fix/hist-flow-409-click-trace-20261123`; não considerar implementado/publicado antes dos workflows de CI, deploy do Modal isolado, função Supabase e frontend Cloudflare. Nenhuma geração foi iniciada nesta correção.
+
+## Treinamento B independente (24/11/2026, implementação em branch)
+
+O robô de Histórias já possui a cópia imutável do treinamento original em `flow_video_download.py`. Para recuperar o teste com vídeo pronto sem depender de `generation_watch`, foi criado o adaptador **independente** `story_download_training_b.py` e a ação protegida `train-download` na ponte `compat_control.py`.
+
+A nova opção da interface chama `hist-flow-browser` com `downloadConfirmed: true` somente após confirmação explícita. Ela não envia prompt, referências, imagens nem solicita geração. Exige navegador de Histórias ativo, conta proprietária válida, exatamente uma aba de projeto Google Flow e vídeo existente; o treinamento original abre o primeiro vídeo visível, procura o download no editor, seleciona 720p e verifica que um MP4 novo apareceu em Downloads.
+
+**Importante:** o teste de download não guarda automaticamente o MP4 na biblioteca do Meu Vendedor, apenas confirma sua chegada ao Chrome. Para transferência e associação ao roteiro será necessário trabalho posterior, separado e autorizado. O treino de geração, o perfil Google, o Secret, `app.py`, `flow_references/` e o `flow_video_download.py` original não foram alterados.
+
+Origem histórica: `browser-service/app.py` no commit `fe614cf41ede9bc4875216ffd16381864ffce873`, rota `/session/video/train-download`, e `flow_video_download.py` no commit `8e661568685358f4ec25d91eaa645119407076e2`. A versão atual havia bloqueado treino independente exigindo `generation_watch.active/ready`; a nova ação bypassa **somente essa dependência da geração**, sem contornar login nem autorização de usuário.
+
+A execução end-to-end do download ainda **não foi comprovada**; verificar testes, publicação Supabase, Modal e frontend, e depois realizar teste supervisionado com MP4 previamente concluído. Nenhuma geração de vídeo foi feita por esta mudança.
