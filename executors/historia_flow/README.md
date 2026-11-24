@@ -72,3 +72,11 @@ A nova opção da interface chama `hist-flow-browser` com `downloadConfirmed: tr
 Origem histórica: `browser-service/app.py` no commit `fe614cf41ede9bc4875216ffd16381864ffce873`, rota `/session/video/train-download`, e `flow_video_download.py` no commit `8e661568685358f4ec25d91eaa645119407076e2`. A versão atual havia bloqueado treino independente exigindo `generation_watch.active/ready`; a nova ação bypassa **somente essa dependência da geração**, sem contornar login nem autorização de usuário.
 
 A execução end-to-end do download ainda **não foi comprovada**; verificar testes, publicação Supabase, Modal e frontend, e depois realizar teste supervisionado com MP4 previamente concluído. Nenhuma geração de vídeo foi feita por esta mudança.
+
+## Atualização 24/11/2026 — sincronização com executor de Histórias publicado
+
+A última integração A+B implantada em Modal foi recuperada do commit `4f8d4c15727b908908324adb70de7b7110c5c43b` porque o arquivo `compat_control.py` da main estava em versão anterior e a main não tinha `story_auto_chain.py` e o seletor B adicional. A integração `run-test` e `scene-generate` chama o mesmo `/session/stage` treinado; somente `scene-generate` aguarda quatro segundos extras antes do clique Gerar, por exigência de produto, além de incluir controle de tarefa e desligamento automático.
+
+No reparo, o navegador é considerado encerrado apenas após confirmação explícita `/session/status running=false`. Ambas as chamadas registram métricas seguras de viewport, zoom e quantidade de abas antes da busca do controle Gerar, sem registrar prompts ou dados de conta. `app.py`, `flow_references` e `flow_video_download.py` continuam sem alteração.
+
+Validações: [CI #45449668886](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45449668886) e [deploy Modal #45450170810](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/45450170810) concluídos com sucesso, sem consumir créditos de vídeo. A falha `flow_generate_button_unverified` ainda exige diagnóstico visual/telemetria em uma execução real; deploy não é prova de geração bem-sucedida.
