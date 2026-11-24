@@ -200,6 +200,61 @@ async def _open_completed_video(page, event, show_click, diagnostic):
         raise RuntimeError("flow_video_editor_not_open") from None
 
 
+async def _conclude_editor_after_mp4(page, show_click, diagnostic):
+    """Click only the exposed right-hand part of Flow's Concluir button.
+
+    Chrome's native download bubble can cover the label/left edge, so
+    avoid the center of the button and never click any downloaded file.
+    """
+    diagnostic.update({"stage": "find_conclude_button",
+                       "reason": "conclude_button_not_verified"})
+    matches = []
+    for frame in page.frames[:8]:
+        try:
+            buttons = frame.get_by_role(
+                "button", name=re.compile(r"^\\s*(?:Concluir|Finish|Done)\\s*$", re.I)
+            )
+            for i in range(min(await buttons.count(), 4)):
+                control = buttons.nth(i)
+                if not await control.is_visible() or not await control.is_enabled():
+                    continue
+                rect = await control.bounding_box()
+                if not rect:
+                    continue
+                # Flow editor header only, not Chrome downloads, timeline, or cards.
+                viewport = page.viewport_size or {"width": 1280, "height": 800}
+                if not (35 <= rect["width"] <= 180 and 18 <= rect["height"] <= 75
+                        and 0 <= rect["y"] <= 135
+                        and rect["x"] > viewport["width"] * .63):
+                    continue
+                matches.append((control, rect))
+        except Exception:
+            continue
+    diagnostic["concludeCandidates"] = len(matches)
+    if len(matches) != 1:
+        raise RuntimeError("flow_video_finish_control_not_unique")
+
+    button, rect = matches[0]
+    # Right/lower exposed portion indicated by the screenshot arrow.
+    position = {"x": rect["width"] * .87, "y": rect["height"] * .68}
+    diagnostic.update({"stage": "click_conclude", "reason": "conclude_pending",
+                       "concludeX": round(rect["x"] + position["x"]),
+                       "concludeY": round(rect["y"] + position["y"])})
+    await button.click(trial=True, position=position, timeout=3500)
+    await show_click(page, button, "click_video_conclude", position=position)
+    await button.click(position=position, timeout=3500)
+    try:
+        await page.wait_for_url(
+            re.compile(r"^https://flow\\.google\\.com/project/[^/]+/?(?:[?#].*)?$"),
+            timeout=12000
+        )
+    except Exception:
+        diagnostic["reason"] = "editor_did_not_close"
+        raise RuntimeError("flow_video_finish_not_confirmed") from None
+    diagnostic.update({"stage": "concluded", "reason": "editor_closed",
+                       "editorConcluded": True})
+
+
 async def download_existing_video(page, before_ids, finished_mp4_files, event, show_click, diagnostic):
     diagnostic.update({"stage": "start", "reason": "started", "videoCandidates": 0,
                        "toolbarCandidates": 0, "resolutionCandidates": 0,
@@ -281,8 +336,10 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
         await asyncio.sleep(0.5)
         new_files = [item for item in finished_mp4_files() if item["id"] not in before_ids]
         if len(new_files) == 1:
-            diagnostic.update({"stage": "completed", "reason": "mp4_confirmed"})
+            diagnostic.update({"stage": "mp4_confirmed", "reason": "download_complete"})
             event("video_download_detected")
+            await _conclude_editor_after_mp4(page, show_click, diagnostic)
+            diagnostic.update({"stage": "completed", "reason": "mp4_and_editor_confirmed"})
             return {key: new_files[0][key] for key in ("id", "name", "bytes", "modifiedAt")}
         if len(new_files) > 1:
             raise RuntimeError("flow_video_download_control_not_unique")
