@@ -34,11 +34,27 @@ Deno.serve(async req => {
       return reply({ error: "hist_flow_executor_unavailable", executorStatus: response.status, ...(detail ? { executorDetail: detail } : {}) }, 502);
     }
     const data = await response.json() as { events?: Array<{code:string;at?:number;reason?:string;images?:number;project?:boolean;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean;visibleImages?:number}>; stage?: string; downloaded?: boolean; bytes?: number; generated?: boolean; failed?: boolean; lastAction?: string | null; detail?: string; active?: boolean; liveViewUrl?: string; expires?: number; loginSaved?: boolean; cookieCount?: number; ready?: boolean; generationReady?: boolean; observed?: { editor?: boolean; loginRequired?: boolean; credits?: number | null } };
-    if (action === "train-download") return reply({
-      downloaded: data.downloaded === true,
-      stage: data.stage === "completed" ? "completed" : "unknown",
-      bytes: typeof data.bytes === "number" && Number.isSafeInteger(data.bytes) && data.bytes > 0 ? data.bytes : 0,
-    });
+    if (action === "train-download") {
+      const raw = (data as typeof data & { failed?: boolean; error?: string; diagnostic?: Record<string, unknown> }).diagnostic;
+      const stages = new Set(["initializing", "start", "project_check", "find_video_preview", "click_video_preview", "wait_for_editor", "editor_check", "editor_open", "find_download_button", "find_720p", "wait_for_mp4", "mp4_confirmed", "find_conclude_button", "click_conclude", "concluded", "completed", "unknown"]);
+      const reasons = new Set(["started", "verified", "mp4_not_confirmed", "download_complete", "conclude_button_not_verified", "conclude_pending", "finish_target_covered", "editor_did_not_close", "editor_closed", "mp4_and_editor_confirmed", "download_timeout", "resolution_not_verified", "unknown"]);
+      const diagnostic = {
+        stage: typeof raw?.stage === "string" && stages.has(raw.stage) ? raw.stage : "unknown",
+        reason: typeof raw?.reason === "string" && reasons.has(raw.reason) ? raw.reason : "unknown",
+        ...Object.fromEntries(["concludeX", "concludeY", "concludeCandidates"].filter(k => Number.isInteger(raw?.[k]) && (raw?.[k] as number) >= 0 && (raw?.[k] as number) <= 10000).map(k => [k, raw?.[k]])),
+        ...Object.fromEntries(["resolutionClicked", "clickTrialPassed", "clickDispatched", "targetVerified", "editorConcluded"].map(k => [k, raw?.[k] === true])),
+      };
+      const failCodes = new Set(["flow_video_download_failed", "flow_video_project_not_unique", "flow_video_download_control_not_unique", "flow_video_download_not_started", "flow_video_not_unique", "flow_video_editor_not_open", "flow_native_download_behavior_unverified", "flow_video_finish_control_not_unique", "flow_video_finish_not_confirmed"]);
+      const errorCode = (data as typeof data & { error?: string }).error;
+      return reply({
+        downloaded: data.downloaded === true,
+        failed: (data as typeof data & { failed?: boolean }).failed === true,
+        stage: diagnostic.stage,
+        diagnostic,
+        ...(typeof errorCode === "string" && failCodes.has(errorCode) ? { error: errorCode } : {}),
+        bytes: typeof data.bytes === "number" && Number.isSafeInteger(data.bytes) && data.bytes > 0 ? data.bytes : 0,
+      });
+    }
     if (action === "run-test") return reply({ stage: typeof data.stage === "string" && /^[a-z_]{3,48}$/.test(data.stage) ? data.stage : "executor", generated: data.generated === true, failed: data.failed === true, lastAction: typeof data.lastAction === "string" && /^click_[a-z_]{3,40}$/.test(data.lastAction) ? data.lastAction : null, ...(data.detail ? { detail: data.detail } : { detail: "test_not_executed" }), events: Array.isArray(data.events) ? data.events.slice(0, 80).filter(e => e && typeof e.code === "string").map(e => ({ code: e.code.slice(0, 64), ...(typeof e.at === "number" && Number.isInteger(e.at) ? { at: e.at } : {}), ...(typeof e.reason === "string" ? { reason: e.reason.slice(0, 64) } : {}), ...(typeof e.images === "number" ? { images: e.images } : {}), ...(typeof e.verified === "boolean" ? { verified: e.verified } : {}), ...(typeof e.status === "string" ? { status: e.status.slice(0, 24) } : {}), ...(typeof e.expected === "number" ? { expected: e.expected } : {}), ...(typeof e.selectedExpected === "number" ? { selectedExpected: e.selectedExpected } : {}), ...(typeof e.attachmentMatches === "number" ? { attachmentMatches: e.attachmentMatches } : {}), ...(typeof e.visibleImages === "number" ? { visibleImages: e.visibleImages } : {}), ...(typeof e.referencesIncluded === "boolean" ? { referencesIncluded: e.referencesIncluded } : {}), ...(typeof e.referencesVerified === "boolean" ? { referencesVerified: e.referencesVerified } : {}), ...(typeof e.composerFound === "boolean" ? { composerFound: e.composerFound } : {}) })) : [] });
     if (action === "health") return reply({ ready: data.ready === true, generationReady: data.generationReady === true });
     if (action === "save") return reply({ active: data.active === true, loginSaved: data.loginSaved === true, cookieCount: data.cookieCount ?? 0 });
