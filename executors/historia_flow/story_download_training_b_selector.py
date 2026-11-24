@@ -348,10 +348,12 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
     await asyncio.sleep(1.6)
     await options.first.click(timeout=3500)
     print("mv_video_resolution_click_confirmed " + json.dumps({"x": round(option_center), "y": round(option_y)}), flush=True)
-    # This is the last click. No follow-up click is issued to download.
-    await asyncio.sleep(CLICK_OBSERVATION_SECONDS)
+    # Flow renders its editor controls asynchronously after choosing 720p.
+    # Let the Chrome downloads UI settle before looking for "Concluir".
+    # This delay must occur AFTER the 720p click, even for very fast MP4s.
     diagnostic.update({"stage": "wait_for_mp4", "resolutionClicked": True,
                        "reason": "mp4_not_confirmed"})
+    await asyncio.sleep(6.0)
 
     # Verify a finished new MP4; the download directory excludes .crdownload.
     for _ in range(50):
