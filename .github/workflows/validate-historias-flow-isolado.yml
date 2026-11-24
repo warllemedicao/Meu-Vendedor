@@ -7,6 +7,7 @@ on:
       - fix/historias-embedded-viewer-home-20261123
       - fix/hist-flow-409-click-trace-20261123
       - fix/historias-restore-before-settings-403
+      - fix/historias-nunca-video-ratio-20261123
   workflow_dispatch:
 permissions:
   contents: read
