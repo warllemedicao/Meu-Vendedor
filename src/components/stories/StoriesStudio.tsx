@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
+import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -114,6 +115,17 @@ export function StoriesStudio() {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
   const [storyClipUrls, setStoryClipUrls] = useState<Record<number, string>>({});
+  const [flowReady, setFlowReady] = useState(false);
+  const [flowOpening, setFlowOpening] = useState(false);
+  const [flowSubmitting, setFlowSubmitting] = useState(false);
+  const [flowJob, setFlowJob] = useState<FlowSceneJob | null>(null);
+  const [flowStatusError, setFlowStatusError] = useState("");
+  const [viewingFlowScene, setViewingFlowScene] = useState<number | null>(null);
+  const flowSaveRef = useRef<string | null>(null);
+  const flowSubmitRef = useRef(false);
+  const flowCurrentProjectRef = useRef<string | null>(null);
+  const flowRefreshRef = useRef<(id: string) => Promise<void>>(async () => {});
+
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sceneProgress, setSceneProgress] = useState("");
