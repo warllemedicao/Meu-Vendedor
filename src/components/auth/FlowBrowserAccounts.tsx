@@ -147,20 +147,47 @@ export function FlowBrowserAccounts() {
     setBusy(true);
     setRobotLog(["Treinamento B iniciado", "Procurando vídeo concluído no projeto aberto…"]);
     setMessage("Testando download 720p do vídeo existente, sem gerar outro.");
+    type ClickDiagnostic = {
+      stage?: string; reason?: string; concludeX?: number; concludeY?: number;
+      concludeCandidates?: number; resolutionClicked?: boolean;
+      clickTrialPassed?: boolean; clickDispatched?: boolean;
+      targetVerified?: boolean; editorConcluded?: boolean;
+    };
+    type DownloadResponse = {
+      downloaded?: boolean; failed?: boolean; stage?: string; bytes?: number;
+      error?: string; executorStatus?: number; executorDetail?: string;
+      diagnostic?: ClickDiagnostic;
+    };
     try {
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{
-        downloaded?: boolean; stage?: string; bytes?: number; error?: string;
-        executorStatus?: number; executorDetail?: string;
-      }>("hist-flow-browser", { body: { action: "train-download", downloadConfirmed: true } });
+      const { data, error } = await supabase.functions.invoke<DownloadResponse>("hist-flow-browser", {
+        body: { action: "train-download", downloadConfirmed: true }
+      });
       let result = data;
       if (error && "context" in error && error.context instanceof Response) {
-        try { result = await error.context.clone().json() as typeof data; } catch { /* Preserve original error. */ }
+        try { result = await error.context.clone().json() as DownloadResponse; }
+        catch { /* Preserve original error. */ }
       }
-      if (error || !result || result.error || !result.downloaded) {
-        throw new Error((result?.executorDetail || result?.error || "Download não confirmado.") +
-          (result?.executorStatus ? " (Modal HTTP " + result.executorStatus + ")" : ""));
+      const d = result?.diagnostic;
+      const debugLines = d ? [
+        "Etapa do robô: " + (d.stage || "não identificada"),
+        "Motivo técnico: " + (d.reason || "não identificado"),
+        "Botões Concluir encontrados: " + (d.concludeCandidates ?? "não verificado"),
+        "Alvo do clique: " + (d.concludeX !== undefined && d.concludeY !== undefined ? "X=" + d.concludeX + ", Y=" + d.concludeY : "não calculado"),
+        "720p acionado: " + (d.resolutionClicked ? "sim" : "não confirmado"),
+        "Alvo DOM verificado: " + (d.targetVerified ? "sim" : "não confirmado"),
+        "Teste de clique aprovado: " + (d.clickTrialPassed ? "sim" : "não confirmado"),
+        "Clique Concluir enviado: " + (d.clickDispatched ? "sim" : "não confirmado"),
+        "Editor fechado: " + (d.editorConcluded ? "sim" : "não confirmado"),
+      ] : ["Diagnóstico detalhado indisponível: confira a publicação da função Supabase e do Modal."];
+      setRobotLog(current => [...current, ...debugLines]);
+      if (error || !result || result.error || !result.downloaded || result.failed) {
+        const reason = (result?.executorDetail || result?.error || "Download ou conclusão não confirmados.") +
+          (result?.executorStatus ? " (Modal HTTP " + result.executorStatus + ")" : "");
+        setRobotLog(current => [...current, "Treinamento B interrompido: " + reason]);
+        setMessage("Treinamento B: " + reason);
+        return;
       }
       setRobotLog(current => [...current,
         "Download MP4 confirmado: " + result.bytes + " bytes.",
@@ -168,7 +195,7 @@ export function FlowBrowserAccounts() {
       setMessage("Treinamento B concluiu o download do vídeo existente em 720p.");
     } catch (e) {
       const reason = e instanceof Error ? e.message : "Falha desconhecida";
-      setRobotLog(current => [...current, "Download não confirmado: " + reason]);
+      setRobotLog(current => [...current, "Falha de comunicação: " + reason]);
       setMessage("Treinamento B: " + reason);
     } finally {
       setBusy(false);
