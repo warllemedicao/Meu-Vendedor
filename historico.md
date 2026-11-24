@@ -1,3 +1,10 @@
+## 24/11/2026 — Ajuste fino Concluir pela referência do canto do editor
+
+- Usuário marcou novamente o trecho visível “ncluir” à direita da janela nativa de downloads do Chrome e indicou deslocamento mínimo **para a direita e para baixo**.
+- No seletor **isolado do Treinamento B de Histórias** `story_download_training_b_selector.py`, o clique passou de `(largura - 9px, altura × 0,40)` para **`(largura - 6px, altura × 0,48)`**. Diferença: +3px horizontal e +8% da altura do botão (cerca de 2,9px quando altura=36px). Ponto baseado no retângulo real do botão no editor, não nas coordenadas globais da captura.
+- `tests/test_story_download_conclude.py` atualizado para a mesma posição. Comentário em `story_download_training_b.py` alinhado para acionar o workflow isolado de Modal. Sem mudanças no clique inicial, download 720p, upload de referências, Produtos, login ou secrets.
+- Commits: `a7a16bd5`, `d7d81670`, `3f50f935`. A publicação e o clique real precisam de confirmação independente. Não foi gerado vídeo novo. Inventário de 62 arquivos Markdown conhecido; leitura integral não concluída nesta sessão.
+
 ## 24/11/2026 — Ajuste fino do clique Concluir: acima e à direita
 
 - Após o teste anterior, o usuário confirmou que o clique estava próximo, porém ainda deslocado, e solicitou mover um pouco **para cima e para a direita**.
