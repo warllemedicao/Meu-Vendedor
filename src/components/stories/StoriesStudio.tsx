@@ -645,6 +645,7 @@ export function StoriesStudio() {
     } catch (cause) {
       setFlowReady(false);
       setFlowJob(null);
+      setFlowViewerUrl(""); // Remove stale/black remote window after failure.
       addFlowLog("Falha na solicitação de geração: " + (cause instanceof Error ? cause.message : "unknown"));
       setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "unknown"));
     } finally {
@@ -735,6 +736,7 @@ export function StoriesStudio() {
             if (finishError || !done?.closed) throw new Error(done?.error || "browser_close_failed");
             if (!disposed) {
               setFlowReady(false);
+              setFlowViewerUrl("");
               setFlowStatusError("");
               if (flowCurrentProjectRef.current === data.projectId)
                 void flowRefreshRef.current(data.projectId);
@@ -750,6 +752,7 @@ export function StoriesStudio() {
             }).catch(() => undefined);
             if (!disposed) {
               setFlowReady(false);
+              setFlowViewerUrl("");
               addFlowLog("Erro na transferência do MP4: " + (cause instanceof Error ? cause.message : "video_transfer_failed"));
               setFlowStatusError(flowErrorMessage(
                 cause instanceof Error ? cause.message : "video_transfer_failed"));
@@ -768,6 +771,7 @@ export function StoriesStudio() {
           }
         } else if (data.status === "failed" || data.status === "closing_failed") {
           setFlowReady(false);
+          setFlowViewerUrl("");
           setFlowStatusError(flowErrorMessage(data.reason));
         }
       } finally { checking = false; }
