@@ -189,8 +189,10 @@ def register_compat(api, profile_volume, owner_dir=None):
                         # DOM target, never a fixed X/Y or blind click.
                         from story_generate_locator import click_story_generate_fallback
                         page = args[0] if args else kwargs.get("page")
+                        prompt_control = args[1] if len(args) > 1 else kwargs.get("prompt_control")
                         return await click_story_generate_fallback(
-                            page, trained.record_event, trained.show_red_click
+                            page, trained.record_event, trained.show_red_click,
+                            prompt_control=prompt_control
                         )
                 trained.click_flow_generate = observed_generate
 
