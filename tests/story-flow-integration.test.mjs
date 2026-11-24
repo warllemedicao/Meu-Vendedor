@@ -61,6 +61,7 @@ test('Manual ENCERRAR closes the Histórias Chrome and acknowledges only failed 
   assert.match(backend, /await modal\("disconnect"/);
   assert.match(backend, /await modal\("status"/);
   assert.match(backend, /stopped\.active !== false/);
+  assert.match(backend, /job.status === "closing_failed"\)\s*return ok\(safeJob\(job, "closing_failed", "browser_close_failed"\)\)/);
   assert.match(backend, /if \(updateError \|\| !updated\)/);
   assert.match(backend, /Preserve the original error_code/);
 });
