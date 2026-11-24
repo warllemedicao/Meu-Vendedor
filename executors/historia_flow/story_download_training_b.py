@@ -2,6 +2,9 @@
 # Deploy: Concluir exige texto exato e posição no cabeçalho superior direito após 6s de espera.
 
 import json
+import os
+import pathlib
+import time
 from fastapi import HTTPException
 from playwright.async_api import async_playwright
 
@@ -55,7 +58,15 @@ async def train_existing_library_video():
                         browser_service.record_event,
                         browser_service.show_red_click, diagnostic
                     )
+                    # Keep only the opaque HMAC identity. Never expose the
+                    # local filesystem path, Chrome profile or downloaded name.
+                    marker = pathlib.Path("/data/browser/historia-last-video.json")
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    fd = os.open(str(marker), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+                    with os.fdopen(fd, "w", encoding="ascii") as handle:
+                        json.dump({"id": result["id"], "at": int(time.time())}, handle)
                     return {"downloaded": True, "concluded": True, "failed": False,
+                            "videoAvailable": True,
                             "bytes": result["bytes"], "diagnostic": safe_diagnostic(diagnostic)}
                 finally:
                     await browser.close()  # Detach CDP; leave Chrome running.
