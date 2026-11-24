@@ -517,6 +517,8 @@ export function StoriesStudio() {
     }
     flowSubmitRef.current = true;
     setFlowSubmitting(true);
+    setFlowJob({ jobId: "pending", projectId: project.id, sceneNumber,
+      status: "starting", startedAt: new Date().toISOString() });
     setFlowStatusError("");
     try {
       const client = getSupabase();
@@ -541,6 +543,7 @@ export function StoriesStudio() {
       setMessage("Geração da cena " + sceneNumber + " iniciada.");
     } catch (cause) {
       setFlowReady(false);
+      setFlowJob(null);
       setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "unknown"));
     } finally {
       flowSubmitRef.current = false;
