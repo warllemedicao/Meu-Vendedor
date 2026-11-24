@@ -16,7 +16,7 @@ async def train_existing_library_video():
     diagnostic = {"stage": "initializing"}
     async with browser_service.lock:
         try:
-            from flow_video_download import download_existing_video
+            from story_download_training_b_selector import download_existing_video
             async with async_playwright() as pw:
                 browser = await pw.chromium.connect_over_cdp(
                     "http://127.0.0.1:9222", timeout=10000
