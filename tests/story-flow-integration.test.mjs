@@ -86,3 +86,16 @@ test('Histórias hides historical failures per visit and shows same Chrome and p
   assert.match(p, /Math\.min\(82/);
   assert.match(backend, /flow_generate_button_unverified/);
 });
+
+test('Histórias uses the same trusted Modal viewer host regex as Redes', async () => {
+  const studioCode = await readFile(studio, 'utf8');
+  const redesCode = await readFile(new URL('../src/components/auth/FlowBrowserAccounts.tsx', import.meta.url), 'utf8');
+  const pick = code => code.match(/\/\^\(\[a-z0-9-\]\+.*?\$\/\.test\(url\.hostname\)/)?.[0];
+  assert.ok(pick(studioCode), 'Histórias must validate the Modal viewer host');
+  assert.equal(pick(studioCode), pick(redesCode), 'Use exactly the same host allowlist as Redes');
+  const hostname = 'proelite-gil4--meu-vendedor-historia-flow-gateway.us-east.modal.run';
+  const regex = /^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/;
+  assert.equal(regex.test(hostname), true);
+  assert.equal(regex.test('malicious-modal.run.evil.invalid'), false);
+  assert.equal(regex.test('example.com'), false);
+});
