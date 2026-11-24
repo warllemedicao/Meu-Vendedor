@@ -1,9 +1,12 @@
 """Compatibility-only HTTP control layer. Never modify the trained app.py routines."""
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import re
+import time
+import uuid
 from pathlib import Path
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, FileResponse
@@ -81,6 +84,14 @@ def stage_diagnostic(code, events):
 def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
     owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
+    # One private in-process job per authenticated owner; no video URLs exposed.
+    auto_job = {"status": "idle", "attempt": 0, "reason": "not_started"}
+    auto_task = None
+
+    def auto_snapshot():
+        return {key: auto_job[key] for key in
+                ("runId", "status", "attempt", "elapsedSeconds", "reason", "bytes")
+                if key in auto_job}
 
     @api.post("/session/video/train-existing")
     async def train_existing(request: Request):
@@ -132,6 +143,7 @@ def register_compat(api, profile_volume, owner_dir=None):
 
     @api.post("/control")
     async def story_control(request: Request):
+        nonlocal auto_job, auto_task
         if len(secret) < 32 or not hmac.compare_digest(
             request.headers.get("authorization", ""), "Bearer " + secret
         ):
@@ -146,7 +158,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not isinstance(body, dict):
             raise HTTPException(400, "invalid_request")
         action, key = body.get("action"), body.get("userKey")
-        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download", "video-file"):
+        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download", "video-file", "auto-status"):
             raise HTTPException(400, "invalid_action")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             raise HTTPException(400, "invalid_user_key")
@@ -169,6 +181,8 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not hmac.compare_digest(saved, digest):
             raise HTTPException(403, "hist_flow_owner_mismatch")
 
+        if action == "auto-status":
+            return auto_snapshot()
         if action == "health":
             result = await native("GET", "/health")
             return {"ready": bool(result.get("configured")), "generationReady": bool(result.get("ready"))}
@@ -183,6 +197,9 @@ def register_compat(api, profile_volume, owner_dir=None):
                 raise HTTPException(503, "view_ticket_unavailable")
             return {"active": True, "liveViewUrl": origin + "/view#" + token}
         if action in ("disconnect", "save"):
+            if auto_task is not None and not auto_task.done():
+                auto_task.cancel()
+                auto_job.update({"status": "cancelled", "reason": "browser_closed"})
             await native("POST", "/session/stop")
             if action == "save":
                 return {"active": False, "loginSaved": True, "cookieCount": 0}
@@ -270,7 +287,42 @@ def register_compat(api, profile_volume, owner_dir=None):
                     "lastAction": last_action,
                 }
             submitted = staged.get("generationStarted") is True
+            auto_started = False
+            run_id = ""
+            # Start only when the original Generate click was dispatched.
+            # Do not turn staged-only drafts into download jobs.
+            if submitted and last_action == "click_generate":
+                import app as browser_service
+                watch = browser_service.generation_watch
+                started_at = watch.get("startedAt")
+                if (watch.get("active") is True and
+                        isinstance(started_at, (float, int)) and
+                        started_at > 0 and
+                        isinstance(watch.get("projectUrl"), str) and
+                        watch["projectUrl"].startswith("https://flow.google.com/project/")):
+                    from story_auto_chain import monitor_generated_video
+                    if auto_task is not None and not auto_task.done():
+                        auto_task.cancel()
+                    run_id = uuid.uuid4().hex
+                    auto_job = {"runId": run_id, "status": "waiting",
+                                "attempt": 0, "elapsedSeconds": 0,
+                                "reason": "waiting_first_check"}
+
+                    def is_current():
+                        return auto_job.get("runId") == run_id
+
+                    async def check_ready():
+                        return await native("GET", "/session/video/generated-ready")
+
+                    async def download_new_video():
+                        return await native("POST", "/session/video/train-existing", {})
+
+                    auto_task = asyncio.create_task(monitor_generated_video(
+                        auto_job, started_at=started_at, is_current=is_current,
+                        check_ready=check_ready, download_new_video=download_new_video))
+                    auto_started = True
             return {
+                "autoStarted": auto_started, "autoRunId": run_id,
                 "stage": "generation" if submitted else "references",
                 "generated": False,
                 "failed": False,
