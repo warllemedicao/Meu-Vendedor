@@ -1,5 +1,5 @@
 """Treinamento B isolado: baixar um video concluido da biblioteca sem gerar outro."""
-# Deploy: usa seletor isolado com clique Concluir em 50% da altura do botao.
+# Deploy: usa seletor isolado no trecho visivel 'ncluir', a 16px da borda direita.
 
 import json
 from fastapi import HTTPException
