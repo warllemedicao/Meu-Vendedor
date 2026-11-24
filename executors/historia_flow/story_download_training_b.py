@@ -7,6 +7,7 @@ ALLOWED = frozenset({
     "flow_video_project_not_unique", "flow_video_download_control_not_unique",
     "flow_video_download_not_started", "flow_video_not_unique",
     "flow_video_editor_not_open", "flow_native_download_behavior_unverified",
+    "flow_video_finish_control_not_unique", "flow_video_finish_not_confirmed",
 })
 
 async def train_existing_library_video():
@@ -38,7 +39,7 @@ async def train_existing_library_video():
                         browser_service.record_event,
                         browser_service.show_red_click, diagnostic
                     )
-                    return {"downloaded": True, "stage": "completed",
+                    return {"downloaded": True, "concluded": True, "stage": "completed",
                             "bytes": result["bytes"]}
                 finally:
                     await browser.close()  # Detach CDP; leave Chrome running.
