@@ -236,7 +236,7 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
 
     button, rect = matches[0]
     # Right/lower exposed portion indicated by the screenshot arrow.
-    position = {"x": rect["width"] * .87, "y": rect["height"] * .68}
+    position = {"x": rect["width"] * .87, "y": rect["height"] * .50}
     diagnostic.update({"stage": "click_conclude", "reason": "conclude_pending",
                        "concludeX": round(rect["x"] + position["x"]),
                        "concludeY": round(rect["y"] + position["y"])})
