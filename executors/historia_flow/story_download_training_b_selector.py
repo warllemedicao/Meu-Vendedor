@@ -235,11 +235,28 @@ async def _conclude_editor_after_mp4(page, show_click, diagnostic):
         raise RuntimeError("flow_video_finish_control_not_unique")
 
     button, rect = matches[0]
-    # Right/lower exposed portion indicated by the screenshot arrow.
-    position = {"x": rect["width"] * .87, "y": rect["height"] * .50}
+    # The native Chrome downloads bubble covers the LEFT portion of this
+    # Flow button. The screenshot shows only the final "ncluir" on its right.
+    # Aim 16px inward from the RIGHT edge, at mid-height; do not aim at
+    # the bubble, its "Done" text, or a downloaded MP4.
+    position = {"x": rect["width"] - 16, "y": rect["height"] * .50}
+    if position["x"] <= 0:
+        raise RuntimeError("flow_video_finish_control_not_unique")
     diagnostic.update({"stage": "click_conclude", "reason": "conclude_pending",
                        "concludeX": round(rect["x"] + position["x"]),
-                       "concludeY": round(rect["y"] + position["y"])})
+                       "concludeY": round(rect["y"] + position["y"]),
+                       "concludeTarget": "right_visible_ncluir"})
+    # Verify DOM hit-testing before dispatch; native Chrome popovers are not
+    # represented in document.elementFromPoint, hence the right-edge target.
+    target_valid = await button.evaluate("""(element, position) => {
+        const box=element.getBoundingClientRect();
+        const x=box.left+position.x, y=box.top+position.y;
+        const hit=document.elementFromPoint(x,y);
+        return !!hit && (hit===element || element.contains(hit));
+    }""", position)
+    if not target_valid:
+        diagnostic["reason"] = "finish_target_covered"
+        raise RuntimeError("flow_video_finish_control_not_unique")
     await button.click(trial=True, position=position, timeout=3500)
     await show_click(page, button, "click_video_conclude", position=position)
     await button.click(position=position, timeout=3500)
