@@ -681,12 +681,13 @@ export function StoriesStudio() {
         if (FLOW_JOB_ACTIVE.has(data.status) && data.status !== "closing_failed")
           flowStartedThisVisitRef.current = true;
         const reportKey = data.jobId + ":" + data.status + ":" +
-          (data.status === "downloading" ? String(data.attempt || 0) : data.reason || "");
+          String(data.attempt || 0) + ":" + (data.reason || "");
         if (flowLastReportedStatusRef.current !== reportKey) {
           flowLastReportedStatusRef.current = reportKey;
           const labels: Record<string,string> = {
             starting: "Treinamento A: preparação no navegador em andamento.",
-            running: "Geração confirmada; monitor aguardando o novo vídeo.",
+            running: "Geração confirmada; monitor aguardando o novo vídeo" +
+              (data.attempt ? " (checagem " + data.attempt + ")." : "."),
             downloading: "Treinamento B: download do vídeo em andamento.",
             saving: "MP4 recebido; salvando arquivo privado no Meu Vendedor.",
             completed: "MP4 salvo e navegador encerrado.",
