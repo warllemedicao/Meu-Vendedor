@@ -125,18 +125,26 @@ Deno.serve(async req => {
       if (!job || !current || current.id !== job.id ||
           !["failed", "closing_failed"].includes(job.status))
         return ok({ error: "scene_generation_active", closed: false }, 409);
+      // Claim the existing failed job as a closing lock. Concurrent tabs may
+      // not start a new generation while this browser is being stopped.
+      if (job.status === "failed") {
+        const { data: claimed, error: claimError } = await admin.from("mv_story_flow_jobs")
+          .update({ status: "closing_failed", updated_at: new Date().toISOString() })
+          .eq("id", job.id).eq("user_id", user.id).eq("status", "failed")
+          .select("id").maybeSingle();
+        if (claimError || !claimed)
+          return ok({ error: "scene_generation_active", closed: false }, 409);
+      }
       try {
         await modal("disconnect", {}, 30000);
         const stopped = await modal("status", {}, 15000);
         if (stopped.active !== false) throw new Error("browser_close_failed");
         // Preserve the original error_code for future diagnosis.
-        if (job.status === "closing_failed") {
-          const { data: updated, error: updateError } = await admin.from("mv_story_flow_jobs")
-            .update({ status: "failed", updated_at: new Date().toISOString() })
-            .eq("id", job.id).eq("user_id", user.id).eq("status", "closing_failed")
-            .select("id").maybeSingle();
-          if (updateError || !updated) throw new Error("job_recovery_failed");
-        }
+        const { data: updated, error: updateError } = await admin.from("mv_story_flow_jobs")
+          .update({ status: "failed", updated_at: new Date().toISOString() })
+          .eq("id", job.id).eq("user_id", user.id).eq("status", "closing_failed")
+          .select("id").maybeSingle();
+        if (updateError || !updated) throw new Error("job_recovery_failed");
         return ok({ closed: true, status: "failed", jobId: job.id });
       } catch {
         // A failed shutdown cannot release a server-side active lock.
