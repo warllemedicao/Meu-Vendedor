@@ -9,7 +9,6 @@ on:
       - fix/historias-restore-before-settings-403
       - fix/historias-nunca-video-ratio-20261123
       - feat/historias-treino-b-download-existente-20261124
-      - fix/hist-flow-reconcile-executor-20261124
   workflow_dispatch:
 permissions:
   contents: read
