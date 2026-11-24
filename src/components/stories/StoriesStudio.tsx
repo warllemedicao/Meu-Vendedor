@@ -1889,10 +1889,20 @@ export function StoriesStudio() {
             </div>)}
           </div>
         </details>
-        <div className="flex justify-end border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={button + " inline-flex items-center gap-2"}
+              disabled={flowOpening || flowSubmitting || Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status))}
+              onClick={() => void startFlowHidden()}>
+              <img src="/stories/tools/google-flow.svg" alt="" className="h-5 w-5"/>
+              {flowOpening ? "Iniciando..." : "Iniciar navegador do Flow"}
+            </button>
+            {flowReady && <span role="status" className="text-xs text-green-700">Flow conectado</span>}
+          </div>
           <button className={button + " !bg-primary !text-primary-foreground !border-primary"}
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
         </div>
+        {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
       </div>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
         <h3 className="font-semibold">Alterar personagem · Cena {expandedScene}</h3>
