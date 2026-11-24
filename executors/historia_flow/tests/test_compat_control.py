@@ -2,6 +2,9 @@
 import os
 import sys
 import tempfile
+import json
+import time
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -117,6 +120,28 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.request("train-download", "b" * 64,
                                       downloadConfirmed=True).status_code, 403)
         self.assertFalse(self.submitted["value"])
+
+    def test_video_file_requires_owner_and_confirmed_download(self):
+        self.request("start")
+        self.assertEqual(self.request("video-file", "b" * 64).status_code, 403)
+        self.assertEqual(self.request("video-file").status_code, 404)
+        self.assertFalse(self.submitted["value"])
+
+    def test_video_file_streams_exact_pinned_mp4(self):
+        self.request("start")
+        file_id = "a" * 64
+        video = Path(self.directory.name) / "video.mp4"
+        video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom1234567890")
+        marker = Path(self.directory.name) / "historia-last-video.json"
+        marker.write_text(json.dumps({"id": file_id, "at": int(time.time())}))
+        with patch("app.finished_mp4_files", return_value=[{
+            "id": file_id, "path": video, "bytes": video.stat().st_size
+        }]):
+            result = self.request("video-file")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["content-type"], "video/mp4")
+        self.assertEqual(result.content, video.read_bytes())
+        self.assertNotIn(str(video), result.text if result.headers.get("content-type") == "application/json" else "")
 
     def test_save_closes_session(self):
         self.request("start")
