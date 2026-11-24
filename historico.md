@@ -1,3 +1,10 @@
+## 24/11/2026 — Ajuste fino de altura do clique Concluir no Treinamento B
+
+- Feedback do teste real: a seleção do vídeo e o download 720p funcionaram; o clique em **Concluir** ficou um pouco abaixo do local marcado e o frontend exibiu `hist_flow_native_operation_failed (Modal HTTP 409)`. Esse código genérico sozinho não prova a causa exata do 409.
+- Ajuste **somente** na cópia isolada `executors/historia_flow/story_download_training_b_selector.py`: coordenada relativa do clique `Concluir` alterada de 87% × 68% para **87% × 50%** do retângulo do botão; sem modificar seleção de vídeo, menu, 720p, geração, login, Produtos ou a rotina original de download. O teste `tests/test_story_download_conclude.py` teve a expectativa de altura atualizada.
+- A rotina continua exigindo download MP4 confirmado, botão único e verificação de saída do editor. A validação real do clique ainda depende do próximo teste na sessão autorizada. Não houve nova geração de vídeo.
+- Commits `d0b34190`, `787ba864`. Antes de declarar implantação concluída, verificar Actions do Modal e testes. Inventário de 62 arquivos Markdown do repositório conhecido; leitura integral não foi concluída nesta sessão.
+
 ## 24/11/2026 — Treinamento B: clicar em Concluir após baixar 720p
 
 - Usuário confirmou em captura a conclusão real do download MP4 e marcou o canto direito inferior do botão **Concluir**, parcialmente coberto pelo painel nativo de downloads do Chrome.
