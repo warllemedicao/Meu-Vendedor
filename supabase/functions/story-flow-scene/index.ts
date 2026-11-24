@@ -130,8 +130,13 @@ Deno.serve(async req => {
         const stopped = await modal("status", {}, 15000);
         if (stopped.active !== false) throw new Error("browser_close_failed");
         // Preserve the original error_code for future diagnosis.
-        if (job.status === "closing_failed")
-          await update(job.id, { status: "failed" });
+        if (job.status === "closing_failed") {
+          const { data: updated, error: updateError } = await admin.from("mv_story_flow_jobs")
+            .update({ status: "failed", updated_at: new Date().toISOString() })
+            .eq("id", job.id).eq("user_id", user.id).eq("status", "closing_failed")
+            .select("id").maybeSingle();
+          if (updateError || !updated) throw new Error("job_recovery_failed");
+        }
         return ok({ closed: true, status: "failed", jobId: job.id });
       } catch {
         // A failed shutdown cannot release a server-side active lock.
