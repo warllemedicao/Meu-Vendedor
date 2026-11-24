@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
@@ -62,6 +62,8 @@ export function FlowBrowserAccounts() {
   const [robotLog, setRobotLog] = useState<string[]>([]);
   const [receivedMp4Url, setReceivedMp4Url] = useState("");
   const [receivedMp4Bytes, setReceivedMp4Bytes] = useState(0);
+  const [autoRunId, setAutoRunId] = useState("");
+  const [autoStatus, setAutoStatus] = useState("");
   const [receivedMp4Blob, setReceivedMp4Blob] = useState<Blob | null>(null);
   const [storyProjects, setStoryProjects] = useState<Array<{ id: string; title: string }>>([]);
   const [selectedStoryProject, setSelectedStoryProject] = useState("");
@@ -71,7 +73,7 @@ export function FlowBrowserAccounts() {
     return () => { if (receivedMp4Url) URL.revokeObjectURL(receivedMp4Url); };
   }, [receivedMp4Url]);
 
-  async function receiveLastHistoryMp4() {
+  const receiveLastHistoryMp4 = useCallback(async () => {
     const client = getSupabase();
     if (!client) throw new Error("Autenticação indisponível.");
     const { data, error } = await client.functions.invoke<Blob>("hist-flow-browser", {
@@ -86,7 +88,7 @@ export function FlowBrowserAccounts() {
     setReceivedMp4Url(URL.createObjectURL(video));
     setReceivedMp4Bytes(data.size);
     setRobotLog(current => [...current, "MP4 transferido ao Meu Vendedor: " + data.size + " bytes."]);
-  }
+  }, []);
 
   async function retryReceiveHistoryMp4() {
     if (busy) return;
@@ -166,6 +168,64 @@ export function FlowBrowserAccounts() {
     }
   }
 
+  useEffect(() => {
+    if (!autoRunId) return;
+    let closed = false;
+    let inFlight = false;
+    let lastAttempt = 0;
+    const poll = async () => {
+      if (closed || inFlight) return;
+      inFlight = true;
+      try {
+        const client = getSupabase();
+        if (!client) throw new Error("Autenticação indisponível.");
+        type AutoStatus = { runId?: string; status?: string; reason?: string;
+          attempt?: number; elapsedSeconds?: number; bytes?: number; error?: string };
+        const { data, error } = await client.functions.invoke<AutoStatus>("hist-flow-browser", {
+          body: { action: "auto-status" },
+        });
+        if (closed || error || !data || data.error || data.runId !== autoRunId) return;
+        const state = data.status || "idle";
+        if (data.attempt && data.attempt !== lastAttempt) {
+          lastAttempt = data.attempt;
+          setRobotLog(current => [...current,
+            "Verificação " + data.attempt + "/12 (" + (data.elapsedSeconds || 0) +
+            "s após Gerar): " + (data.reason || state)]);
+        }
+        if (state === "completed") {
+          setAutoRunId("");
+          setAutoStatus("MP4 baixado automaticamente; recebendo no Meu Vendedor.");
+          try {
+            await receiveLastHistoryMp4();
+            if (!closed) {
+              setAutoStatus("Vídeo recebido automaticamente no Meu Vendedor.");
+              setMessage("Treinamentos A + B concluídos. MP4 disponível no player.");
+            }
+          } catch (err) {
+            if (!closed) {
+              const detail = err instanceof Error ? err.message : "Falha de transferência.";
+              setAutoStatus("MP4 baixado; transferência pendente.");
+              setMessage(detail + " Use 'Receber último MP4 sem baixar novamente'.");
+            }
+          }
+        } else if (["not_found", "failed", "cancelled"].includes(state)) {
+          setAutoRunId("");
+          setAutoStatus("Monitor encerrado: " + state + " (" + (data.reason || "sem detalhe") + ").");
+          setRobotLog(current => [...current, "Treinamento automático encerrado: " + (data.reason || state)]);
+        } else {
+          setAutoStatus("Monitor A → B: " + state + " · verificação " + (data.attempt || 0) + "/12");
+        }
+      } catch {
+        if (!closed) setAutoStatus("Sem resposta do monitor; você pode consultar o navegador.");
+      } finally {
+        inFlight = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5000);
+    return () => { closed = true; window.clearInterval(timer); };
+  }, [autoRunId, receiveLastHistoryMp4]);
+
   async function historyBrowser(action: "start" | "status" | "disconnect") {
     if (busy) return;
     setBusy(true); setMessage("");
@@ -197,7 +257,7 @@ export function FlowBrowserAccounts() {
         throw new Error(code ? `${reasons[code] || `Falha no navegador de Histórias: ${code}`}${code === "hist_flow_executor_unavailable" && executorStatus ? ` (Modal HTTP ${executorStatus}${executorDetail ? `, ${executorDetail}` : ""}).` : ""}` : `Falha na conexão com o navegador de Histórias (${error?.name || "sem resposta"}).`);
       }
       setActive(Boolean(data.active));
-      if (action === "disconnect") setViewUrl("");
+      if (action === "disconnect") { setViewUrl(""); setAutoRunId(""); }
       if (action === "start" && data.viewUrl) {
         const url = new URL(data.viewUrl);
         if (url.protocol !== "https:" || !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(url.hostname) || url.pathname !== "/view" || !url.hash) throw new Error("URL do navegador inválida.");
@@ -336,7 +396,7 @@ export function FlowBrowserAccounts() {
       }));
       const supabase = getSupabase();
       if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; failed?: boolean; lastAction?: string | null; detail?: string; events?: Array<{code:string;at?:number;reason?:string;images?:number;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;visibleImages?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean}> }>("hist-flow-browser", {
+      const { data, error } = await supabase.functions.invoke<{ error?: string; stage?: string; generated?: boolean; failed?: boolean; autoStarted?: boolean; autoRunId?: string; lastAction?: string | null; detail?: string; events?: Array<{code:string;at?:number;reason?:string;images?:number;verified?:boolean;status?:string;expected?:number;selectedExpected?:number;attachmentMatches?:number;visibleImages?:number;referencesIncluded?:boolean;referencesVerified?:boolean;composerFound?:boolean}> }>("hist-flow-browser", {
         body: { action: "run-test", prompt: robotPrompt.trim(), images, imageRightsConfirmed: true, generateConfirmed: true }
       });
       let result = data;
@@ -347,6 +407,11 @@ export function FlowBrowserAccounts() {
         const response = result as (typeof data & { executorStatus?: number; executorDetail?: string }) | null;
         const suffix = response?.executorStatus ? ` (Modal HTTP ${response.executorStatus}${response.executorDetail ? `, ${response.executorDetail}` : ""})` : "";
         throw new Error((response?.executorDetail || result?.detail || result?.error || "O teste não retornou resposta.") + suffix);
+      }
+      if (result.autoStarted && result.autoRunId) {
+        setAutoRunId(result.autoRunId);
+        setAutoStatus("Gerar acionado. Primeiro teste aos 90s; depois 120s e até 10 verificações de 10s.");
+        setRobotLog(current => [...current, "Monitor A + B iniciado após Gerar; não será gerado outro vídeo."]);
       }
       const recorded = (result.events || []).map(e =>
         (typeof e.at === "number" ? "[" + new Date(e.at * 1000).toLocaleTimeString("pt-BR") + "] " : "") +
@@ -378,6 +443,8 @@ export function FlowBrowserAccounts() {
         ? "Falha na etapa: " + phase + ". " + failure
         : result.generated
           ? "Robô acionou a geração. Confira o Chrome de Histórias."
+          : result.autoStarted
+          ? "Treinamento A acionou Gerar. Monitor B automático iniciado (90s, 120s, depois 10x10s)."
           : "Preparação retornou: " + phase + ". " + (result.detail || "Sem geração confirmada") + ".");
     } catch (e) { const reason = e instanceof Error ? e.message : "Falha no teste."; setRobotLog(current => [...current, "Falha de comunicação: " + reason]); setMessage(reason); }
     finally { setBusy(false); }
@@ -467,6 +534,9 @@ export function FlowBrowserAccounts() {
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={robotConsent} onChange={e => setRobotConsent(e.target.checked)} /> Autorizo o envio das imagens e a geração de teste, que poderá consumir créditos do Google Flow.</label>
             <button type="button" disabled={busy || !active || !robotPrompt.trim() || !robotConsent} onClick={() => void runHistoryRobot()} className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-background disabled:opacity-50">Iniciar teste do robô</button>
           </div>
+          {autoStatus && <p role="status" className="rounded-lg border border-border p-2 text-sm">
+            {autoStatus}
+          </p>}
           <p className="text-xs text-muted">Os botões de conexão e inspeção acima são somente de leitura. O teste com prompt e imagens executa ações no Flow.</p>
         </div>
         {robotLog.length > 0 && <details open className="rounded-lg border border-border p-3">
