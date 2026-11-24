@@ -188,6 +188,47 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(result["autoStarted"])
         self.assertEqual(result["autoRunId"], "")
 
+    def test_hidden_start_never_issues_viewer_ticket(self):
+        result = self.request("start-hidden")
+        self.assertEqual(result.status_code, 200)
+        self.assertTrue(result.json()["active"])
+        self.assertNotIn("liveViewUrl", result.json())
+        self.assertTrue(self.running["value"])
+
+    def test_scene_generation_is_exclusive_and_aborts_with_chrome_closed(self):
+        self.request("start-hidden")
+        self.assertEqual(self.request("scene-generate").status_code, 400)
+        self.stage_events = [
+            {"code": "stage_started"},
+            {"code": "stage_prompt_filled"},
+            {"code": "click_generate"},
+            {"code": "stage_completed"},
+        ]
+        watch = {"active": True, "startedAt": time.monotonic(),
+                 "projectUrl": "https://flow.google.com/project/test"}
+        class DeferredTask:
+            def __init__(self): self.cancelled = False
+            def done(self): return self.cancelled
+            def cancel(self): self.cancelled = True
+        def fake_create(coroutine):
+            coroutine.close()
+            return DeferredTask()
+        scene = {"jobId": "12345678-1234-1234-1234-123456789012",
+                 "projectId": "abcdefab-1234-1234-1234-abcdefabcdef",
+                 "sceneNumber": 1, "prompt": "Um personagem no cenário",
+                 "images": [], "imageRightsConfirmed": True, "generateConfirmed": True}
+        with patch("app.generation_watch", watch), patch(
+                "compat_control.asyncio.create_task", side_effect=fake_create):
+            started = self.request("scene-generate", **scene).json()
+            self.assertTrue(started["autoStarted"])
+            self.assertEqual(self.request("auto-status").json()["sceneNumber"], 1)
+            self.assertEqual(self.request("scene-generate", **scene).status_code, 409)
+            self.assertEqual(self.request("scene-finish", jobId=scene["jobId"]).status_code, 409)
+            stopped = self.request("scene-abort", jobId=scene["jobId"]).json()
+            self.assertTrue(stopped["closed"])
+            self.assertFalse(self.running["value"])
+            self.assertEqual(self.request("auto-status").json()["status"], "failed")
+
     def test_save_closes_session(self):
         self.request("start")
         saved = self.request("save").json()
