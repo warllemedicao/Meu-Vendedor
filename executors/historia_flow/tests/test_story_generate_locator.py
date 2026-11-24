@@ -72,6 +72,22 @@ class GenerateLocatorTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("click_generate", events)
         self.assertIn("story_generate_click_dispatched", events)
 
+    async def test_existing_prompt_locator_is_reused_for_long_text(self):
+        class ExistingPrompt:
+            def __init__(self): self.calls = []
+            async def evaluate(self, script):
+                self.calls.append(script)
+        prompt = ExistingPrompt()
+        control = FakeControl()
+        page = FakePage([FakeFrame({"indices": [0], "prompts": 1,
+            "gears": 1, "reason": "ok", "strategy": "same_toolbar"}, [control])])
+        await locator_module.click_story_generate_fallback(
+            page, lambda _: None, AsyncMock(), prompt_control=prompt)
+        self.assertEqual(len(prompt.calls), 2)
+        self.assertIn("setAttribute", prompt.calls[0])
+        self.assertIn("removeAttribute", prompt.calls[1])
+        self.assertEqual(len(control.calls), 2)
+
     async def test_no_unique_arrow_never_clicks(self):
         control = FakeControl()
         page = FakePage([FakeFrame({"indices": [], "prompts": 1,
