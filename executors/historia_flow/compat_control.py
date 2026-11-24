@@ -82,12 +82,26 @@ def register_compat(api, profile_volume, owner_dir=None):
 
     async def native(method, path, payload=None):
         headers = {"Authorization": "Bearer " + secret}
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=api),
-            base_url="http://localhost",
-            timeout=105,
-        ) as client:
-            response = await client.request(method, path, headers=headers, json=payload)
+        # Apply the new Flow settings navigation ONLY during the explicitly
+        # authorized stage. Never patch Chrome startup, owner checks or login.
+        import sys
+        trained = sys.modules.get("app") if path == "/session/stage" else None
+        original_settings = None
+        if trained is not None and hasattr(trained, "configure_flow_agent"):
+            from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
+            original_settings = trained.configure_flow_agent
+            trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
+            trained.configure_flow_agent = configure_story_video_settings
+        try:
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api),
+                base_url="http://localhost",
+                timeout=105,
+            ) as client:
+                response = await client.request(method, path, headers=headers, json=payload)
+        finally:
+            if original_settings is not None:
+                trained.configure_flow_agent = original_settings
         if response.status_code >= 400:
             # Return only fixed codes produced by the original trained controller.
             # Never return page content, prompts, or credentials.

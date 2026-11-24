@@ -105,6 +105,12 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(result.json()["generated"])
         self.assertEqual(result.json()["stage"], "generation")
 
+    def test_settings_override_is_not_installed_when_starting_browser(self):
+        # This bridge is tested with a fake API; no real Chrome is launched.
+        self.assertEqual(self.request("start").status_code, 200)
+        self.assertTrue(self.running["value"])
+        self.assertFalse(self.submitted["value"])
+
     def test_save_closes_session(self):
         self.request("start")
         saved = self.request("save").json()

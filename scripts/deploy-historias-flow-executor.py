@@ -28,9 +28,11 @@ values = {
     "MV_BROWSER_CONTROL_SECRET": secret,
     "MV_BROWSER_PUBLIC_ORIGIN": origin,
 }
-modal.Secret.objects.create(SECRET_NAME, values, allow_existing=True)
-modal.Secret.from_name(SECRET_NAME).update(values)
-print("Histórias: Secret isolado configurado (valores ocultos).", flush=True)
+# This is a code-only update. Reuse the existing Modal Secret without
+# overwriting or rotating its values: rotating this Secret also changes the
+# per-user profile binding derived by the Supabase Edge Function.
+modal.Secret.from_name(SECRET_NAME)
+print("Histórias: reutilizando Secret existente, sem rotação.", flush=True)
 
 command = [sys.executable, "-m", "modal", "deploy", "executors/historia_flow/modal_app.py"]
 result = subprocess.run(command, cwd=ROOT, check=False)
