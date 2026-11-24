@@ -1,3 +1,12 @@
+## 23/11/2026 — Correção estritamente sequencial das configurações do Google Flow de Histórias
+
+- Usuário identificou falha real `flow_settings_panel_not_found` às 21h38 após upload/inclusão de três imagens e clique no ícone de configurações; a interface nova divide o menu em `Configurações do agente` e `Padrões de vídeo` e não apresenta mais o painel único com botão `Salvar`. O código treinado original procurava precisamente o painel antigo e falhava antes de chegar à proporção.
+- Sequência solicitada e implementada no adaptador isolado: **abrir Configurações do agente → clicar explicitamente em Nunca e verificar → entrar em Padrões de vídeo → selecionar/verificar 9:16 → Voltar → Voltar**. Nenhuma escolha de modelo, x1, áudio ou configuração de imagem é alterada.
+- O adaptador `executors/historia_flow/story_video_settings.py` é instalado **somente durante a chamada autenticada `/session/stage`** pela ponte `compat_control.py`; o método treinado é restaurado no `finally`. A inicialização do Modal `modal_app.py`, o controlador imutável `app.py`, os três módulos de imagens e o robô de Produtos permanecem intactos. Eventos fixos permitem determinar qual etapa foi confirmada.
+- Para evitar repetir o problema de vinculação de perfil ocorrido após um deploy anterior, o script de publicação reutiliza o Secret `mv-historia-flow-control` já existente, sem recriá-lo ou atualizá-lo. Não altera segredo do Supabase, login Google, cookies, volume, arquivo do proprietário ou senha.
+- Testes de sequência com mocks sem Google Flow, paridade Python, compilação e testes CI exigidos; validação no navegador autenticado ainda deve ser verificada separadamente. **Nenhum crédito de vídeo foi usado por este ajuste**.
+- Leitura documental inicial: identificados os 62 arquivos Markdown do Git; `AGENTS.md`, `.github/copilot-instructions.md`, `README.md`, `HISTORICO.md`, `executors/historia_flow/AGENTS.md`, `executors/historia_flow/README.md`, `AJUSTES_ESTUDIO.md`, `ASSISTENTE_DE_DIVULGACAO.md` e `ATUALIZACOES.md` integralmente; `historico.md` parcialmente (linhas 1–780); outros arquivos ainda não lidos integralmente nesta sessão. Não considerar a exigência integral do `AGENTS.md` concluída.
+
 ## 23/11/2026 — Reversão controlada do ajuste de Padrões de vídeo após HTTP 403
 
 - Relato: após PR #28 (ajuste solicitado apenas do painel de vídeo), `hist-flow-browser` começou a retornar `hist_flow_executor_unavailable` e `Modal HTTP 403` já no comando de iniciar o navegador, antes de qualquer clique do robô.
