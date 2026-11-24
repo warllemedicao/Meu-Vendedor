@@ -1,3 +1,12 @@
+## 24/11/2026 — Backup final consolidado do HIST_FLOW (A+B concluídos)
+
+- O responsável confirmou em teste real: **"Chat tudo perfeito, Finalizamos o treinamento hist_flow"**. Estado final válido: geração autorizada pelo A, monitor 90s/120s + dez tentativas a cada 10s, download B em 720p, clique em Concluir, transferência privada do MP4 e visualização no Meu Vendedor.
+- Criado snapshot Git autossuficiente para código: **aplicação e Edge Function da produção `main@6a36a550e8e27b741a7926b0b9df274f530c8de6` + árvore completa do executor Modal isolado `executors/historia_flow@22f6fdbbd8dc08ff3fcde12bd1193b88d18301b7` da branch `feat/historias-treino-b-download-existente-20261124@52edd10821198c5369627dad92af83bb705a9f52`**.
+- Manifesto detalhado em `BACKUP_HIST_FLOW_FINAL_2026-11-24.md`. A referência antiga `backup/historia-flow-geracao-confirmada-20261124` foi **substituída por esse snapshot final por atualização controlada da referência Git**, sem manter a versão incompleta sob o mesmo nome. O SHA histórico antigo `18bb8edb0146dabea94c78ca11ca60a8ec676b26` está documentado apenas para rastreabilidade.
+- Conferido via GitHub: árvore exata de Histórias preservada, arquivos do monitor A→B, seletor B, frontend e Edge presentes, árvore Git não truncada. Publicações anteriores: Modal Action `45394955433` e Cloudflare Action `45395037502`, ambas aprovadas; Edge `hist-flow-browser` v21.
+- **Não foram copiados tokens, segredos, sessão Google, perfil Chrome nem MP4s do Volume remoto.** O snapshot protege os arquivos-fonte, testes, configurações versionadas e o contrato de integração, não os dados privados externos. Não foi realizado um novo consumo de créditos, deploy ou geração de vídeo durante o backup. O robô de Produtos e o backup geral de Histórias de 22/11 permaneceram inalterados.
+- Estado: **backup final criado e verificado**. Não efetuar mudanças posteriores no snapshot; novas evoluções devem ocorrer em branches de trabalho.
+
 ## 24/11/2026 — União dos Treinamentos A → B em Histórias (verificação temporizada)
 
 - **Base comprovada pelo responsável:** Treinamento B baixou MP4 do Flow, clicou em Concluir e enviou vídeo à interface Meu Vendedor, confirmado pelo usuário em teste real. Preservar esse comportamento e o treinamento B independente.
