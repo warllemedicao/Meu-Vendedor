@@ -62,6 +62,11 @@ export function FlowBrowserAccounts() {
   const [robotLog, setRobotLog] = useState<string[]>([]);
   const [receivedMp4Url, setReceivedMp4Url] = useState("");
   const [receivedMp4Bytes, setReceivedMp4Bytes] = useState(0);
+  const [receivedMp4Blob, setReceivedMp4Blob] = useState<Blob | null>(null);
+  const [storyProjects, setStoryProjects] = useState<Array<{ id: string; title: string }>>([]);
+  const [selectedStoryProject, setSelectedStoryProject] = useState("");
+  const [selectedStoryScene, setSelectedStoryScene] = useState(1);
+
   useEffect(() => {
     return () => { if (receivedMp4Url) URL.revokeObjectURL(receivedMp4Url); };
   }, [receivedMp4Url]);
@@ -76,7 +81,9 @@ export function FlowBrowserAccounts() {
         data.size > 100_000_000 || data.type.split(";")[0] !== "application/octet-stream") {
       throw new Error("O MP4 foi baixado no Chrome, mas não foi transferido ao Meu Vendedor.");
     }
-    setReceivedMp4Url(URL.createObjectURL(new Blob([data], { type: "video/mp4" })));
+    const video = new Blob([data], { type: "video/mp4" });
+    setReceivedMp4Blob(video);
+    setReceivedMp4Url(URL.createObjectURL(video));
     setReceivedMp4Bytes(data.size);
     setRobotLog(current => [...current, "MP4 transferido ao Meu Vendedor: " + data.size + " bytes."]);
   }
@@ -89,6 +96,71 @@ export function FlowBrowserAccounts() {
       setMessage("Vídeo recebido! Você pode assistir e baixar o MP4 abaixo.");
     } catch (err) {
       setMessage(err instanceof Error ? err.message : "Falha ao receber MP4.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadStoryProjects() {
+    const client = getSupabase();
+    if (!client) { setMessage("Autenticação indisponível."); return; }
+    setBusy(true);
+    try {
+      const { data: { user }, error: userError } = await client.auth.getUser();
+      if (userError || !user) throw new Error("Entre na sua conta para consultar os projetos.");
+      const { data, error } = await client.from("mv_story_projects")
+        .select("id,title").eq("user_id", user.id).limit(100);
+      if (error) throw new Error("Não foi possível carregar os projetos de Histórias.");
+      setStoryProjects((data || []) as Array<{ id: string; title: string }>);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Erro ao consultar projetos.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveReceivedToStoryScene() {
+    if (busy || !receivedMp4Blob) return;
+    const projectId = selectedStoryProject;
+    const scene = selectedStoryScene;
+    if (!storyProjects.some(project => project.id === projectId) ||
+        !Number.isInteger(scene) || scene < 1 || scene > 12) {
+      setMessage("Escolha um projeto e uma cena válida antes de salvar.");
+      return;
+    }
+    const client = getSupabase();
+    if (!client) { setMessage("Autenticação indisponível."); return; }
+    setBusy(true);
+    let newStoragePath = "";
+    try {
+      const { data: { user }, error: authError } = await client.auth.getUser();
+      if (authError || !user) throw new Error("Sessão expirada. Entre novamente.");
+      const { data: foundProject, error: projectError } = await client.from("mv_story_projects")
+        .select("id").eq("id", projectId).eq("user_id", user.id).maybeSingle();
+      if (projectError || !foundProject) throw new Error("Projeto não encontrado na sua conta.");
+      const { data: existing, error: existingError } = await client.from("mv_story_clips")
+        .select("id").eq("project_id", projectId).eq("user_id", user.id)
+        .eq("scene_number", scene).maybeSingle();
+      if (existingError) throw new Error("Não foi possível verificar o vídeo da cena.");
+      if (existing) throw new Error("Esta cena já tem um vídeo. Exclua-o em Histórias antes de enviar outro.");
+      newStoragePath = user.id + "/" + projectId + "/scene-" + scene + "/" + crypto.randomUUID() + ".mp4";
+      const { error: uploadError } = await client.storage.from("mv-story-clips")
+        .upload(newStoragePath, receivedMp4Blob, {
+          contentType: "video/mp4", upsert: false, cacheControl: "3600",
+        });
+      if (uploadError) throw new Error("Falha ao salvar MP4 no armazenamento privado.");
+      const { error: insertError } = await client.from("mv_story_clips").insert({
+        user_id: user.id, project_id: projectId, scene_number: scene,
+        storage_path: newStoragePath, approved: false,
+      });
+      if (insertError) {
+        await client.storage.from("mv-story-clips").remove([newStoragePath]);
+        throw new Error("Vídeo enviado, mas não foi possível vinculá-lo à cena.");
+      }
+      setRobotLog(current => [...current, "MP4 salvo no projeto selecionado, cena " + scene + "."]);
+      setMessage("MP4 salvo na cena " + scene + ". Abra o projeto em Histórias para assistir e revisar.");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Falha ao salvar vídeo na cena.");
     } finally {
       setBusy(false);
     }
@@ -359,6 +431,31 @@ export function FlowBrowserAccounts() {
               <p className="text-xs text-muted">{(receivedMp4Bytes / 1048576).toFixed(1)} MB · Prévia nesta sessão.</p>
               <a href={receivedMp4Url} download="historia-flow.mp4"
                 className="inline-block rounded-lg border border-border px-3 py-2 text-sm">Salvar MP4</a>
+              <details className="rounded-lg border border-border p-3">
+                <summary className="cursor-pointer text-sm font-medium">Vincular este MP4 a uma cena de Histórias (opcional)</summary>
+                <div className="mt-3 space-y-2">
+                  <button type="button" disabled={busy} onClick={() => void loadStoryProjects()}
+                    className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">Carregar meus projetos</button>
+                  <label htmlFor="hist-flow-video-project" className="block text-xs font-medium">Projeto</label>
+                  <select id="hist-flow-video-project" value={selectedStoryProject}
+                    onChange={e => setSelectedStoryProject(e.target.value)}
+                    className="w-full rounded-lg border border-border bg-background p-2 text-sm">
+                    <option value="">Selecione o projeto</option>
+                    {storyProjects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
+                  </select>
+                  <label htmlFor="hist-flow-video-scene" className="block text-xs font-medium">Cena</label>
+                  <select id="hist-flow-video-scene" value={selectedStoryScene}
+                    onChange={e => setSelectedStoryScene(Number(e.target.value))}
+                    className="rounded-lg border border-border bg-background p-2 text-sm">
+                    {Array.from({ length: 12 }, (_, index) => index + 1).map(scene =>
+                      <option key={scene} value={scene}>Cena {scene}</option>)}
+                  </select>
+                  <button type="button" disabled={busy || !receivedMp4Blob || !selectedStoryProject}
+                    onClick={() => void saveReceivedToStoryScene()}
+                    className="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50">Salvar vídeo nesta cena</button>
+                  <p className="text-xs text-muted">O vídeo ficará privado e aparecerá abaixo da cena no projeto Histórias. Não substituímos vídeos já existentes.</p>
+                </div>
+              </details>
             </div>}
           </div>
           <div className="space-y-2 border-t border-border pt-3">
