@@ -110,7 +110,7 @@ def register_compat(api, profile_volume, owner_dir=None):
 
     selector_patch_lock = asyncio.Lock()
 
-    async def native(method, path, payload=None, *, pre_generate_delay=0):
+    async def native(method, path, payload=None, *, caller_mode="run-test"):
         headers = {"Authorization": "Bearer " + secret}
         # Only during Stage A and its readiness checks, temporarily reuse the
         # proven B gallery locator. Never edit the original trained modules.
@@ -151,12 +151,10 @@ def register_compat(api, profile_volume, owner_dir=None):
                 trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
                 trained.configure_flow_agent = configure_story_video_settings
             if trained is not None:
-                # Observe the SAME trained click in both callers. Only the
-                # already approved scene-specific delay differs.
+                # Observe the SAME trained click in both callers, without introducing
+                # any extra delay before Generate.
                 original_generate_click = trained.click_flow_generate
                 async def observed_generate(*args, **kwargs):
-                    if pre_generate_delay == 4:
-                        await asyncio.sleep(4)
                     # Only numeric viewport metrics and tab count are logged;
                     # never capture prompts, images, URLs, cookies or HTML.
                     try:
@@ -170,7 +168,7 @@ def register_compat(api, profile_volume, owner_dir=None):
                             })""")
                             if isinstance(viewport, dict):
                                 metrics = {
-                                    "mode": "scene-generate" if pre_generate_delay == 4 else "run-test",
+                                    "mode": caller_mode,
                                     "width": viewport.get("width"),
                                     "height": viewport.get("height"),
                                     "dpr": viewport.get("dpr"),
@@ -410,7 +408,7 @@ def register_compat(api, profile_volume, owner_dir=None):
                     "images": images,
                     "imageRightsConfirmed": body.get("imageRightsConfirmed"),
                     "configureSettings": True,
-                }, pre_generate_delay=4 if scene_mode else 0)
+                }, caller_mode=action)
                 failure_code = None
             except HTTPException as exc:
                 # Important: the trained controller stores click events on failure.
