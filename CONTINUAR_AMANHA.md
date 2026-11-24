@@ -1,3 +1,11 @@
+## 24/11/2026 — Ajuste de primeiro clique no Treinamento B da biblioteca Flow (Histórias)
+
+- Evidência do responsável: o download do vídeo 720p pelo Treinamento B funcionou parcialmente, mas o primeiro clique selecionava a mídia errada. Captura anotada aponta a miniatura **vertical pequena no canto superior esquerdo** da galeria; não as imagens horizontais abaixo.
+- Branch de trabalho: `feat/historias-treino-b-download-existente-20261124`. Módulo exclusivo `executors/historia_flow/story_download_training_b_selector.py` copiado da rotina treinada, mas com filtro de miniaturas verticais na faixa superior da biblioteca, largura mínima 38 px, altura mínima 48 px, proporção altura/largura >= 1,12, largura máxima 23% da tela, topo máximo 58% da tela; clique 50% na largura e 40% na altura do alvo. `story_download_training_b.py` passa a importar somente o módulo exclusivo.
+- Arquivos originais `flow_video_download.py`, `app.py`, referências 1/2/3 imagens e todo o robô de Produtos preservados. Menu de download, seleção 720p e verificação MP4 mantidos na cópia, sem gerar vídeo novo.
+- Commits: `fd7f212e` e `8fb9fb3b`. **Estado:** alteração enviada ao branch; testes CI, publicação Modal e clique real precisam ser confirmados separadamente. Nenhum MP4 novo foi gerado por esta alteração.
+- **Limite documental:** 62 arquivos Markdown foram inventariados; leitura integral dos 62 nesta sessão não foi concluída. Não declarar a revisão documental completa.
+
 ## 24/11/2026 — Treinamento B isolado para baixar vídeo da biblioteca (sem gerar outro)
 
 - Resultado informado pelo responsável: o robô Histórias já gera vídeo, mas o download automático ainda falha. Objetivo atual é recuperar exatamente o treino separado de download de vídeo **já existente**, como no robô de Produtos, sem consumir créditos de geração.
