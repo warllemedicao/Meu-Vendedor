@@ -1,3 +1,10 @@
+## 24/11/2026 — Ajuste fino do clique Concluir: acima e à direita
+
+- Após o teste anterior, o usuário confirmou que o clique estava próximo, porém ainda deslocado, e solicitou mover um pouco **para cima e para a direita**.
+- Em `executors/historia_flow/story_download_training_b_selector.py`, posição relativa do botão mudou de `(largura - 16px, altura * 0.50)` para **`(largura - 9px, altura * 0.40)`**. O deslocamento é +7px horizontal e -10% da altura do botão vertical (aproximadamente -3,6px se altura=36px). Não houve mudança no primeiro clique, seleção de vídeo, download 720p, navegação, login, Produtos ou código original imutável.
+- Teste `test_story_download_conclude.py` foi alinhado à nova posição. `story_download_training_b.py` teve apenas comentário de implantação atualizado para disparar workflow isolado de Modal.
+- **Estado:** código enviado à branch `feat/historias-treino-b-download-existente-20261124`; confirmar CI/Modal separadamente antes de liberar teste real. Nenhum vídeo foi gerado nem crédito gasto nesta correção. Inventário documental anterior lista 62 Markdown; leitura integral não concluída nesta sessão.
+
 ## 24/11/2026 — Treinamento B: alvo exato do trecho visível “ncluir”
 
 - Usuário mostrou a área do botão `Concluir` no editor Flow: o painel nativo de downloads do Chrome encobre a parte esquerda; o trecho final **“ncluir”** permanece exposto à direita. Reportado `hist_flow_native_operation_failed (Modal HTTP 409)`, sem etapa detalhada exposta no frontend. O download em 720p já foi confirmado pelo usuário em testes anteriores.
