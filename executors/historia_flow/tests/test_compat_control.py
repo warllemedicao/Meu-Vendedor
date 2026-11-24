@@ -2,6 +2,9 @@
 import os
 import sys
 import tempfile
+import json
+import time
+from unittest.mock import patch
 import unittest
 from pathlib import Path
 
@@ -117,6 +120,73 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.request("train-download", "b" * 64,
                                       downloadConfirmed=True).status_code, 403)
         self.assertFalse(self.submitted["value"])
+
+    def test_video_file_requires_owner_and_confirmed_download(self):
+        self.request("start")
+        self.assertEqual(self.request("video-file", "b" * 64).status_code, 403)
+        self.assertEqual(self.request("video-file").status_code, 404)
+        self.assertFalse(self.submitted["value"])
+
+    def test_video_file_streams_exact_pinned_mp4(self):
+        self.request("start")
+        file_id = "a" * 64
+        video = Path(self.directory.name) / "video.mp4"
+        video.write_bytes(b"\\x00\\x00\\x00\\x18ftypisom1234567890")
+        marker = Path(self.directory.name) / "historia-last-video.json"
+        marker.write_text(json.dumps({"id": file_id, "at": int(time.time())}))
+        with patch("app.finished_mp4_files", return_value=[{
+            "id": file_id, "path": video, "bytes": video.stat().st_size
+        }]):
+            result = self.request("video-file")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.headers["content-type"], "video/mp4")
+        self.assertEqual(result.content, video.read_bytes())
+        self.assertNotIn(str(video), result.text if result.headers.get("content-type") == "application/json" else "")
+
+    def test_automatic_b_waits_only_after_verified_generate(self):
+        self.request("start")
+        self.stage_events = [
+            {"code": "stage_started"},
+            {"code": "stage_prompt_filled"},
+            {"code": "click_generate"},
+            {"code": "stage_completed"},
+        ]
+        watch = {"active": True, "startedAt": __import__("time").monotonic(),
+                 "projectUrl": "https://flow.google.com/project/test-project"}
+        class DeferredTask:
+            def __init__(self):
+                self.cancelled = False
+            def done(self):
+                return self.cancelled
+            def cancel(self):
+                self.cancelled = True
+        def fake_create(coroutine):
+            # TestClient uses a short-lived event loop for each synchronous
+            # request. Real Modal ASGI has a persistent loop; isolate this
+            # unit test from its artificial cancellation.
+            coroutine.close()
+            return DeferredTask()
+        with patch("app.generation_watch", watch), patch(
+            "compat_control.asyncio.create_task", side_effect=fake_create
+        ):
+            result = self.request("run-test", prompt="Cena de teste", images=[],
+                                  generateConfirmed=True).json()
+            self.assertTrue(result["autoStarted"])
+            self.assertRegex(result["autoRunId"], r"^[a-f0-9]{32}$")
+            status = self.request("auto-status").json()
+            self.assertEqual(status["runId"], result["autoRunId"])
+            self.assertEqual(status["status"], "waiting")
+            self.assertEqual(status["attempt"], 0)
+            self.request("disconnect")
+            self.assertEqual(self.request("auto-status").json()["status"], "cancelled")
+
+    def test_no_auto_monitor_for_staged_only_draft(self):
+        self.request("start")
+        self.stage_events = [{"code": "stage_started"}, {"code": "stage_prompt_filled"}]
+        result = self.request("run-test", prompt="Cena teste", images=[],
+                              generateConfirmed=True).json()
+        self.assertFalse(result["autoStarted"])
+        self.assertEqual(result["autoRunId"], "")
 
     def test_save_closes_session(self):
         self.request("start")

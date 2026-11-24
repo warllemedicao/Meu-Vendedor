@@ -1,12 +1,15 @@
 """Compatibility-only HTTP control layer. Never modify the trained app.py routines."""
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import re
+import time
+import uuid
 from pathlib import Path
 from fastapi import HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
 import httpx
 
 
@@ -81,6 +84,14 @@ def stage_diagnostic(code, events):
 def register_compat(api, profile_volume, owner_dir=None):
     """Register the legacy Histórias control contract without altering trained routes."""
     owner_path = Path(owner_dir or "/data/browser") / "historia-owner.sha256"
+    # One private in-process job per authenticated owner; no video URLs exposed.
+    auto_job = {"status": "idle", "attempt": 0, "reason": "not_started"}
+    auto_task = None
+
+    def auto_snapshot():
+        return {key: auto_job[key] for key in
+                ("runId", "status", "attempt", "elapsedSeconds", "reason", "bytes")
+                if key in auto_job}
 
     @api.post("/session/video/train-existing")
     async def train_existing(request: Request):
@@ -95,19 +106,48 @@ def register_compat(api, profile_volume, owner_dir=None):
     secret = os.environ.get("MV_BROWSER_CONTROL_SECRET", "")
     origin = os.environ.get("MV_BROWSER_PUBLIC_ORIGIN", "").rstrip("/")
 
+    selector_patch_lock = asyncio.Lock()
+
     async def native(method, path, payload=None):
         headers = {"Authorization": "Bearer " + secret}
-        # Apply the new Flow settings navigation ONLY during the explicitly
-        # authorized stage. Never patch Chrome startup, owner checks or login.
-        import sys
-        trained = sys.modules.get("app") if path == "/session/stage" else None
+        # Only during Stage A and its readiness checks, temporarily reuse the
+        # proven B gallery locator. Never edit the original trained modules.
+        patch_selectors = path in ("/session/stage", "/session/video/generated-ready")
+        if patch_selectors:
+            await selector_patch_lock.acquire()
         original_settings = None
-        if trained is not None and hasattr(trained, "configure_flow_agent"):
-            from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
-            original_settings = trained.configure_flow_agent
-            trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
-            trained.configure_flow_agent = configure_story_video_settings
+        trained = None
+        original_selectors = {}
+        selector_module = None
         try:
+            if patch_selectors:
+                import flow_video_download as selector_module
+                from story_download_training_b_selector import (
+                    gallery_thumbnail_fingerprints, _open_completed_video,
+                    _locate_editor_download,
+                )
+                replacements = {
+                    "gallery_thumbnail_fingerprints": gallery_thumbnail_fingerprints,
+                }
+                if path == "/session/video/generated-ready":
+                    replacements.update({
+                        "_open_completed_video": _open_completed_video,
+                        "_locate_editor_download": _locate_editor_download,
+                    })
+                for name, new_fn in replacements.items():
+                    original_selectors[name] = getattr(selector_module, name)
+                    setattr(selector_module, name, new_fn)
+
+            # Preserve the established Histórias-only agent settings override.
+            # It is restored even when the native controller throws an error.
+            import sys
+            trained = sys.modules.get("app") if path == "/session/stage" else None
+            if trained is not None and hasattr(trained, "configure_flow_agent"):
+                from story_video_settings import configure_story_video_settings, VIDEO_EVENTS
+                original_settings = trained.configure_flow_agent
+                trained.DIAGNOSTIC_CODES = trained.DIAGNOSTIC_CODES | VIDEO_EVENTS
+                trained.configure_flow_agent = configure_story_video_settings
+
             async with httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=api),
                 base_url="http://localhost",
@@ -117,9 +157,14 @@ def register_compat(api, profile_volume, owner_dir=None):
         finally:
             if original_settings is not None:
                 trained.configure_flow_agent = original_settings
+            if selector_module is not None:
+                for name, prior in original_selectors.items():
+                    setattr(selector_module, name, prior)
+            if patch_selectors:
+                selector_patch_lock.release()
         if response.status_code >= 400:
             # Return only fixed codes produced by the original trained controller.
-            # Never return page content, prompts, or credentials.
+            # Never return page content, prompts or credentials.
             code = "hist_flow_native_operation_failed"
             try:
                 candidate = response.json().get("detail")
@@ -132,6 +177,7 @@ def register_compat(api, profile_volume, owner_dir=None):
 
     @api.post("/control")
     async def story_control(request: Request):
+        nonlocal auto_job, auto_task
         if len(secret) < 32 or not hmac.compare_digest(
             request.headers.get("authorization", ""), "Bearer " + secret
         ):
@@ -146,7 +192,7 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not isinstance(body, dict):
             raise HTTPException(400, "invalid_request")
         action, key = body.get("action"), body.get("userKey")
-        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download"):
+        if action not in ("start", "status", "disconnect", "verify", "health", "save", "run-test", "train-download", "video-file", "auto-status"):
             raise HTTPException(400, "invalid_action")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key):
             raise HTTPException(400, "invalid_user_key")
@@ -169,6 +215,8 @@ def register_compat(api, profile_volume, owner_dir=None):
         if not hmac.compare_digest(saved, digest):
             raise HTTPException(403, "hist_flow_owner_mismatch")
 
+        if action == "auto-status":
+            return auto_snapshot()
         if action == "health":
             result = await native("GET", "/health")
             return {"ready": bool(result.get("configured")), "generationReady": bool(result.get("ready"))}
@@ -183,6 +231,9 @@ def register_compat(api, profile_volume, owner_dir=None):
                 raise HTTPException(503, "view_ticket_unavailable")
             return {"active": True, "liveViewUrl": origin + "/view#" + token}
         if action in ("disconnect", "save"):
+            if auto_task is not None and not auto_task.done():
+                auto_task.cancel()
+                auto_job.update({"status": "cancelled", "reason": "browser_closed"})
             await native("POST", "/session/stop")
             if action == "save":
                 return {"active": False, "loginSaved": True, "cookieCount": 0}
@@ -197,6 +248,38 @@ def register_compat(api, profile_volume, owner_dir=None):
                 "loginRequired": False,
                 "credits": None,
             }}
+        if action == "video-file":
+            # Same single-user pinning as /control and no public file path.
+            # Transfer only the MP4 ID explicitly confirmed by Training B.
+            import time
+            import stat
+            import app as browser_service
+            marker = owner_path.parent / "historia-last-video.json"
+            try:
+                if marker.is_symlink() or not marker.is_file():
+                    raise ValueError("no_marker")
+                record = json.loads(marker.read_text(encoding="ascii"))
+                file_id = record.get("id")
+                when = record.get("at")
+                if not isinstance(file_id, str) or not re.fullmatch(r"[0-9a-f]{64}", file_id):
+                    raise ValueError("invalid_id")
+                if type(when) is not int or not (0 <= time.time() - when <= 86400):
+                    raise ValueError("expired_marker")
+                matches = [entry for entry in browser_service.finished_mp4_files()
+                           if entry["id"] == file_id]
+                if len(matches) != 1:
+                    raise ValueError("mp4_not_found")
+                target = matches[0]["path"]
+                metadata = target.lstat()
+                if not stat.S_ISREG(metadata.st_mode) or target.is_symlink():
+                    raise ValueError("unsafe_file")
+                return FileResponse(
+                    path=str(target), media_type="video/mp4",
+                    filename="historia-flow.mp4", content_disposition_type="attachment",
+                    headers={"Cache-Control": "private, no-store",
+                             "X-Content-Type-Options": "nosniff"})
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+                raise HTTPException(404, "flow_video_file_unavailable") from None
         if action == "train-download":
             if body.get("downloadConfirmed") is not True:
                 raise HTTPException(400, "download_confirmation_required")
@@ -238,7 +321,42 @@ def register_compat(api, profile_volume, owner_dir=None):
                     "lastAction": last_action,
                 }
             submitted = staged.get("generationStarted") is True
+            auto_started = False
+            run_id = ""
+            # Start only when the original Generate click was dispatched.
+            # Do not turn staged-only drafts into download jobs.
+            if submitted and last_action == "click_generate":
+                import app as browser_service
+                watch = browser_service.generation_watch
+                started_at = watch.get("startedAt")
+                if (watch.get("active") is True and
+                        isinstance(started_at, (float, int)) and
+                        started_at > 0 and
+                        isinstance(watch.get("projectUrl"), str) and
+                        watch["projectUrl"].startswith("https://flow.google.com/project/")):
+                    from story_auto_chain import monitor_generated_video
+                    if auto_task is not None and not auto_task.done():
+                        auto_task.cancel()
+                    run_id = uuid.uuid4().hex
+                    auto_job = {"runId": run_id, "status": "waiting",
+                                "attempt": 0, "elapsedSeconds": 0,
+                                "reason": "waiting_first_check"}
+
+                    def is_current():
+                        return auto_job.get("runId") == run_id
+
+                    async def check_ready():
+                        return await native("GET", "/session/video/generated-ready")
+
+                    async def download_new_video():
+                        return await native("POST", "/session/video/train-existing", {})
+
+                    auto_task = asyncio.create_task(monitor_generated_video(
+                        auto_job, started_at=started_at, is_current=is_current,
+                        check_ready=check_ready, download_new_video=download_new_video))
+                    auto_started = True
             return {
+                "autoStarted": auto_started, "autoRunId": run_id,
                 "stage": "generation" if submitted else "references",
                 "generated": False,
                 "failed": False,
