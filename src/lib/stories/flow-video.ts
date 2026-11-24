@@ -109,6 +109,9 @@ export function flowErrorMessage(code?: string): string {
     download_failed: "Não foi possível baixar o vídeo concluído.",
     browser_close_failed: "Não foi possível encerrar o navegador do Flow.",
     generation_not_confirmed: "O Flow não confirmou o início da geração.",
+    flow_generate_button_unverified: "O treinamento não confirmou o botão Gerar do Google Flow.",
+    flow_upload_incomplete: "O treinamento não conseguiu confirmar o envio das imagens.",
+    flow_reference_include_unavailable: "O treinamento não confirmou a inclusão das imagens.",
     scene_video_already_exists: "Esta cena já tem um vídeo. Exclua-o antes de gerar novamente.",
     flow_not_configured: "A integração do Flow não está configurada.",
   };
