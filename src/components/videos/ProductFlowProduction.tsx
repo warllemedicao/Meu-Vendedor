@@ -88,7 +88,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   const [error, setError] = useState("");
   const [preparation, setPreparation] = useState("");
   const [robotEvents, setRobotEvents] = useState<string[]>([]);
-  const [flowNotice, setFlowNotice] = useState<BrowserResult["notice"]>(null);
+  const [flowNotices, setFlowNotices] = useState<NonNullable<BrowserResult["notice"]>[]>([]);
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
@@ -112,7 +112,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   }, []);
 
   useEffect(() => {
-    if (phase !== "monitoring") return;
+    if (!["ready", "preparing", "monitoring", "downloading", "failed"].includes(phase)) return;
     let active = true;
     let nextCheck: ReturnType<typeof setTimeout> | undefined;
     const checkNotice = async () => {
@@ -121,7 +121,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
         const response = await call("flow_notice");
         const notice = response.notice;
         if (active && notice?.text && notice.kind) {
-          setFlowNotice(previous => previous?.text === notice.text ? previous : notice);
+          setFlowNotices(previous => previous.some(item => item.text === notice.text)
+            ? previous : [...previous, notice].slice(-5));
         }
       } catch { /* A notification probe failure cannot fail video generation. */ }
       finally {
@@ -186,7 +187,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     const current = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
-    setError(""); setRobotEvents([]); setFlowNotice(null); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
+    setError(""); setRobotEvents([]); setFlowNotices([]); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
       if (!prompt.trim() || prompt.length > 12000)
@@ -361,10 +362,12 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       </div> :
         <p className="text-xs text-muted">{phase === "preparing" ? preparation : "Progresso estimado"}</p>}
     </div>}
-    {flowNotice && (phase === "failed" || (trackingView && ["monitoring", "downloading"].includes(phase))) && <div role="status" className="rounded-lg border border-border bg-surface p-3 text-sm" aria-live="polite">
-      <p className="mb-1 font-semibold">{flowNotice.kind === "credits_exhausted" ? "Aviso de créditos do Google Flow" : "Notificação do Google Flow"}</p>
-      <p className="whitespace-pre-wrap break-words">{flowNotice.text}</p>
-      <p className="mt-2 text-xs text-muted">Mensagem observada no Flow. Nenhuma ação ou nova geração foi executada por este aviso.</p>
+    {flowNotices.length > 0 && (phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div role="status" aria-live="polite" className="space-y-2">
+      {flowNotices.map((notice, index) => <div key={`${index}-${notice.kind}`} className="rounded-lg border border-border bg-surface p-3 text-sm">
+        <p className="mb-1 font-semibold">{notice.kind === "credits_exhausted" ? "Aviso de créditos do Google Flow" : "Mensagem do Google Flow"}</p>
+        <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+      </div>)}
+      <p className="text-xs text-muted">Respostas observadas no Google Flow. Nenhuma nova geração foi iniciada por estas mensagens.</p>
     </div>}
     {phase === "failed" && <div className="space-y-2">
       <p role="alert" className="text-sm text-danger">{error}</p>
