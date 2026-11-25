@@ -33,7 +33,6 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "" 
   const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photo, setPhoto] = useState<File>();
   const [scene, setScene] = useState("Ambiente coerente com o produto e iluminação natural");
   const [generator, setGenerator] = useState<CampaignGenerator>("google-flow");
-  const flowRevision = 0;
   const [sceneIndex, setSceneIndex] = useState(0);
   const [presentation, setPresentation] = useState<"presenter" | "voiceover">("voiceover");
   const [presenterId, setPresenterId] = useState<PresenterId>("ana");
@@ -163,14 +162,14 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
               <button type="button" title="YouTube Create: editor móvel, não gerador web" aria-label="Selecionar YouTube Create" aria-pressed={generator === "youtube-create"} onClick={() => { setGenerator("youtube-create"); setSceneIndex(0); }} className={`${button} ${generator === "youtube-create" ? "border-primary bg-primary-soft" : ""}`}><PlayCircle className="h-6 w-6" /></button>
               <a href={GENERATOR_LINKS[generator]} target="_blank" rel="noopener noreferrer" title="Abrir gerador selecionado" aria-label="Abrir gerador selecionado" className={`${button} border-primary text-primary`}><ExternalLink className="h-5 w-5" /></a>
             </div>
-            {generator === "google-flow" && <ProductFlowProduction key={`${product.platform}:${product.id}:${flowRevision}`} prompt={selectedPrompt} productPhoto={photo ?? product.imageUrl ?? null} presenterPhoto={presentation === "presenter" ? presenter.image : null} onVideoReady={blob => acceptSource(blob, "produto-google-flow.mp4", false)} />}
             {generator === "youtube-create" && <p className="text-xs text-muted">YouTube Create não possui um gerador web equivalente ao Flow. O link abre as instruções oficiais para instalar o aplicativo móvel; para criar vídeos por prompt no navegador, escolha Google Flow ou Dreamina.</p>}
             <label className="block text-sm">Cenário<input value={scene} onChange={e => setScene(e.target.value)} className={field}/></label>
             {generatorIssue ? <p role="alert" className="text-sm text-danger">{generatorIssue}</p> : <div className="space-y-2">
               <p className="text-sm font-medium">Prompt único do anúncio · {seconds} segundos</p>
               <textarea aria-label="Prompt otimizado para o gerador selecionado" readOnly rows={10} value={selectedPrompt} className={field}/>
               <p className="text-xs text-muted">{selectedPrompt.length} caracteres{generator === "youtube-create" ? ` / ${YOUTUBE_PROMPT_LIMIT}` : ""}. Um vídeo por anúncio; use a foto original do produto e do personagem.</p>
-              {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
+              {generator === "google-flow" && <ProductFlowProduction prompt={selectedPrompt} productPhoto={photo ?? product.imageUrl ?? null} presenterPhoto={presentation === "presenter" ? presenter.image : null} onVideoReady={blob => acceptSource(blob, "produto-google-flow.mp4", false)} />}
+            {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(selectedPrompt); setNotice("Prompt da cena copiado."); } catch { setNotice("Selecione o prompt acima e copie manualmente."); } }} className={button} title="Copiar prompt da cena"><Copy className="inline h-4 w-4" /> Copiar prompt</button>
                 <button type="button" onClick={() => downloadText(generatorPrompts.map((prompt, index) => `CENA ${index + 1}\n${prompt}`).join("\n\n---\n\n"), "prompts-divulgacao.txt")} className={button}><Download className="inline h-4 w-4" /> Baixar prompts</button>
               </div>}
