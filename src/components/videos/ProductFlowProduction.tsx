@@ -112,7 +112,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   }, []);
 
   useEffect(() => {
-    if (!["ready", "preparing", "monitoring", "downloading", "failed"].includes(phase)) return;
+    // Observe only after the generation command finishes, to avoid lock
+    // contention with the trained stage/upload sequence.
+    if (!["monitoring", "downloading", "failed"].includes(phase)) return;
     let active = true;
     let nextCheck: ReturnType<typeof setTimeout> | undefined;
     const checkNotice = async () => {
