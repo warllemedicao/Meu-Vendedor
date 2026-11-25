@@ -8,6 +8,8 @@ type BrowserResult = {
   ready?: boolean; failed?: boolean; reason?: string; error?: string;
   video?: { id: string; bytes: number };
   downloadUrl?: string; bytes?: number; viewUrl?: string;
+  inspectionAvailable?: boolean; controls?: Array<{visible?: boolean; enabled?: boolean}>;
+  diagnostics?: {events?: Array<{code?: string}>};
 };
 type Reference = { mime: "image/jpeg"; data: string };
 
@@ -79,6 +81,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
 }) {
   const [phase, setPhase] = useState<"idle" | "starting" | "ready" | "preparing" | "monitoring" | "downloading" | "completed" | "failed" | "closing">("idle");
   const [error, setError] = useState("");
+  const [preparation, setPreparation] = useState("");
+  const [robotEvents, setRobotEvents] = useState<string[]>([]);
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
   const [viewerUrl, setViewerUrl] = useState("");
@@ -96,6 +100,25 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
     if (output.current) URL.revokeObjectURL(output.current);
   }, []);
 
+  async function verifyEditor(signal?: AbortSignal) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (signal?.aborted) throw new Error("Verificação interrompida.");
+      try {
+        const result = await call("inspect");
+        if (result.inspectionAvailable && result.controls?.some(item => item.visible && item.enabled)) return;
+      } catch { /* Chrome may still be loading; retry read-only inspection */ }
+      if (attempt < 3) await delay(2000, signal ?? new AbortController().signal);
+    }
+    throw new Error("Chrome ou editor do Google Flow ainda indisponível. O robô não iniciou a geração.");
+  }
+
+  async function collectEvents() {
+    try {
+      const report = await call("status");
+      setRobotEvents((report.diagnostics?.events ?? []).slice(-20).map(item => item.code ?? "unknown"));
+    } catch { setRobotEvents([]); }
+  }
+
   const fail = (reason: unknown) => {
     setError(reason instanceof Error ? reason.message : "Não foi possível concluir a geração.");
     setPhase("failed");
@@ -111,7 +134,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       // Confirm operation with a separate status request instead of treating
       // an absent optional field as an error.
       const status = await call("status");
-      if (status.running === false) throw new Error("O Chrome de Produtos está desligado após iniciar.");
+      if (status.running !== true) throw new Error("O Chrome de Produtos não confirmou a execução.");
+      await verifyEditor();
       setPhase("ready");
     } catch (reason) { fail(reason); }
     finally { busy.current = false; }
@@ -123,7 +147,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
     const current = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
-    setError(""); setPercent(3); setPhase("preparing");
+    setError(""); setRobotEvents([]); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
       if (!prompt.trim() || prompt.length > 12000)
@@ -132,11 +156,15 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
       if (abort.signal.aborted) return;
-      setPercent(12);
+      setPercent(12); setPreparation("Confirmando editor e conexão Playwright");
+      await verifyEditor(abort.signal);
+      if (abort.signal.aborted || generation.current !== current) return;
+      setPreparation("Enviando prompt e imagens e aguardando as confirmações do robô");
       const staged = await call("stage", {
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
       if (!staged.generationStarted) throw new Error("O robô não confirmou o clique Gerar. Nenhuma repetição foi solicitada.");
+      await collectEvents();
       if (abort.signal.aborted || generation.current !== current) return;
       setPhase("monitoring"); setPercent(40);
       const started = Date.now();
@@ -180,7 +208,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       // A close failure must not discard or invalidate the successfully received MP4.
       try { await call("stop"); } catch { /* recoverable on the next browser start */ }
     } catch (reason) {
-      if (!abort.signal.aborted && generation.current === current) fail(reason);
+      if (!abort.signal.aborted && generation.current === current) {
+        await collectEvents();
+        fail(reason);
+      }
     } finally { busy.current = false; }
   }
 
@@ -243,10 +274,11 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
           <span className="animate-pulse text-lg font-semibold">{percent}%</span>
         </div>}
       {phase === "completed" ? <a href={video} download="produto-google-flow.mp4" className={button}>Baixar MP4</a> :
-        <p className="text-xs text-muted">Progresso estimado</p>}
+        <p className="text-xs text-muted">{phase === "preparing" ? preparation : "Progresso estimado"}</p>}
     </div>}
     {phase === "failed" && <div className="space-y-2">
       <p role="alert" className="text-sm text-danger">{error}</p>
+      {robotEvents.length > 0 && <details className="rounded-lg border border-border p-2"><summary className="cursor-pointer text-xs">Eventos do robô ({robotEvents.length})</summary><ol className="list-decimal pl-4 font-mono text-xs">{robotEvents.map((event, i) => <li key={i}>{event}</li>)}</ol><p className="text-xs text-muted">Evento de clique indica tentativa registrada, não clique concluído.</p></details>}
       <button type="button" onClick={() => void close()} className={button}>Encerrar</button>
       <p className="text-xs text-muted">Após encerrar, retorne à etapa anterior e clique novamente em Gerar produção. O sistema não repete a geração automaticamente.</p>
     </div>}
