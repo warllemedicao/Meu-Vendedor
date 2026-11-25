@@ -8,7 +8,7 @@ type BrowserResult = {
   ready?: boolean; failed?: boolean; reason?: string; error?: string;
   video?: { id: string; bytes: number };
   downloadUrl?: string; bytes?: number; viewUrl?: string;
-  inspectionAvailable?: boolean; controls?: Array<{visible?: boolean; enabled?: boolean}>;
+  inspectionAvailable?: boolean; automationReady?: boolean; readinessStage?: string;
   diagnostics?: {events?: Array<{code?: string}>};
 };
 type Reference = { mime: "image/jpeg"; data: string };
@@ -105,7 +105,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       if (signal?.aborted) throw new Error("Verificação interrompida.");
       try {
         const result = await call("inspect");
-        if (result.inspectionAvailable && result.controls?.some(item => item.visible && item.enabled)) return;
+        if (result.inspectionAvailable === true && result.automationReady === true) return;
       } catch { /* Chrome may still be loading; retry read-only inspection */ }
       if (attempt < 3) await delay(2000, signal ?? new AbortController().signal);
     }
