@@ -121,8 +121,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
     setError(""); setPercent(3); setPhase("preparing");
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
-      if (!prompt.trim() || prompt.length > 4000)
-        throw new Error("O prompt excede 4.000 caracteres. Resuma e aprove o texto antes de Gerar produção.");
+      if (!prompt.trim() || prompt.length > 12000)
+        throw new Error("O prompt excede o limite de segurança da integração (12.000 caracteres). Revise o texto antes de gerar.");
       const images = await Promise.all([reference(productPhoto), ...(presenterPhoto ? [reference(presenterPhoto)] : [])]);
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
