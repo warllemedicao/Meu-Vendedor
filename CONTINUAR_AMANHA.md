@@ -1,3 +1,11 @@
+## 25/11/2026 — Seleção de perfil persistente do Chrome em Redes/Flow Produtos
+
+- Pedido: escolher um dos perfis já existentes de Produtos na seção **Perfis do Chrome** e abrir automaticamente o perfil selecionado, sem passar pelo seletor de perfis do Chrome.
+- Commit de frontend `75a04e15c6eea848616cf53ed20361056fee7c61`: `PrivateBrowserConnection.tsx` agora permite **Usar este perfil** ao lado de perfis não selecionados. A chamada autenticada `private-browser` usa a ação já definida `accounts_select` e envia somente o ID da conta listado pelo serviço. A UI exige confirmação do backend antes de marcar o perfil selecionado e recupera o estado com `accounts_list` em caso de erro.
+- Troca bloqueada enquanto Chrome de Produtos estiver aberto, ocupado ou durante outra consulta/seleção, obedecendo ao contrato do backend `browser_must_be_stopped`. O perfil selecionado fica persistido no controlador do navegador; uma nova abertura deve usar diretamente o perfil isolado configurado pelo serviço.
+- **Não houve alteração** de robô, seletores de treinamento, Google Flow, cookies, segredo, perfil armazenado, Modal, Edge Function, produto em geração ou qualquer arquivo de História Flow. Não houve criação/exclusão de perfis nem geração de vídeo.
+- **Validação pendente:** confirmar CI, publicação Cloudflare e teste real autenticado de seleção + fechamento + reabertura; a leitura integral de todos os documentos `.md` exigida por `AGENTS.md` ainda não está completa nesta sessão. Não anunciar funcionamento em produção sem teste real.
+
 
 ## 25/11/2026 — Redes/Flow Produtos: consulta read-only de perfis do Chrome
 
