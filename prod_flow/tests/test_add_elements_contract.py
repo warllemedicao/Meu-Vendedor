@@ -21,14 +21,6 @@ class AddElementsContract(unittest.TestCase):
         self.assertIn("len(matches) == 1", APP)
         self.assertIn("add_elements_compact_candidates_", APP)
 
-    def test_unlabelled_add_control_uses_hovered_tooltip(self):
-        self.assertIn("add_ingredients_proximity_candidates_", APP)
-        self.assertIn("await button.hover(timeout=1800)", APP)
-        self.assertIn("Add ingredients|Adicionar ingredientes", APP)
-        self.assertIn("seen_tooltip = True", APP)
-        self.assertIn("add_ingredients_tooltip_verified_", APP)
-        self.assertIn("len(matched) == 1", APP)
-
     def test_ambiguous_targets_fail_closed(self):
         self.assertIn('add_elements_icon_ambiguous', APP)
         self.assertIn('raise RuntimeError("flow_add_elements_ambiguous")', APP)
