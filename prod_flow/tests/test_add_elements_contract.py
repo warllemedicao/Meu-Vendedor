@@ -7,6 +7,9 @@ APP = (Path(__file__).resolve().parents[1] / "app.py").read_text()
 class AddElementsContract(unittest.TestCase):
     def test_named_control_remains_first(self):
         self.assertIn('adicionar elementos|add elements', APP)
+        self.assertIn('add ingredients|adicionar ingredientes', APP)
+        self.assertIn('get_by_role("button", name=add_name)', APP)
+        self.assertIn('add_ingredients_named_resolved', APP)
         self.assertLess(APP.index('adicionar elementos|add elements'), APP.index('add_elements_icon_resolved'))
 
     def test_icon_fallback_bound_to_prompt_and_same_frame(self):

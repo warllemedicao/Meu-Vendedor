@@ -1554,7 +1554,38 @@ async def flow_upload_references(page, images, prompt_control):
         # Prioritize the Add elements button in the prompt's own composer.
         prompt_handle = await prompt_control.element_handle()
         candidates = []
+        # Nov 2026 Flow: compact '+' tooltip is "Add ingredients", not
+        # "Add elements". Query accessible buttons by the real name FIRST,
+        # without a 120-button scan limit. Keep the original selectors below.
+        add_name = re.compile(
+            r"add ingredients|adicionar ingredientes|adicionar elementos|add elements",
+            re.I,
+        )
+        prompt_frame = await prompt_handle.owner_frame()
+        if prompt_frame is not None:
+            named = prompt_frame.get_by_role("button", name=add_name)
+            for index in range(min(await named.count(), 20)):
+                button = named.nth(index)
+                if not await button.is_visible() or not await button.is_enabled():
+                    continue
+                try:
+                    nearby = await button.evaluate("""(el,prompt) => {
+                        if (!prompt) return false;
+                        const p=prompt.getBoundingClientRect(), b=el.getBoundingClientRect();
+                        const x=(b.left+b.right)/2, y=(b.top+b.bottom)/2;
+                        return b.width>0 && b.height>0 && b.width<=75 && b.height<=75 &&
+                          x>=p.left-90 && x<=p.right+45 &&
+                          y>=p.top-30 && y<=p.bottom+130;
+                    }""", prompt_handle, timeout=1200)
+                    if nearby:
+                        candidates.append((0, button))
+                except Exception:
+                    continue
+            if candidates:
+                record_event("add_ingredients_named_resolved")
         for frame in page.frames[:8]:
+            if candidates:
+                break
             try:
                 controls = frame.locator('button,[role="button"]')
                 for index in range(min(await controls.count(), 120)):
@@ -1565,7 +1596,7 @@ async def flow_upload_references(page, images, prompt_control):
                         el.getAttribute('aria-label'),el.getAttribute('title'),
                         el.getAttribute('data-tooltip'),el.textContent
                     ].filter(Boolean).join(' ')""", timeout=1000)
-                    if not re.search(r"adicionar elementos|add elements", labels or "", re.I):
+                    if not add_name.search(labels or ""):
                         continue
                     # In same frame, score by distance to the prompt.
                     try:
