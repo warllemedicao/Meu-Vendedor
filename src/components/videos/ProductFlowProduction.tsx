@@ -12,7 +12,7 @@ type BrowserResult = {
   downloadUrl?: string; bytes?: number; viewUrl?: string;
   inspectionAvailable?: boolean; automationReady?: boolean; readinessStage?: string; stage?: string;
   diagnostics?: {events?: Array<{code?: string}>};
-  notice?: { kind: "credits_exhausted" | "flow_error" | "flow_notice"; text: string } | null;
+  notice?: { kind: "credits_exhausted" | "flow_error" | "flow_notice"; text: string; fresh?: boolean; terminal?: boolean } | null;
 };
 type Reference = { mime: "image/jpeg"; data: string };
 
@@ -89,6 +89,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   const [preparation, setPreparation] = useState("");
   const [robotEvents, setRobotEvents] = useState<string[]>([]);
   const [flowNotices, setFlowNotices] = useState<NonNullable<BrowserResult["notice"]>[]>([]);
+  const [autoStopped, setAutoStopped] = useState(false);
+  const autoStopping = useRef(false);
+  const generationConfirmed = useRef(false);
+  const downloadStarted = useRef(false);
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
   const [shareOpen, setShareOpen] = useState(false);
@@ -114,7 +118,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   useEffect(() => {
     // Observe only after the generation command finishes, to avoid lock
     // contention with the trained stage/upload sequence.
-    if (!["monitoring", "downloading", "failed"].includes(phase)) return;
+    if (!["monitoring", "downloading", "failed"].includes(phase) || autoStopping.current) return;
     let active = true;
     let nextCheck: ReturnType<typeof setTimeout> | undefined;
     const checkNotice = async () => {
@@ -125,6 +129,36 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
         if (active && notice?.text && notice.kind) {
           setFlowNotices(previous => previous.some(item => item.text === notice.text)
             ? previous : [...previous, notice].slice(-5));
+
+          // Never close on an informational message, a previously displayed
+          // conversation, or an unconfirmed/unfinished stage. Only a fresh
+          // explicit terminal error after Generate has been confirmed can stop.
+          if (phase === "monitoring" && notice.fresh === true &&
+              notice.terminal === true && generationConfirmed.current &&
+              !downloadStarted.current && !autoStopping.current) {
+            autoStopping.current = true;
+            const detail = notice.kind === "credits_exhausted"
+              ? "O Google Flow informou que não há créditos suficientes para esta geração."
+              : "O Google Flow informou que esta geração não pode ser concluída.";
+            setError(detail);
+            setPhase("closing");
+            controller.current?.abort();
+            generation.current++;
+            generationConfirmed.current = false;
+            try {
+              const stopped = await call("stop");
+              if (stopped.status !== "stopped") throw new Error("Encerramento não confirmado.");
+              setViewerVisible(false);
+              setViewerUrl("");
+              setAutoStopped(true);
+              setError(detail + " O navegador e a tentativa de Produtos foram encerrados automaticamente.");
+            } catch {
+              setAutoStopped(false);
+              setError(detail + " Não foi possível confirmar o encerramento. Use o botão Encerrar.");
+            } finally {
+              setPhase("failed");
+            }
+          }
         }
       } catch { /* A notification probe failure cannot fail video generation. */ }
       finally {
@@ -189,6 +223,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     const current = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
+    autoStopping.current = false; generationConfirmed.current = false; downloadStarted.current = false;
+    setAutoStopped(false);
     setError(""); setRobotEvents([]); setFlowNotices([]); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
@@ -206,6 +242,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
       if (!staged.generationStarted) throw new Error("O robô não confirmou o clique Gerar. Nenhuma repetição foi solicitada.");
+      generationConfirmed.current = true;
       await collectEvents();
       if (abort.signal.aborted || generation.current !== current) return;
       setPhase("monitoring"); setPercent(40);
@@ -221,6 +258,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
         setPercent(Math.min(82, 40 + Math.floor((i + 1) * 42 / checks.length)));
       }
       if (!ready) throw new Error("O vídeo novo não ficou pronto no limite de verificações. Não foi solicitada outra geração.");
+      downloadStarted.current = true;
       setPhase("downloading"); setPercent(86);
       const downloaded = await call("video_train");
       if (downloaded.status !== "download_completed" || !downloaded.video?.id)
@@ -246,6 +284,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       videoBlob.current = blob;
       setVideo(preview); onVideoReady(blob);
       setViewerVisible(false); setViewerUrl(""); setViewerError("");
+      generationConfirmed.current = false;
       setPercent(100); setPhase("completed");
       // The MP4 is already in the Products view; close only the Products Chrome.
       // A close failure must not discard or invalidate the successfully received MP4.
@@ -367,15 +406,21 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     {flowNotices.length > 0 && (phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div role="status" aria-live="polite" className="space-y-2">
       {flowNotices.map((notice, index) => <div key={`${index}-${notice.kind}`} className="rounded-lg border border-border bg-surface p-3 text-sm">
         <p className="mb-1 font-semibold">{notice.kind === "credits_exhausted" ? "Aviso de créditos do Google Flow" : "Mensagem do Google Flow"}</p>
-        <p className="whitespace-pre-wrap break-words">{notice.text}</p>
+        <p className="whitespace-pre-wrap break-words">{notice.kind === "credits_exhausted"
+          ? "O Google Flow informou que os créditos disponíveis são insuficientes para gerar este vídeo."
+          : notice.kind === "flow_error"
+            ? "O Google Flow informou que ocorreu uma falha na solicitação de geração."
+            : "O Google Flow apresentou uma nova mensagem durante a geração."}</p>
+        <details className="mt-2"><summary className="cursor-pointer text-xs text-primary">Ver mensagem original do Google Flow</summary>
+          <p className="mt-1 whitespace-pre-wrap break-words text-xs">{notice.text}</p></details>
       </div>)}
       <p className="text-xs text-muted">Respostas observadas no Google Flow. Nenhuma nova geração foi iniciada por estas mensagens.</p>
     </div>}
     {phase === "failed" && <div className="space-y-2">
       <p role="alert" className="text-sm text-danger">{error}</p>
       {robotEvents.length > 0 && <details className="rounded-lg border border-border p-2"><summary className="cursor-pointer text-xs">Eventos do robô ({robotEvents.length})</summary><ol className="list-decimal pl-4 font-mono text-xs">{robotEvents.map((event, i) => <li key={i}>{event}</li>)}</ol><p className="text-xs text-muted">Evento de clique indica tentativa registrada, não clique concluído.</p></details>}
-      <button type="button" onClick={() => void close()} className={button}>Encerrar</button>
-      <p className="text-xs text-muted">Após encerrar, retorne à etapa anterior e clique novamente em Gerar produção. O sistema não repete a geração automaticamente.</p>
+      {!autoStopped ? <button type="button" onClick={() => void close()} className={button}>Encerrar</button> : <p role="status" className="text-xs text-muted">Chrome de Produtos encerrado automaticamente. A mensagem do Flow permanece disponível acima.</p>}
+      <p className="text-xs text-muted">Para tentar novamente, volte à etapa anterior e inicie uma nova sessão de Produtos. A geração não será repetida automaticamente.</p>
     </div>}
     {(phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div className="space-y-2">
       <button type="button" disabled={viewerLoading} onClick={() => void toggleViewer()} aria-expanded={viewerVisible} aria-controls="prod-flow-private-viewer" className={button}>
