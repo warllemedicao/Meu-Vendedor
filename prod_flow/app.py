@@ -2430,7 +2430,7 @@ async def stage_flow(request: Request):
         data = json.loads(raw)
         prompt = data.get("prompt", "")
         supplied = data.get("images", [])
-        if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 4000:
+        if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 12000:
             raise ValueError("invalid_prompt")
         if not isinstance(supplied, list) or len(supplied) > 3:
             raise ValueError("invalid_images")
