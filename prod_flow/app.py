@@ -1580,6 +1580,60 @@ async def flow_upload_references(page, images, prompt_control):
             except Exception:
                 continue
         if not candidates:
+            # Current Flow may render the add-media action as an icon-only '+'
+            # below the composer. Only inspect the prompt's OWN frame and a
+            # compact control next to its bottom-left corner. Never infer the
+            # global '+ New' or Library '+' by screen coordinates.
+            frame = await prompt_handle.owner_frame()
+            if frame is not None:
+                try:
+                    matches = await prompt_handle.evaluate("""prompt => {
+                        const p = prompt.getBoundingClientRect();
+                        if (!p.width || !p.height) return [];
+                        const controls = Array.from(document.querySelectorAll('button,[role="button"]'));
+                        return controls.flatMap((el, index) => {
+                            const b = el.getBoundingClientRect();
+                            const css = getComputedStyle(el);
+                            if (!b.width || !b.height || b.width > 60 || b.height > 60 ||
+                                css.display === 'none' || css.visibility === 'hidden' ||
+                                el.disabled || el.getAttribute('aria-disabled') === 'true') return [];
+                            const x = (b.left + b.right) / 2;
+                            const y = (b.top + b.bottom) / 2;
+                            // Only the control underneath the prompt's left edge;
+                            // never the sidebar or the toolbar at the top.
+                            if (x < p.left - 35 || x > p.left + 110 ||
+                                y < p.bottom - 45 || y > p.bottom + 85) return [];
+                            const name = [el.getAttribute('aria-label'), el.getAttribute('title'),
+                                el.getAttribute('data-tooltip')].filter(Boolean).join(' ').toLowerCase();
+                            const text = (el.textContent || '').trim();
+                            const svg = el.querySelector('svg');
+                            const isPlus = text === '+' || text === '＋' ||
+                                /add elements|adicionar elementos|add media|adicionar mídia|attach|anexar/i.test(name) ||
+                                (svg && (
+                                    /plus|add/i.test(svg.getAttribute('class') || '') ||
+                                    Array.from(svg.querySelectorAll('path,line,polyline')).some(part =>
+                                        /m12\\s*5v14|m5\\s*12h14|m12\\s*4v16|m4\\s*12h16/i.test(
+                                            part.getAttribute('d') || ''))
+                                ));
+                            // An unlabelled circular add control is acceptable
+                            // only when it is geometrically unique below the prompt.
+                            const unlabelledIcon = !name && !text && Boolean(svg);
+                            if (!isPlus && !unlabelledIcon) return [];
+                            return [{ index, distance: Math.hypot(x - p.left, y - p.bottom) }];
+                        });
+                    }""", timeout=2500)
+                    if len(matches) == 1:
+                        button = frame.locator('button,[role="button"]').nth(matches[0]["index"])
+                        candidates.append((matches[0]["distance"], button))
+                        record_event("add_elements_icon_resolved")
+                    elif len(matches) > 1:
+                        record_event("add_elements_icon_ambiguous")
+                        raise RuntimeError("flow_add_elements_ambiguous")
+                except RuntimeError:
+                    raise
+                except Exception:
+                    record_event("add_elements_icon_inspection_failed")
+        if not candidates:
             record_event("add_elements_not_found")
             return False
         candidates.sort(key=lambda item: item[0])

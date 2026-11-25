@@ -1,0 +1,28 @@
+"""Regression contract for the product-only compact Flow add-media control."""
+import unittest
+from pathlib import Path
+
+APP = (Path(__file__).resolve().parents[1] / "app.py").read_text()
+
+class AddElementsContract(unittest.TestCase):
+    def test_named_control_remains_first(self):
+        self.assertIn('adicionar elementos|add elements', APP)
+        self.assertLess(APP.index('adicionar elementos|add elements'), APP.index('add_elements_icon_resolved'))
+
+    def test_icon_fallback_bound_to_prompt_and_same_frame(self):
+        self.assertIn('frame = await prompt_handle.owner_frame()', APP)
+        self.assertIn('prompt_handle.evaluate(', APP)
+        self.assertIn("x < p.left - 35 || x > p.left + 110", APP)
+        self.assertIn("y < p.bottom - 45 || y > p.bottom + 85", APP)
+        self.assertIn("len(matches) == 1", APP)
+
+    def test_ambiguous_targets_fail_closed(self):
+        self.assertIn('add_elements_icon_ambiguous', APP)
+        self.assertIn('raise RuntimeError("flow_add_elements_ambiguous")', APP)
+
+    def test_no_changes_to_generation_requirements(self):
+        self.assertIn('if generate_authorized and settings_applied:', APP)
+        self.assertIn('flow_upload_references(page, images, prompt_control)', APP)
+
+if __name__ == "__main__":
+    unittest.main()
