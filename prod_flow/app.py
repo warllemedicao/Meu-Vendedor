@@ -1175,8 +1175,16 @@ async def inspect(request: Request):
                                          type: item["type"][:24],
                                          visible: bool(item["visible"]),
                                          enabled: bool(item["enabled"])})
+                project_open = page.url.startswith("https://flow.google.com/project/")
+                target_kind = "prompt" if project_open else "new_project"
+                target, _ = await resolve_flow_control(page, target_kind)
+                # Readiness is based on the same trained selector used by stage,
+                # not merely on Chrome running or arbitrary page buttons.
                 return {"running": True, "inspectionAvailable": True,
-                        "flowProjectOpen": page.url.startswith("https://flow.google.com/project/"),
+                        "automationReady": target is not None,
+                        "readinessStage": "editor_ready" if target is not None and project_open else
+                                          "home_ready" if target is not None else "control_not_ready",
+                        "flowProjectOpen": project_open,
                         "frameCount": min(len(page.frames), 8), "controls": controls[:120]}
         except HTTPException:
             raise
