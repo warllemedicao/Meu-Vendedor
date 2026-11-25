@@ -164,6 +164,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, on
       output.current = preview;
       setVideo(preview); onVideoReady(blob);
       setPercent(100); setPhase("completed");
+      // The MP4 is already in the Products view; close only the Products Chrome.
+      // A close failure must not discard or invalidate the successfully received MP4.
+      try { await call("stop"); } catch { /* recoverable on the next browser start */ }
     } catch (reason) {
       if (!abort.signal.aborted && generation.current === current) fail(reason);
     } finally { busy.current = false; }
