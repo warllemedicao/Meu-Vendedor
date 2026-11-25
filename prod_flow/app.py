@@ -2241,6 +2241,84 @@ async def click_flow_generate(page, prompt_control, reference_count=0):
                          error_type=type(exc).__name__)
 
     if len(candidates) != 1:
+        # Long prompts change the textbox height and can move the send arrow
+        # far from the old gear/field coordinates. Locate it relative to the
+        # whole composer footer, using the left '+' control as a second anchor.
+        # Do not change the original successful short-prompt strategy.
+        generate_log("generate_composer_fallback_started",
+                     original_candidates=len(candidates))
+        try:
+            prompt_handle = await prompt_control.element_handle()
+            owner = await prompt_handle.owner_frame()
+            if owner is None:
+                raise RuntimeError("flow_generate_button_unverified")
+            evidence = await prompt_handle.evaluate(r"""prompt => {
+                const nodes = [...document.querySelectorAll('button,[role="button"]')];
+                const visible = el => {
+                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                    return r.width>=17 && r.width<=70 && r.height>=17 && r.height<=70 &&
+                        s.display!=='none' && s.visibility!=='hidden' &&
+                        s.pointerEvents!=='none' && !el.disabled &&
+                        el.getAttribute('aria-disabled')!=='true';
+                };
+                const blocked = el => /close|fechar|remove|excluir|delete|cancel|cancelar/.test(
+                    [el.getAttribute('aria-label'),el.getAttribute('title'),
+                     el.textContent].filter(Boolean).join(' ').toLowerCase());
+                const p = prompt.getBoundingClientRect();
+                const candidates = [];
+                // Search nearest containing panels first. The prompt itself may
+                // grow vertically; composer/footer dimensions are the anchors.
+                for(let panel=prompt.parentElement,depth=0;panel&&depth<11;
+                    panel=panel.parentElement,depth++){
+                    const b=panel.getBoundingClientRect();
+                    if(b.width<170 || b.width>700 || b.height<65 || b.height>1100 ||
+                       b.left<0 || b.right>innerWidth+2 || b.bottom>innerHeight+3)
+                        continue;
+                    const controls=nodes.map((el,index)=>({el,index,r:el.getBoundingClientRect()}))
+                        .filter(x=>visible(x.el)&&!blocked(x.el)&&panel.contains(x.el) &&
+                            x.r.left>=b.left-3 && x.r.right<=b.right+3 &&
+                            x.r.top>=b.top-3 && x.r.bottom<=b.bottom+3);
+                    const left=controls.filter(x=>{
+                        const cx=(x.r.left+x.r.right)/2;
+                        return cx < b.left+b.width*.42 &&
+                            x.r.bottom>=b.bottom-95;
+                    });
+                    const right=controls.filter(x=>{
+                        const cx=(x.r.left+x.r.right)/2;
+                        return cx > b.left+b.width*.68 &&
+                            x.r.bottom>=b.bottom-95 &&
+                            Math.abs(x.r.width-x.r.height)<=16;
+                    });
+                    // Plus and send arrow must occupy one row at opposite ends.
+                    const pairs=[];
+                    for(const send of right){
+                        const centerY=(send.r.top+send.r.bottom)/2;
+                        const peers=left.filter(add=>
+                            Math.abs((add.r.top+add.r.bottom)/2-centerY)<=29 &&
+                            send.r.left-add.r.right>=55);
+                        if(peers.length===1)pairs.push(send);
+                    }
+                    const unique=[...new Set(pairs.map(x=>x.index))];
+                    if(unique.length===1)
+                        return {indices:unique,reason:'composer_footer_pair',depth,
+                                leftCount:left.length,rightCount:right.length};
+                    if(unique.length>1)
+                        return {indices:[],reason:'ambiguous_footer',depth,
+                                leftCount:left.length,rightCount:right.length};
+                }
+                return {indices:[],reason:'footer_not_verified'};
+            }""", timeout=3500)
+            generate_log("generate_composer_fallback_result",
+                         reason=evidence["reason"],
+                         arrow_candidates=len(evidence["indices"]))
+            if len(evidence["indices"]) == 1:
+                frame_index = page.frames.index(owner)
+                target = owner.locator("button,[role='button']").nth(evidence["indices"][0])
+                candidates = [(frame_index, target)]
+        except Exception as exc:
+            generate_log("generate_composer_fallback_error",
+                         error_type=type(exc).__name__)
+    if len(candidates) != 1:
         generate_log("generate_target_not_verified", arrow_candidates=len(candidates))
         raise RuntimeError("flow_generate_button_unverified")
 
