@@ -141,7 +141,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       if (status.running !== true) throw new Error("O Chrome de Produtos não confirmou a execução.");
       await verifyEditor();
       setPhase("ready");
-    } catch (reason) { fail(reason); }
+    } catch (reason) { await collectEvents(); fail(reason); }
     finally { busy.current = false; }
   }
 
@@ -286,7 +286,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       <button type="button" onClick={() => void close()} className={button}>Encerrar</button>
       <p className="text-xs text-muted">Após encerrar, retorne à etapa anterior e clique novamente em Gerar produção. O sistema não repete a geração automaticamente.</p>
     </div>}
-    {trackingView && ["preparing", "monitoring", "downloading", "failed"].includes(phase) && <div className="space-y-2">
+    {(phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div className="space-y-2">
       <button type="button" disabled={viewerLoading} onClick={() => void toggleViewer()} aria-expanded={viewerVisible} aria-controls="prod-flow-private-viewer" className={button}>
         {viewerLoading ? "Conectando ao navegador…" : viewerVisible ? "Ocultar navegador" : "Exibir navegador"}
       </button>
