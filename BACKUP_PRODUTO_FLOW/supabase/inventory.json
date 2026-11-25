@@ -1,0 +1,353 @@
+{
+  "name": "produto_flow",
+  "captured_at": "2026-11-25",
+  "frontend": {
+    "repo": "warllemedicao/Meu-Vendedor",
+    "commit": "3aeaa7856b2f95f09c697ed87a7767bbe1d27f23",
+    "workflow_id": 45675593241,
+    "workflow_result": "success",
+    "user_confirmed_functioning": true
+  },
+  "modal": {
+    "repo": "warllemedicao/Meu-Vendedor",
+    "commit": "66d30c975fd0da48eb019d31ff019c217120a722",
+    "workflow_id": 45670077545,
+    "workflow_result": "success",
+    "source_tree_prod_flow": "cd2ab5ffa382ce5f39a325f5c8826e4688c5fa7d"
+  },
+  "supabase": {
+    "project_id": "jzchlrvxdaffnrgbvabv",
+    "slug": "private-browser",
+    "version": 49,
+    "status": "ACTIVE",
+    "verify_jwt": true,
+    "migrations": [
+      {
+        "version": "20261104000100",
+        "name": "affiliate_base"
+      },
+      {
+        "version": "20261104000200",
+        "name": "marketplace_connections"
+      },
+      {
+        "version": "20261105151156",
+        "name": "video_generator"
+      },
+      {
+        "version": "20261105172000",
+        "name": "video_workflow"
+      },
+      {
+        "version": "20261105225000",
+        "name": "video_ai_processor"
+      },
+      {
+        "version": "20261106020118",
+        "name": "foreign_key_indexes"
+      },
+      {
+        "version": "20261106022136",
+        "name": "video_production_cache"
+      },
+      {
+        "version": "20261106024913",
+        "name": "free_only_video_routing"
+      },
+      {
+        "version": "20261106031259",
+        "name": "provider_readiness_audit"
+      },
+      {
+        "version": "20261106031739",
+        "name": "groq_available_script_model"
+      },
+      {
+        "version": "20261106151423",
+        "name": "google_video_provider"
+      },
+      {
+        "version": "20261106224146",
+        "name": "elevenlabs_audio"
+      },
+      {
+        "version": "20261106233237",
+        "name": "youtube_connection"
+      },
+      {
+        "version": "20261107050118",
+        "name": "onemin_video_provider"
+      },
+      {
+        "version": "20261107233234",
+        "name": "google_tts_budget"
+      },
+      {
+        "version": "20261107235204",
+        "name": "hybrid_video_pipeline"
+      },
+      {
+        "version": "20261108025035",
+        "name": "presenter_profiles_and_hybrid_library"
+      },
+      {
+        "version": "20261108025651",
+        "name": "presenter_validation_reports"
+      },
+      {
+        "version": "20261108030234",
+        "name": "hybrid_cooperative_cancellation"
+      },
+      {
+        "version": "20261108030712",
+        "name": "hybrid_product_reference"
+      },
+      {
+        "version": "20261108184055",
+        "name": "motion_product_pipeline"
+      },
+      {
+        "version": "20261112180000",
+        "name": "publication_scheduling"
+      },
+      {
+        "version": "20261112180100",
+        "name": "publication_scheduler_cron"
+      },
+      {
+        "version": "20261112190000",
+        "name": "publication_tiktok_destination"
+      },
+      {
+        "version": "20261112200000",
+        "name": "publication_social_destinations"
+      },
+      {
+        "version": "20261113230009",
+        "name": "facebook_oauth_connections"
+      },
+      {
+        "version": "20261114101136",
+        "name": "tiktok_oauth_connections"
+      },
+      {
+        "version": "20261114120045",
+        "name": "tiktok_sandbox_isolated_oauth_storage"
+      },
+      {
+        "version": "20261115024946",
+        "name": "hyperbrowser_profiles_server_only"
+      },
+      {
+        "version": "20261116145445",
+        "name": "flow_execution_telemetry_private_rls"
+      },
+      {
+        "version": "20261119061633",
+        "name": "stories_studio"
+      },
+      {
+        "version": "20261119183537",
+        "name": "story_character_library"
+      },
+      {
+        "version": "20261119230412",
+        "name": "stories_character_styles"
+      }
+    ],
+    "tables": [
+      {
+        "name": "public.mv_platforms",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_profiles",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_affiliate_links",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_connections",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_connection_secrets",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_products",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_sync_runs",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_generated_links",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_connector_locks",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_projects",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_scenes",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_jobs",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_ai_attempts",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_ai_budget_reservations",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_ai_provider_cooldowns",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_video_image_cache",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_ai_free_allowances",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_ai_free_reservations",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_ai_provider_audits",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_ai_audit_state",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_audio_generations",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_youtube_connections",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_youtube_oauth_states",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_google_tts_usage",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_presenter_assets",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_hybrid_jobs",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_presenter_profiles",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_presenter_validations",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_motion_jobs",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.facebook_oauth_states",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.facebook_page_connections",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.tiktok_oauth_states",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.tiktok_connections",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.tiktok_sandbox_connections",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.tiktok_sandbox_oauth_states",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_publications",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_publication_attempts",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.hyperbrowser_profiles",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.flow_execution_logs",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.flow_execution_events",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_topics",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_projects",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_prompts",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_clips",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_characters",
+        "rls_enabled": true
+      },
+      {
+        "name": "public.mv_story_flow_jobs",
+        "rls_enabled": true
+      }
+    ]
+  },
+  "not_included": [
+    "PostgreSQL row-level content",
+    "Supabase Storage files",
+    "Secret values / API keys",
+    "Modal persisted Chrome profile and cookies",
+    "Modal/Cloudflare deployed binaries",
+    "User prompt and private account data"
+  ]
+}
