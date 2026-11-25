@@ -23,6 +23,28 @@ class FlowNoticeTests(unittest.TestCase):
             {"text": "Aparência do produto e do personagem preservada.", "live": False}
         ]))
 
+    def test_new_unknown_assistant_response_is_forwarded(self):
+        result = classify_flow_notice([{
+            "text": "Sua solicitação não está disponível nesta conta no momento.",
+            "observed": True, "live": False
+        }])
+        self.assertEqual(result["kind"], "flow_notice")
+        self.assertIn("solicitação", result["text"])
+
+    def test_existing_unknown_chat_is_not_forwarded(self):
+        self.assertIsNone(classify_flow_notice([{
+            "text": "Esta é uma conversa anterior e não uma nova resposta.",
+            "observed": False, "live": False
+        }]))
+
+    def test_observer_does_not_click_or_edit(self):
+        from flow_notifications import _NOTICE_DOM_JS
+        self.assertIn("MutationObserver", _NOTICE_DOM_JS)
+        self.assertIn("characterData:true", _NOTICE_DOM_JS)
+        self.assertNotIn(".click(", _NOTICE_DOM_JS)
+        self.assertNotIn(".fill(", _NOTICE_DOM_JS)
+        self.assertNotIn(".setAttribute(", _NOTICE_DOM_JS)
+
     def test_flow_error_can_be_displayed(self):
         self.assertEqual(classify_flow_notice([
             {"text": "Não foi possível concluir a geração. Tente novamente.", "live": False}

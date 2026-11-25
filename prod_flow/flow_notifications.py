@@ -6,50 +6,76 @@ Only an explicitly authorized Products user can receive one sanitized message.
 import re
 import unicodedata
 
-_NOTICE_DOM_JS = r"""body => {
-  const visible = element => {
-    const rect = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-    return rect.width > 5 && rect.height > 5 &&
-      rect.bottom > 0 && rect.top < innerHeight &&
-      rect.right > 0 && rect.left < innerWidth &&
-      style.display !== 'none' && style.visibility !== 'hidden';
+_NOTICE_DOM_JS = r"""root => {
+  // Observer stays inside the existing Google Flow tab. It never modifies
+  // the interface; it watches for visible new text near the composer.
+  const key = "__mvProductFlowNoticeObserverV2";
+  const selector = '[role="alert"],[role="status"],[role="alertdialog"],[aria-live],p,div,span';
+  const visible = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 5 && r.height > 5 && r.top < innerHeight &&
+      r.bottom > 0 && r.left < innerWidth && r.right > 0 &&
+      s.visibility !== "hidden" && s.display !== "none";
   };
-  const editors = Array.from(body.querySelectorAll(
-    '[contenteditable="true"],[role="textbox"],textarea'
-  )).filter(visible);
-  const editor = editors.sort((a,b) =>
-    b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
-  const anchor = editor?.getBoundingClientRect();
-  const candidates = Array.from(body.querySelectorAll(
-    '[role="alert"],[role="status"],[role="alertdialog"],[aria-live],p,div,span'
-  )).slice(-1600);
-  const output = [];
-  const seen = new Set();
-  for (const element of candidates) {
-    if (output.length >= 24) break;
-    if (!visible(element)) continue;
-    if (element.closest('textarea,input,[contenteditable="true"],[role="textbox"],button,[role="button"],pre,code')) continue;
-    if (editor && element.contains(editor)) continue;
-    const rect = element.getBoundingClientRect();
-    const isNoticeRegion = !!anchor &&
-      rect.bottom <= anchor.top + 24 &&
-      rect.bottom >= anchor.top - 850 &&
-      rect.right >= anchor.left - 80 &&
-      rect.left <= anchor.right + 80;
-    const hasStatusRole = element.matches(
-      '[role="alert"],[role="status"],[role="alertdialog"],[aria-live]'
-    );
-    if (!isNoticeRegion && !hasStatusRole) continue;
-    // Ignore broad layout wrappers; the content must be a short, visible message.
-    const text = (element.innerText || element.textContent || '')
-      .replace(/\s+/g,' ').trim();
-    if (text.length < 12 || text.length > 440 || seen.has(text)) continue;
-    if (element.children.length > 5 && !hasStatusRole) continue;
-    seen.add(text);
-    output.push({ text, live: hasStatusRole });
+  const scan = () => {
+    const editors = Array.from(document.querySelectorAll(
+      '[contenteditable="true"],[role="textbox"],textarea'
+    )).filter(visible);
+    const editor = editors.sort((a,b) =>
+      b.getBoundingClientRect().top - a.getBoundingClientRect().top)[0];
+    const anchor = editor && editor.getBoundingClientRect();
+    const candidates = Array.from(document.querySelectorAll(selector)).slice(-1200).reverse();
+    const found = [];
+    for (const el of candidates) {
+      if (found.length >= 40) break;
+      if (!visible(el) || el.matches('textarea,input,[contenteditable="true"],[role="textbox"]')) continue;
+      if (el.closest('textarea,input,[contenteditable="true"],[role="textbox"],pre,code,[data-message-author-role="user"],[data-testid*="user-message"]')) continue;
+      if (el.querySelector('[contenteditable="true"],textarea,[role="textbox"]')) continue;
+      if (el.closest('button,[role="button"],nav,[role="navigation"]')) continue;
+      const r = el.getBoundingClientRect();
+      const live = el.matches('[role="alert"],[role="status"],[role="alertdialog"],[aria-live]');
+      const nearComposer = anchor && r.bottom <= anchor.top + 25 &&
+        r.bottom >= anchor.top - 950 &&
+        r.right >= anchor.left - 100 && r.left <= anchor.right + 100;
+      if (!live && !nearComposer) continue;
+      if (!live && el.children.length > 3) continue;
+      const value = (el.innerText || "").replace(/\s+/g, " ").trim();
+      if (value.length < 12 || value.length > 1800) continue;
+      found.push({el, text:value, live:!!live});
+    }
+    return found;
+  };
+  let state = window[key];
+  if (!state || state.owner !== document.body) {
+    state = {owner:document.body, known:new WeakMap(), pending:new Map(), timer:null};
+    // Baseline existing messages: do not resend conversation history.
+    for (const item of scan()) state.known.set(item.el, item.text);
+    const monitor = () => {
+      state.timer = null;
+      for (const item of scan()) {
+        const before = state.known.get(item.el);
+        if (before === item.text) continue;
+        state.known.set(item.el, item.text);
+        // Changed/new DOM text, not a phrase matched from an old message.
+        // Keep only the latest revision of streamed text for each node.
+        state.pending.set(item.el, {text:item.text, observed:true, live:item.live});
+        if (state.pending.size > 12) state.pending.delete(state.pending.keys().next().value);
+      }
+    };
+    state.observer = new MutationObserver(() => {
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = setTimeout(monitor, 450);
+    });
+    state.observer.observe(document.body, {
+      childList:true, subtree:true, characterData:true
+    });
+    window[key] = state;
   }
-  return output;
+  // Drain one at a time so additional notices remain available at next poll.
+  const first = state.pending.entries().next().value;
+  if (!first) return [];
+  state.pending.delete(first[0]);
+  return [first[1]];
 }"""
 
 def _clean_message(text):
@@ -66,11 +92,12 @@ def _normalized(text):
                    if unicodedata.category(c) != "Mn")
 
 def classify_flow_notice(candidates):
-    """Select one visible notice, prioritizing exhausted credits.
+    """Forward newly observed notices even without a known error keyword.
 
-    Do not return ordinary chat or prompt text just because it contains words.
+    Old chat messages, prompt-editor values, buttons and account content
+    are excluded by the observer. Strings are sanitized again on the server.
     """
-    general = None
+    fallback = None
     for item in candidates[:24]:
         if not isinstance(item, dict):
             continue
@@ -92,12 +119,12 @@ def classify_flow_notice(candidates):
             r"\b(?:nao foi possivel|ocorreu um erro|falha ao|tente novamente|"
             r"try again|generation failed|failed to generate|unable to generate|"
             r"something went wrong|limite atingido|limit reached)\b", plain)
-        if problem and general is None:
-            general = {"kind": "flow_error", "text": message}
-        elif item.get("live") is True and general is None:
-            # Native alert/status messages only, not arbitrary assistant chat.
-            general = {"kind": "flow_notice", "text": message}
-    return general
+        if problem:
+            return {"kind": "flow_error", "text": message}
+        if item.get("observed") is True or item.get("live") is True:
+            if fallback is None:
+                fallback = {"kind": "flow_notice", "text": message}
+    return fallback
 
 async def read_flow_notice(page):
     """Inspect at most eight frames; failures never affect video generation."""
