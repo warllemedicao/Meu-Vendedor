@@ -1939,7 +1939,91 @@ async def flow_upload_references(page, images, prompt_control):
 
 
 async def configure_flow_agent(page, prompt_control):
-    """Set Flow agent defaults, explicitly save, and verify the dialog closed."""
+    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → Back → Back.
+
+    This deliberately does not look for the old Save dialog: the current
+    Google Flow UI has nested settings pages with back arrows instead.
+    """
+    def locators(frame, pattern):
+        return (
+            frame.get_by_role("button", name=re.compile(pattern, re.I)),
+            frame.get_by_text(re.compile(pattern, re.I), exact=True),
+        )
+
+    async def unique_visible(frame, pattern):
+        found = []
+        seen = set()
+        for locator in locators(frame, pattern):
+            for i in range(min(await locator.count(), 24)):
+                control = locator.nth(i)
+                try:
+                    if not await control.is_visible():
+                        continue
+                    handle = await control.element_handle()
+                    if handle is None:
+                        continue
+                    # A text node inside a button resolves to the same button.
+                    button = await control.evaluate_handle(
+                        "el => el.closest('button,[role=button]') || el")
+                    target = button.as_element() or handle
+                    identity = await target.evaluate(
+                        "el => {if(!el.dataset.mvSettingsProbe) el.dataset.mvSettingsProbe="
+                        "String(Math.random()).slice(2);return el.dataset.mvSettingsProbe}")
+                    if identity not in seen:
+                        found.append(frame.locator('[data-mv-settings-probe="' + identity + '"]'))
+                        seen.add(identity)
+                except Exception:
+                    continue
+        return found
+
+    async def visible_title(frame, pattern):
+        items = frame.get_by_text(re.compile(pattern, re.I), exact=True)
+        for i in range(min(await items.count(), 16)):
+            if await items.nth(i).is_visible():
+                return items.nth(i)
+        return None
+
+    async def back_from(frame, title, expected_title):
+        # Choose a back button adjacent to the CURRENT settings heading,
+        # never a global browser-back coordinate.
+        index = await title.evaluate("""heading => {
+            const h=heading.getBoundingClientRect(), buttons=[
+                ...document.querySelectorAll('button,[role="button"]')];
+            const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
+                return r.width>=16&&r.height>=16&&s.visibility!=='hidden'&&s.display!=='none'&&
+                    !e.disabled&&e.getAttribute('aria-disabled')!=='true'};
+            const options=buttons.map((el,i)=>({el,i,r:el.getBoundingClientRect()}))
+                .filter(x=>visible(x.el)&&x.r.right<=h.left+45&&
+                    Math.abs((x.r.top+x.r.bottom-h.top-h.bottom)/2)<48&&
+                    x.r.width<=70&&x.r.height<=70);
+            const score=x=>{
+                const label=[x.el.getAttribute('aria-label'),x.el.getAttribute('title'),
+                    x.el.textContent,x.el.querySelector('mat-icon')?.textContent]
+                    .filter(Boolean).join(' ').toLowerCase();
+                return /back|voltar|arrow_back|chevron_left|navigate_before/.test(label)?0:1;
+            };
+            options.sort((a,b)=>score(a)-score(b)||
+                Math.abs(h.left-a.r.right)-Math.abs(h.left-b.r.right));
+            if(!options.length) return -1;
+            if(options.length>1&&score(options[0])===score(options[1])&&
+                Math.abs(h.left-options[0].r.right-h.left+options[1].r.right)<14)
+                return -2;
+            return options[0].i;
+        }""", timeout=2500)
+        if index < 0:
+            raise RuntimeError("flow_settings_back_ambiguous" if index == -2
+                               else "flow_settings_back_not_found")
+        button = frame.locator('button,[role="button"]').nth(index)
+        await show_red_click(page, button, "click_settings_back")
+        await button.click(timeout=4000)
+        for _ in range(16):
+            if await visible_title(frame, expected_title):
+                record_event("settings_back_verified")
+                return
+            await page.wait_for_timeout(250)
+        raise RuntimeError("flow_settings_back_unverified")
+
+    # Keep the previously proven settings entry control and geometric ranking.
     buttons = []
     for frame in page.frames[:8]:
         controls = frame.get_by_role("button", name=re.compile(
@@ -1966,257 +2050,132 @@ async def configure_flow_agent(page, prompt_control):
     ranked.sort(key=lambda x:x[0])
     if len(ranked)>1 and ranked[1][0]-ranked[0][0]<40:
         raise RuntimeError("flow_settings_button_ambiguous")
-    await show_red_click(page,ranked[0][1],"click_settings")
+    await show_red_click(page, ranked[0][1], "click_settings")
     await ranked[0][1].click(timeout=4000)
 
-    panel = None
-    for _ in range(12):
-        for frame in page.frames[:8]:
-            dialogs = frame.get_by_role("dialog")
-            for i in range(min(await dialogs.count(), 6)):
-                candidate = dialogs.nth(i)
-                if await candidate.is_visible() and await candidate.get_by_role(
-                        "button",name=re.compile(r"^(Salvar|Save)$",re.I)).count()==1:
-                    panel = candidate
-                    break
-            if panel is not None:
-                break
-            heading = frame.get_by_text(re.compile(
-                r"^Configurações do agente$|^Agent settings$",re.I))
-            if await heading.count():
-                candidate = heading.first.locator(
-                    'xpath=ancestor::*[.//button[normalize-space()="Salvar" or normalize-space()="Save"]][1]')
-                if await candidate.count()==1 and await candidate.is_visible():
-                    panel = candidate
-                    break
-        if panel is not None:
+    agent_title = r"^(?:Agent settings|Configurações do agente)$"
+    video_title = r"^(?:Video defaults|Video generation defaults|Padrões de vídeo|Padrão para geração de vídeo)$"
+    settings_frame = None
+    for _ in range(20):
+        frames = [f for f in page.frames[:8] if await visible_title(f, agent_title)]
+        if len(frames) == 1:
+            settings_frame = frames[0]
             break
-        await page.wait_for_timeout(250)
-    if panel is None:
+        if len(frames)>1:
+            raise RuntimeError("flow_settings_panel_ambiguous")
+        await page.wait_for_timeout(300)
+    if settings_frame is None:
         raise RuntimeError("flow_settings_panel_not_found")
+    record_event("settings_agent_page_verified")
 
-    FLOW_SECTION_LABELS = {
-        "Padrão da geração de imagens": [
-            "Padrão da geração de imagens", "Image generation defaults",
-            "Default image generation", "Image generation default",
-            "Defaults for image generation",
-        ],
-        "Padrão para geração de vídeo": [
-            "Padrão para geração de vídeo", "Video generation defaults",
-            "Default video generation", "Video generation default",
-            "Defaults for video generation",
-        ],
-    }
-
-    async def choose_segmented_option(section, row, value, step):
-        """Choose the correct row within the image or video section of Flow."""
-        record_event("settings_search_" + step)
-        for attempt in range(5):
-            result=await panel.evaluate("""(root,args)=>{
-                const [section,row,value,sectionNames,otherNames]=args;
-                const norm=s=>(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
-                    .trim().toLowerCase().replace(/\\s+/g,' ');
-                const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
-                const leaves=[...root.querySelectorAll('*')].filter(e=>visible(e)&&
-                    e.children.length===0);
-                const headings=leaves.filter(e=>sectionNames.some(label=>
-                    norm(e.textContent)===norm(label)));
-                if(headings.length!==1)return {state:'heading',count:headings.length};
-                const start=headings[0].getBoundingClientRect().top;
-                const other=leaves.filter(e=>otherNames.some(label=>
-                    norm(e.textContent)===norm(label)));
-                const end=section==='Padrão da geração de imagens'?
-                    (other.length?other[0].getBoundingClientRect().top:Infinity):Infinity;
-                const labels=leaves.filter(e=>{
-                    const y=e.getBoundingClientRect().top;
-                    return y>start&&y<end&&norm(e.textContent)===norm(value);
-                });
-                const candidates=labels.filter(e=>{
-                    const r=e.getBoundingClientRect();
-                    return row==='ratio'?r.top<start+180:r.top>=start+30;
-                });
-                // The ratio grid and quantity row have repeated values only across sections.
-                if(candidates.length!==1)return {state:'option',count:candidates.length};
-                let target=candidates[0];
-                for(let i=0;i<3&&target.parentElement;i++){
-                    if(target.matches('button,[role="radio"],[role="button"]'))break;
-                    if(target.parentElement.matches('button,[role="radio"],[role="button"]')){
-                        target=target.parentElement;break;
-                    }
-                    if(target.parentElement.children.length>1)break;
-                    target=target.parentElement;
-                }
-                const checked=[target,...Array.from((target.parentElement||target).querySelectorAll('*'))]
-                    .some(e=>e.getAttribute('aria-checked')==='true'||
-                        e.getAttribute('aria-pressed')==='true'||
-                        e.getAttribute('data-state')==='checked');
-                if(checked)return {state:'selected'};
-                target.setAttribute('data-mv-setting-target','yes');
-                return {state:'click'};
-            }""",[section,row,value,
-                FLOW_SECTION_LABELS[section],
-                FLOW_SECTION_LABELS["Padrão para geração de vídeo"
-                    if section == "Padrão da geração de imagens"
-                    else "Padrão da geração de imagens"]],timeout=2000)
-            if result["state"]=="selected":
-                record_event("settings_already_selected_"+step)
-                return
-            if result["state"]=="click":
-                target=panel.locator('[data-mv-setting-target="yes"]')
-                try:
-                    if await target.count()!=1:
-                        raise RuntimeError("flow_settings_ambiguous_"+step)
-                    await target.click(timeout=4000)
-                    record_event("settings_applied_"+step)
-                    return
-                finally:
-                    if await target.count():
-                        await target.first.evaluate("(el)=>el.removeAttribute('data-mv-setting-target')")
-            await page.wait_for_timeout(250)
-        record_event("settings_missing_"+step)
-        raise RuntimeError("flow_settings_missing_"+step)
-
-    # Explicit user-selected Flow policy: Never ask before generating.
-    # Restrict selection to the verified agent-settings panel; fail closed on ambiguity.
-    never_radio = panel.get_by_role("radio", name=re.compile(r"^(?:Nunca|Never)\b", re.I))
+    # 1. Never: select exactly one radio/label in the settings frame.
+    never_radio = settings_frame.get_by_role("radio", name=re.compile(
+        r"^(?:Nunca|Never)\\b", re.I))
     if await never_radio.count() != 1:
-        # Some Flow layouts put the radio label beside (not inside) the radio.
-        # Resolve by the exact visible label, within a row containing one radio.
-        resolved = await panel.evaluate(r"""root => {
-            const visible = el => {
-                const b = el.getBoundingClientRect();
-                return b.width > 0 && b.height > 0;
-            };
-            const labels = [...root.querySelectorAll('*')].filter(el =>
-                el.children.length === 0 && visible(el) &&
-                ['nunca', 'never'].includes((el.textContent || '').trim().toLowerCase()));
-            const matches = [];
-            for (const label of labels) {
-                let row = label;
-                for (let depth = 0; depth < 5 && row && row !== root; depth++, row = row.parentElement) {
-                    const radios = [...row.querySelectorAll('[role="radio"],input[type="radio"]')];
-                    if (radios.length === 1 && visible(radios[0])) {
-                        matches.push(radios[0]);
-                        break;
-                    }
+        # The label can be adjacent to an unnamed radio.
+        found = await settings_frame.evaluate("""() => {
+            const leaves=[...document.querySelectorAll('*')].filter(el=>
+                el.children.length===0 && ['nunca','never'].includes(
+                    (el.textContent||'').trim().toLowerCase()) &&
+                el.getBoundingClientRect().width>0);
+            const radios=new Set();
+            for(const leaf of leaves){
+                for(let row=leaf,i=0;row&&i<5;row=row.parentElement,i++){
+                    const items=row.querySelectorAll('[role="radio"],input[type="radio"]');
+                    if(items.length===1){radios.add(items[0]);break;}
                 }
             }
-            const unique = [...new Set(matches)];
-            if (unique.length !== 1) return unique.length;
-            unique[0].setAttribute('data-mv-never-radio', 'yes');
+            if(radios.size!==1)return radios.size;
+            const el=[...radios][0];
+            el.setAttribute('data-mv-never-radio','yes');
             return 1;
         }""")
-        if resolved != 1:
+        if found != 1:
             raise RuntimeError("flow_settings_never_not_found")
-        never_radio = panel.locator('[data-mv-never-radio="yes"]')
-    if await never_radio.count() != 1 or not await never_radio.first.is_visible() or not await never_radio.first.is_enabled():
+        never_radio = settings_frame.locator('[data-mv-never-radio="yes"]')
+    if await never_radio.count()!=1 or not await never_radio.first.is_visible():
         raise RuntimeError("flow_settings_never_not_found")
-    try:
-        radio = never_radio.first
-        async def never_is_checked():
-            return await radio.evaluate("""el =>
-                el.getAttribute('aria-checked') === 'true' ||
-                el.checked === true ||
-                el.getAttribute('data-state') === 'checked'
-            """)
-        if not await never_is_checked():
-            await radio.click(timeout=4000)
-        if not await never_is_checked():
-            raise RuntimeError("flow_settings_never_unverified")
-        print("mv_settings_confirmation_diagnostic " +
-              __import__("json").dumps({"choice": "never", "verified": True}), flush=True)
-    finally:
-        marked = panel.locator('[data-mv-never-radio="yes"]')
-        if await marked.count() == 1:
-            await marked.evaluate("(el) => el.removeAttribute('data-mv-never-radio')")
+    radio = never_radio.first
+    async def checked():
+        return await radio.evaluate("""el=>el.getAttribute('aria-checked')==='true'||
+            el.checked===true||el.getAttribute('data-state')==='checked'""")
+    if not await checked():
+        await show_red_click(page, radio, "click_settings_never")
+        await radio.click(timeout=4000)
+    if not await checked():
+        raise RuntimeError("flow_settings_never_unverified")
+    record_event("settings_never_verified")
 
-    # The screenshot shows two independent groups: image defaults and video defaults.
-    # Never infer a 9:16 control from the whole panel.
-    await choose_segmented_option("Padrão da geração de imagens","ratio","9:16","image_ratio")
-    await choose_segmented_option("Padrão da geração de imagens","quantity","x1","image_count")
-    await choose_segmented_option("Padrão para geração de vídeo","ratio","9:16","video_ratio")
-    await choose_segmented_option("Padrão para geração de vídeo","quantity","x1","video_count")
-    # The screenshot already shows Nano Banana 2.1; leave the model dropdown unchanged.
-    record_event("settings_image_model_preserved")
-    # Prefer the prominent Save button physically below the Veo 3.1 model selector.
-    # Flow sometimes renders this footer outside the dialog container.
-    save_candidates = []
-    # Read-only diagnostics; keep the approved Save-by-Veo selection unchanged.
-    # No page text, prompts, URLs, HTML, cookies, or coordinates are logged.
-    save_diagnostics = []
-    for frame_index, frame in enumerate(page.frames[:8]):
-        veo_labels = frame.get_by_text(re.compile(r"Veo\s*3\.1", re.I))
-        anchors = []
-        veo_total = await veo_labels.count()
-        for i in range(min(veo_total, 12)):
-            label = veo_labels.nth(i)
-            if await label.is_visible():
-                anchors.append(await label.bounding_box())
-        anchors = [box for box in anchors if box]
-        controls = frame.get_by_role("button", name=re.compile(r"^(Salvar|Save)$", re.I))
-        save_total = await controls.count()
-        save_visible = 0
-        save_enabled = 0
-        save_below_veo = 0
-        for i in range(min(save_total, 12)):
-            button = controls.nth(i)
-            if not await button.is_visible():
-                continue
-            save_visible += 1
-            if not await button.is_enabled():
-                continue
-            save_enabled += 1
-            box = await button.bounding_box()
-            if not box:
-                continue
-            # Same geometry and column check as the approved milestone.
-            if any(box["y"] > anchor["y"] + anchor["height"] and
-                   box["x"] < anchor["x"] + anchor["width"] + 180 and
-                   box["x"] + box["width"] > anchor["x"] - 180
-                   for anchor in anchors):
-                save_below_veo += 1
-                save_candidates.append(button)
-        save_diagnostics.append({
-            "frame": frame_index, "veoTotal": veo_total,
-            "veoVisible": len(anchors), "saveTotal": save_total,
-            "saveVisible": save_visible, "saveEnabled": save_enabled,
-            "saveBelowVeo": save_below_veo,
-        })
-    print("mv_settings_save_diagnostic " + __import__("json").dumps({
-        "frames": save_diagnostics, "candidateCount": len(save_candidates),
-    }), flush=True)
-    save_method = "below_veo"
-    if not save_candidates:
-        # The Flow settings panel may scroll independently of its sticky Save footer.
-        # Only fall back to the unique Save belonging to the already verified panel.
-        panel_save = panel.get_by_role("button", name=re.compile(r"^(Salvar|Save)$", re.I))
-        if await panel_save.count() == 1:
-            candidate = panel_save.first
-            if await candidate.is_visible() and await candidate.is_enabled():
-                save_candidates = [candidate]
-                save_method = "verified_settings_panel"
-        print("mv_settings_save_fallback " + __import__("json").dumps({
-            "panelSaveCount": await panel_save.count(),
-            "accepted": save_method == "verified_settings_panel",
-        }), flush=True)
-    if len(save_candidates) != 1:
-        record_event("settings_save_candidates_" + str(len(save_candidates)))
-        raise RuntimeError("flow_settings_save_not_found" if not save_candidates
-                           else "flow_settings_save_ambiguous")
-    save = save_candidates[0]
-    print("mv_settings_save_target " + __import__("json").dumps({
-        "method": save_method,
-    }), flush=True)
-    if save_method == "below_veo":
-        record_event("settings_save_below_veo_confirmed")
-    await show_red_click(page, save, "click_settings")
-    await save.click(timeout=4000)
+    # 2. Open the nested Video defaults page.
+    videos = await unique_visible(settings_frame, video_title)
+    if len(videos) != 1:
+        raise RuntimeError("flow_video_defaults_not_found" if not videos
+                           else "flow_video_defaults_ambiguous")
+    await show_red_click(page, videos[0], "click_video_defaults")
+    await videos[0].click(timeout=4000)
+    video_heading = None
     for _ in range(16):
-        if not await panel.is_visible():
-            record_event("settings_saved")
+        video_heading = await visible_title(settings_frame, video_title)
+        if video_heading:
+            break
+        await page.wait_for_timeout(300)
+    if video_heading is None:
+        raise RuntimeError("flow_video_defaults_page_not_found")
+    record_event("settings_video_defaults_opened")
+
+    # 3. Aspect ratio 9:16, scoped to the Video defaults page.
+    ratio_candidates = await unique_visible(settings_frame, r"^\\s*9:16\\s*$")
+    if len(ratio_candidates)!=1:
+        raise RuntimeError("flow_settings_video_ratio_not_found" if not ratio_candidates
+                           else "flow_settings_video_ratio_ambiguous")
+    ratio = ratio_candidates[0]
+    is_active = await ratio.evaluate("""el=>el.getAttribute('aria-checked')==='true'||
+        el.getAttribute('aria-pressed')==='true'||
+        el.getAttribute('data-state')==='checked'||
+        el.getAttribute('data-state')==='active'||
+        el.getAttribute('aria-selected')==='true'""")
+    if not is_active:
+        await show_red_click(page, ratio, "click_video_ratio")
+        await ratio.click(timeout=4000)
+    record_event("settings_video_ratio_9_16_applied")
+
+    # 4. Back to Agent settings, 5. Back to the composer.
+    video_heading = await visible_title(settings_frame, video_title)
+    if not video_heading:
+        raise RuntimeError("flow_video_defaults_page_not_found")
+    await back_from(settings_frame, video_heading, agent_title)
+    agent_heading = await visible_title(settings_frame, agent_title)
+    if agent_heading is None:
+        raise RuntimeError("flow_settings_panel_not_found")
+    # The second Back closes the sidebar; confirm the composer is visible.
+    index = await agent_heading.evaluate("""heading=>{
+        const h=heading.getBoundingClientRect();
+        const buttons=[...document.querySelectorAll('button,[role="button"]')];
+        const options=buttons.map((el,i)=>({el,i,r:el.getBoundingClientRect()}))
+            .filter(x=>x.r.width>=16&&x.r.width<=70&&x.r.height>=16&&x.r.height<=70&&
+                x.r.right<=h.left+45&&
+                Math.abs((x.r.top+x.r.bottom-h.top-h.bottom)/2)<48 &&
+                !x.el.disabled);
+        const scored=options.map(x=>({...x,label:[
+            x.el.getAttribute('aria-label'),x.el.getAttribute('title'),
+            x.el.querySelector('mat-icon')?.textContent].filter(Boolean).join(' ').toLowerCase()}));
+        const back=scored.filter(x=>/back|voltar|arrow_back|chevron_left|navigate_before/.test(x.label));
+        if(back.length===1)return back[0].i;
+        if(back.length>1)return -2;
+        return options.length===1?options[0].i:-1;
+    }""", timeout=2500)
+    if index<0:
+        raise RuntimeError("flow_settings_back_ambiguous" if index==-2
+                           else "flow_settings_back_not_found")
+    back = settings_frame.locator('button,[role="button"]').nth(index)
+    await show_red_click(page, back, "click_settings_back")
+    await back.click(timeout=4000)
+    for _ in range(16):
+        if await prompt_control.is_visible() and not await visible_title(settings_frame, agent_title):
+            record_event("settings_returned_to_composer")
             return True
         await page.wait_for_timeout(250)
-    raise RuntimeError("flow_settings_save_unverified")
+    raise RuntimeError("flow_settings_return_to_composer_unverified")
 
 
 async def click_flow_generate(page, prompt_control, reference_count=0):

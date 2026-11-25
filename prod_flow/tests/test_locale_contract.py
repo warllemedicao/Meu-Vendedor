@@ -22,14 +22,16 @@ class FlowLocaleContract(unittest.TestCase):
         self.assertIn("['nunca', 'never']", SOURCE)
         self.assertIn("flow_settings_never_unverified", SOURCE)
 
-    def test_image_and_video_defaults_bilingual(self):
-        self.assertIn("Image generation defaults", SOURCE)
-        self.assertIn("Video generation defaults", SOURCE)
-        self.assertIn("Padrão da geração de imagens", SOURCE)
-        self.assertIn("Padrão para geração de vídeo", SOURCE)
-        self.assertIn("sectionNames.some", SOURCE)
-        self.assertIn("otherNames.some", SOURCE)
-        self.assertIn("flow_settings_ambiguous_", SOURCE)
+    def test_nested_video_defaults_and_back_arrows(self):
+        self.assertIn("Video defaults", SOURCE)
+        self.assertIn("Padrões de vídeo", SOURCE)
+        self.assertIn("settings_never_verified", SOURCE)
+        self.assertIn("settings_video_defaults_opened", SOURCE)
+        self.assertIn("settings_video_ratio_9_16_applied", SOURCE)
+        self.assertIn("settings_back_verified", SOURCE)
+        self.assertIn("settings_returned_to_composer", SOURCE)
+        self.assertIn("flow_settings_never_unverified", SOURCE)
+        self.assertNotIn("flow_settings_save_not_found", SOURCE)
 
     def test_preserves_confirmed_generation_and_ref_selection(self):
         self.assertIn("if generate_authorized and settings_applied:", SOURCE)
