@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
+import { affiliateUrlValid } from "@/lib/product-campaign";
+import { publicationShareTargets, sharePublication, type PublicationShareTarget } from "@/lib/publication-share";
 
 type BrowserResult = {
   running?: boolean; generationStarted?: boolean; status?: string;
@@ -71,10 +73,12 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, trackingView, onNext, onVideoReady }: {
+export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, productLink, productTitle, trackingView, onNext, onVideoReady }: {
   prompt: string;
   productPhoto: string | File | null;
   presenterPhoto?: string | null;
+  productLink: string;
+  productTitle: string;
   trackingView: boolean;
   onNext: () => void;
   onVideoReady: (blob: Blob) => void;
@@ -85,6 +89,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
   const [robotEvents, setRobotEvents] = useState<string[]>([]);
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<PublicationShareTarget>("facebook_stories");
+  const [shareNotice, setShareNotice] = useState("");
+  const videoBlob = useRef<Blob | null>(null);
   const [viewerUrl, setViewerUrl] = useState("");
   const [viewerVisible, setViewerVisible] = useState(false);
   const [viewerLoading, setViewerLoading] = useState(false);
@@ -98,6 +106,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
     generation.current++;
     controller.current?.abort();
     if (output.current) URL.revokeObjectURL(output.current);
+    videoBlob.current = null;
   }, []);
 
   async function verifyEditor(signal?: AbortSignal) {
@@ -205,6 +214,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       const preview = URL.createObjectURL(new Blob([blob], { type: "video/mp4" }));
       if (output.current) URL.revokeObjectURL(output.current);
       output.current = preview;
+      videoBlob.current = blob;
       setVideo(preview); onVideoReady(blob);
       setViewerVisible(false); setViewerUrl(""); setViewerError("");
       setPercent(100); setPhase("completed");
@@ -217,6 +227,29 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
         fail(reason);
       }
     } finally { busy.current = false; }
+  }
+
+  const productLinkValid = affiliateUrlValid(productLink);
+  const sharingDestinations = publicationShareTargets.filter(target =>
+    ["facebook_stories", "shopee_video", "kwai", "pinterest"].includes(target.id));
+  const selectedDestination = sharingDestinations.find(target => target.id === shareTarget) ?? sharingDestinations[0];
+
+  async function copyProductLink() {
+    if (!productLinkValid) return;
+    try {
+      await navigator.clipboard.writeText(productLink);
+      setShareNotice("Link do produto copiado.");
+    } catch { setShareNotice("Não foi possível copiar automaticamente. Selecione o link acima."); }
+  }
+
+  async function shareVideo() {
+    if (!videoBlob.current || phase !== "completed") return;
+    const file = new File([videoBlob.current], "produto-google-flow.mp4", { type: "video/mp4" });
+    const text = [productTitle, productLinkValid ? productLink : ""].filter(Boolean).join("\n");
+    const outcome = await sharePublication(navigator, { title: productTitle, text, files: [file] });
+    if (outcome === "shared") setShareNotice("Compartilhamento enviado ao aplicativo escolhido pelo dispositivo. A publicação ainda não está confirmada.");
+    else if (outcome === "cancelled") setShareNotice("Compartilhamento cancelado. Nenhuma publicação foi confirmada.");
+    else setShareNotice("O navegador não conseguiu compartilhar o MP4. Use Baixar vídeo, abra a plataforma escolhida e envie o arquivo manualmente.");
   }
 
   async function toggleViewer() {
@@ -277,7 +310,29 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
         <div className="flex aspect-[9/16] w-28 items-center justify-center rounded-lg border border-border bg-surface" role="status" aria-label="Vídeo em processamento">
           <span className="animate-pulse text-lg font-semibold">{percent}%</span>
         </div>}
-      {phase === "completed" ? <a href={video} download="produto-google-flow.mp4" className={button}>Baixar MP4</a> :
+      {phase === "completed" ? <div className="w-full max-w-lg space-y-3 text-sm">
+        <div className="space-y-1 rounded-lg border border-border p-3">
+          <p className="font-medium">Link do produto divulgado</p>
+          {productLinkValid ? <>
+            <a href={productLink} target="_blank" rel="noopener noreferrer" className="block break-all text-primary underline">{productLink}</a>
+            <button type="button" onClick={() => void copyProductLink()} className="text-xs text-primary underline">Copiar link</button>
+          </> : <p className="text-xs text-muted">Nenhum link válido foi informado na primeira etapa. Volte para informar o link de divulgação antes de compartilhar.</p>}
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => { setShareOpen(value => !value); setShareNotice(""); }} aria-expanded={shareOpen} className={`${button} border-primary font-medium text-primary`}>Compartilhar</button>
+          <a href={video} download="produto-google-flow.mp4" className={`${button} text-center font-medium`}>Baixar vídeo</a>
+        </div>
+        {shareOpen && <div className="space-y-3 rounded-lg border border-border p-3">
+          <p className="font-medium">Escolha o destino</p>
+          <div className="grid grid-cols-2 gap-2">
+            {sharingDestinations.map(destination => <button key={destination.id} type="button" aria-pressed={shareTarget === destination.id} onClick={() => { setShareTarget(destination.id); setShareNotice(""); }} className={`${button} ${shareTarget === destination.id ? "border-primary bg-primary-soft" : ""}`}>{destination.label}</button>)}
+          </div>
+          {selectedDestination.siteUrl && <a href={selectedDestination.siteUrl} target="_blank" rel="noopener noreferrer" className="block text-sm text-primary underline">Abrir {selectedDestination.label}</a>}
+          <button type="button" onClick={() => void shareVideo()} className={`${button} w-full border-primary text-primary`}>Compartilhar arquivo pelo dispositivo</button>
+          <p className="text-xs text-muted">O sistema abre o seletor de aplicativos do dispositivo, quando disponível. A escolha acima não direciona o compartilhamento automaticamente e não publica o vídeo. Se necessário, baixe o arquivo e envie pela página ou aplicativo oficial.</p>
+        </div>}
+        {shareNotice && <p role="status" className="text-xs text-primary">{shareNotice}</p>}
+      </div> :
         <p className="text-xs text-muted">{phase === "preparing" ? preparation : "Progresso estimado"}</p>}
     </div>}
     {phase === "failed" && <div className="space-y-2">
