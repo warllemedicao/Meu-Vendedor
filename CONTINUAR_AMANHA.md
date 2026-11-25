@@ -1,3 +1,9 @@
+
+
+## 25/11/2026 — Produtos Flow: visualização opcional do Chrome na etapa Acompanhar vídeo
+
+- Pedido: botão **Exibir navegador/Ocultar navegador** para acompanhar o robô de Produtos e observar possíveis falhas. Implementação limitada a `src/components/videos/ProductFlowProduction.tsx`, reutilizando o ticket autenticado do viewer já utilizado em Redes/Produtos (`private-browser` ação `view`). Chrome permanece oculto até o clique explícito, e ocultar não para a geração. Erros do viewer aparecem separadamente, inclusive durante falha da geração.
+- Ao receber MP4 ou encerrar o Chrome, o viewer é recolhido. Nenhum recurso de Histórias foi modificado. Não afirmar teste real autenticado do viewer sem comprovação; verificar o status final do GitHub Actions do commit de implementação.
 ## 24/11/2026 — Backup final consolidado do HIST_FLOW (A+B concluídos)
 
 - O responsável confirmou em teste real: **"Chat tudo perfeito, Finalizamos o treinamento hist_flow"**. Estado final válido: geração autorizada pelo A, monitor 90s/120s + dez tentativas a cada 10s, download B em 720p, clique em Concluir, transferência privada do MP4 e visualização no Meu Vendedor.
