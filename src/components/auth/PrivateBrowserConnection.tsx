@@ -12,13 +12,16 @@ type BrowserResponse = {
   video?: VideoInfo; videos?: VideoInfo[];
   downloadUrl?: string; bytes?: number;
   diagnostic?: { stage?: string; reason?: string };
+  accounts?: Array<{ id: string; label: string }>;
+  selected?: string;
+  browserRunning?: boolean;
 };
 type VideoInfo = { id: string; name: string; bytes: number; modifiedAt: number };
 type UploadImage = { mime: string; data: string };
 type FlowAction = "status" | "start" | "stop" | "view" | "inspect" |
   "learning_start" | "learning_status" | "learning_stop" | "stage" |
   "video_generated_ready" | "video_generation_error" | "video_train" |
-  "video_list" | "video_download";
+  "video_list" | "video_download" | "accounts_list";
 
 const acceptedImages = new Set(["image/png", "image/jpeg", "image/webp"]);
 const control = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
@@ -41,6 +44,11 @@ export function PrivateBrowserConnection() {
   const [message, setMessage] = useState("");
   const [viewUrl, setViewUrl] = useState("");
   const [running, setRunning] = useState(false);
+  const [profiles, setProfiles] = useState<Array<{ id: string; label: string }> | null>(null);
+  const [selectedProfile, setSelectedProfile] = useState("");
+  const [profileBrowserRunning, setProfileBrowserRunning] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileError, setProfileError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [images, setImages] = useState<File[]>([]);
   const [creditConsent, setCreditConsent] = useState(false);
@@ -155,6 +163,34 @@ export function PrivateBrowserConnection() {
         log("Inspeção do editor concluída.");
       }
     });
+  }
+
+  async function consultProfiles() {
+    if (profileLoading) return;
+    setProfileLoading(true);
+    setProfileError("");
+    try {
+      // Read-only request to the existing Products browser service.
+      // Never starts Chrome, changes profiles or invokes Flow generation.
+      const response = await invoke("accounts_list");
+      if (!Array.isArray(response.accounts) ||
+          !response.accounts.every(item => item && typeof item.id === "string" &&
+            typeof item.label === "string" && item.label.length <= 80) ||
+          typeof response.selected !== "string")
+        throw new Error("O serviço retornou uma lista de perfis inválida.");
+      setProfiles(response.accounts.map(item => ({ id: item.id, label: item.label })));
+      setSelectedProfile(response.selected);
+      setProfileBrowserRunning(response.browserRunning === true);
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "browser_unavailable";
+      setProfileError(detail === "forbidden"
+        ? "A conta atual do Meu Vendedor não está autorizada a consultar este navegador."
+        : detail === "unauthorized"
+          ? "Sua sessão do Meu Vendedor expirou. Entre novamente."
+          : "Não foi possível consultar os perfis: " + detail);
+    } finally {
+      setProfileLoading(false);
+    }
   }
 
   async function buildImages() : Promise<UploadImage[]> {
@@ -298,6 +334,27 @@ export function PrivateBrowserConnection() {
       <button type="button" disabled={busy || !running} onClick={() => void act("inspect")} className={control}>Inspecionar Flow</button>
       <button type="button" disabled={busy || monitoring} onClick={() => void act("stop")} className={control}>Encerrar</button>
     </div>
+    <section className="space-y-2 rounded-lg border border-border p-3" aria-label="Perfis do Chrome de Produtos">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-semibold">Perfis do Chrome</h4>
+        <button type="button" onClick={() => void consultProfiles()}
+          disabled={profileLoading} className={control}>
+          {profileLoading ? "Consultando…" : profiles ? "Atualizar perfis" : "Consultar perfis"}
+        </button>
+      </div>
+      <p className="text-xs text-muted">Consulta somente os perfis cadastrados neste Chrome de Produtos. Não abre o navegador nem altera o perfil selecionado.</p>
+      {profiles && <div className="space-y-2 text-sm" role="status" aria-live="polite">
+        <p className="text-xs text-muted">{profiles.length} perfil(is) cadastrado(s) · Chrome {profileBrowserRunning ? "aberto" : "fechado"}</p>
+        {profiles.length === 0 ? <p>Nenhum perfil cadastrado.</p> :
+          <ul className="space-y-1">
+            {profiles.map(profile => <li key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
+              <span className="break-all">{profile.label}</span>
+              {profile.id === selectedProfile && <span className="text-xs font-medium text-primary">Selecionado</span>}
+            </li>)}
+          </ul>}
+      </div>}
+      {profileError && <p role="alert" className="text-sm text-danger">{profileError}</p>}
+    </section>
     <section className="space-y-3 rounded-lg border border-border p-3" aria-label="Testes do robô Google Flow Produtos">
       <h4 className="font-semibold">Testes do robô de Produtos</h4>
       <label htmlFor="prod-flow-prompt" className="block text-sm font-medium">Prompt do vídeo</label>

@@ -1,4 +1,12 @@
 
+## 25/11/2026 — Redes/Flow Produtos: consulta read-only de perfis do Chrome
+
+- Pedido: mostrar perfis do navegador de Produtos diretamente na aba Redes, sem abrir Chrome, mudar perfil, efetuar login nem gerar vídeo.
+- Implementação proposta somente em `src/components/auth/PrivateBrowserConnection.tsx`: botão **Consultar perfis** / **Atualizar perfis**, consulta autenticada preexistente `private-browser` ação `accounts_list`, exibição da lista, perfil selecionado e estado aberto/fechado. Nenhum endpoint, robô, treinamento, executor ou perfil é alterado.
+- Sem modificação do História Flow ou do backup `produto_flow`. `forbidden` mantém bloqueio do Supabase e é explicado na interface; nunca ignorar autorização.
+- Validação automatizada e deploy devem ser conferidos no GitHub Actions. Não há inspeção da lista privada real nem teste autenticado do usuário neste momento.
+- Leitura documental integral exigida por `AGENTS.md`: **não concluída** nesta tarefa; foram conferidos `AGENTS.md`, código relacionado e trechos de arquitetura/estado. A implementação precisa de revisão documental complementar antes de ser tratada como conformidade integral.
+
 ## 25/11/2026 — Produtos: Exibir/Ocultar navegador durante a espera do vídeo
 
 - Solicitação do responsável: a etapa **Acompanhar vídeo** deve ter um botão **Exibir navegador** e, após abrir a visualização privada do mesmo Chrome de Produtos da aba Redes, botão **Ocultar navegador**. A visualização ajuda a observar preenchimento, referências e erros sem obrigar o usuário a abrir o navegador ao iniciar a sessão.
