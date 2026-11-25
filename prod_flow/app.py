@@ -2070,7 +2070,7 @@ async def configure_flow_agent(page, prompt_control):
 
     # 1. Never: select exactly one radio/label in the settings frame.
     never_radio = settings_frame.get_by_role("radio", name=re.compile(
-        r"^(?:Nunca|Never)\\b", re.I))
+        r"^(?:Nunca|Never)\b", re.I))
     if await never_radio.count() != 1:
         # The label can be adjacent to an unnamed radio.
         found = await settings_frame.evaluate("""() => {
@@ -2124,7 +2124,7 @@ async def configure_flow_agent(page, prompt_control):
     record_event("settings_video_defaults_opened")
 
     # 3. Aspect ratio 9:16, scoped to the Video defaults page.
-    ratio_candidates = await unique_visible(settings_frame, r"^\\s*9:16\\s*$")
+    ratio_candidates = await unique_visible(settings_frame, r"^\s*9:16\s*$")
     if len(ratio_candidates)!=1:
         raise RuntimeError("flow_settings_video_ratio_not_found" if not ratio_candidates
                            else "flow_settings_video_ratio_ambiguous")
