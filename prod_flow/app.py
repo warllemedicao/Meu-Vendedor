@@ -2391,7 +2391,7 @@ async def stage_flow(request: Request):
                 # Only a new, user-triggered generation attempt may leave the
                 # previous video's /edit/ view and return to the same project's
                 # composer. Keep Chrome, its profile and downloaded MP4 intact.
-                if re.search(r"^https://flow\\.google\\.com/project/[^/]+/edit/", page.url):
+                if re.search(r"^https://flow\.google\.com/project/[^/]+/edit/", page.url):
                     project_url = page.url.split("/edit/", 1)[0]
                     await page.goto(project_url, wait_until="domcontentloaded", timeout=20000)
                     await page.wait_for_url(project_url, timeout=10000)
