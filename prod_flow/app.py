@@ -1580,48 +1580,54 @@ async def flow_upload_references(page, images, prompt_control):
             except Exception:
                 continue
         if not candidates:
-            # Current Flow may render the add-media action as an icon-only '+'
-            # below the composer. Only inspect the prompt's OWN frame and a
-            # compact control next to its bottom-left corner. Never infer the
-            # global '+ New' or Library '+' by screen coordinates.
-            frame = await prompt_handle.owner_frame()
-            if frame is not None:
-                try:
-                    matches = await prompt_handle.evaluate("""prompt => {
+            # Flow now shows a compact '+' below the input. Some builds paint
+            # that '+' using a CSS icon or font instead of an SVG or text node.
+            # Restrict fallback to the prompt's own COMPOSER container and
+            # require exactly one enabled, compact control in its lower-left.
+            try:
+                frame = await prompt_handle.owner_frame()
+                if frame is not None:
+                    probe = await prompt_handle.evaluate("""prompt => {
                         const p = prompt.getBoundingClientRect();
-                        if (!p.width || !p.height) return [];
-                        const controls = Array.from(document.querySelectorAll('button,[role="button"]'));
-                        return controls.flatMap((el, index) => {
-                            const b = el.getBoundingClientRect();
-                            const css = getComputedStyle(el);
-                            if (!b.width || !b.height || b.width > 60 || b.height > 60 ||
-                                css.display === 'none' || css.visibility === 'hidden' ||
-                                el.disabled || el.getAttribute('aria-disabled') === 'true') return [];
-                            const x = (b.left + b.right) / 2;
-                            const y = (b.top + b.bottom) / 2;
-                            // Only the control underneath the prompt's left edge;
-                            // never the sidebar or the toolbar at the top.
-                            if (x < p.left - 35 || x > p.left + 110 ||
-                                y < p.bottom - 45 || y > p.bottom + 85) return [];
-                            const name = [el.getAttribute('aria-label'), el.getAttribute('title'),
-                                el.getAttribute('data-tooltip')].filter(Boolean).join(' ').toLowerCase();
-                            const text = (el.textContent || '').trim();
-                            const svg = el.querySelector('svg');
-                            const isPlus = text === '+' || text === '＋' ||
-                                /add elements|adicionar elementos|add media|adicionar mídia|attach|anexar/i.test(name) ||
-                                (svg && (
-                                    /plus|add/i.test(svg.getAttribute('class') || '') ||
-                                    Array.from(svg.querySelectorAll('path,line,polyline')).some(part =>
-                                        /m12\s*5v14|m5\s*12h14|m12\s*4v16|m4\s*12h16/i.test(
-                                            part.getAttribute('d') || ''))
-                                ));
-                            // An unlabelled circular add control is acceptable
-                            // only when it is geometrically unique below the prompt.
-                            const unlabelledIcon = !name && !text && Boolean(svg);
-                            if (!isPlus && !unlabelledIcon) return [];
-                            return [{ index, distance: Math.hypot(x - p.left, y - p.bottom) }];
-                        });
+                        const visible = el => {
+                            const b = el.getBoundingClientRect(), css = getComputedStyle(el);
+                            return b.width >= 15 && b.height >= 15 &&
+                                b.width <= 60 && b.height <= 60 &&
+                                css.visibility !== 'hidden' && css.display !== 'none' &&
+                                css.pointerEvents !== 'none' &&
+                                !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+                        };
+                        const nodes = Array.from(document.querySelectorAll('button,[role="button"]'));
+                        const ancestors = [];
+                        for (let parent = prompt.parentElement; parent && ancestors.length < 10;
+                            parent = parent.parentElement) {
+                            const b = parent.getBoundingClientRect();
+                            if (b.width >= 170 && b.width <= 650 &&
+                                b.height >= 65 && b.height <= 600) ancestors.push(parent);
+                        }
+                        // Check small composer panels before outer page controls.
+                        for (const panel of ancestors) {
+                            const matches = nodes.flatMap((el, index) => {
+                                if (!panel.contains(el) || !visible(el)) return [];
+                                const b = el.getBoundingClientRect();
+                                const x = (b.left + b.right) / 2;
+                                const y = (b.top + b.bottom) / 2;
+                                if (x < p.left - 45 || x > p.left + 100 ||
+                                    y < p.bottom - 28 || y > p.bottom + 125) return [];
+                                const label = [el.getAttribute('aria-label'),
+                                    el.getAttribute('title'), el.getAttribute('data-tooltip'),
+                                    el.textContent].filter(Boolean).join(' ').trim().toLowerCase();
+                                // Exclude known unrelated controls; the intended
+                                // compact '+' may have NO label or SVG at all.
+                                if (/close|fechar|delete|excluir|send|enviar|submit|gerar|generate|arrow|seta|remove/i.test(label)) return [];
+                                return [{index, distance: Math.hypot(x-p.left, y-p.bottom)}];
+                            });
+                            if (matches.length) return {matches, panelCount: ancestors.length};
+                        }
+                        return {matches: [], panelCount: ancestors.length};
                     }""", timeout=2500)
+                    matches = probe.get("matches", [])
+                    record_event("add_elements_compact_candidates_" + str(min(len(matches), 9)))
                     if len(matches) == 1:
                         button = frame.locator('button,[role="button"]').nth(matches[0]["index"])
                         candidates.append((matches[0]["distance"], button))
@@ -1629,10 +1635,10 @@ async def flow_upload_references(page, images, prompt_control):
                     elif len(matches) > 1:
                         record_event("add_elements_icon_ambiguous")
                         raise RuntimeError("flow_add_elements_ambiguous")
-                except RuntimeError:
-                    raise
-                except Exception:
-                    record_event("add_elements_icon_inspection_failed")
+            except RuntimeError:
+                raise
+            except Exception:
+                record_event("add_elements_icon_inspection_failed")
         if not candidates:
             record_event("add_elements_not_found")
             return False

@@ -12,9 +12,11 @@ class AddElementsContract(unittest.TestCase):
     def test_icon_fallback_bound_to_prompt_and_same_frame(self):
         self.assertIn('frame = await prompt_handle.owner_frame()', APP)
         self.assertIn('prompt_handle.evaluate(', APP)
-        self.assertIn("x < p.left - 35 || x > p.left + 110", APP)
-        self.assertIn("y < p.bottom - 45 || y > p.bottom + 85", APP)
+        self.assertIn("panel.contains(el)", APP)
+        self.assertIn("x < p.left - 45 || x > p.left + 100", APP)
+        self.assertIn("y < p.bottom - 28 || y > p.bottom + 125", APP)
         self.assertIn("len(matches) == 1", APP)
+        self.assertIn("add_elements_compact_candidates_", APP)
 
     def test_ambiguous_targets_fail_closed(self):
         self.assertIn('add_elements_icon_ambiguous', APP)
