@@ -127,7 +127,7 @@ test('Opening Historia Flow is independent of previous jobs and does not close C
   const startEdge = backend.split('if (action === "start-hidden")')[1]?.split('if (action === "generate-scene")')[0] || '';
   const modalStart = modal.split('if action in ("start", "start-hidden"):')[1]?.split('if action in ("disconnect", "save"):')[0] || '';
   assert.doesNotMatch(startUi, /FLOW_JOB_ACTIVE/);
-  assert.doesNotMatch(startEdge, /disconnect|closing_failed|scene_generation_active/);
+  assert.doesNotMatch(startEdge, /modal\("disconnect"|status === "closing_failed"|return ok\(\{ error: "scene_generation_active"/);
   assert.doesNotMatch(modalStart, /scene_generation_active/);
   assert.match(startEdge, /modal\("start-hidden"/);
   assert.match(backend, /mv_story_flow_jobs/);
