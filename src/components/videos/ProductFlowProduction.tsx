@@ -90,6 +90,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   const [robotEvents, setRobotEvents] = useState<string[]>([]);
   const [flowNotices, setFlowNotices] = useState<NonNullable<BrowserResult["notice"]>[]>([]);
   const [autoStopped, setAutoStopped] = useState(false);
+  const [stopPending, setStopPending] = useState(false);
+  const [stopSeconds, setStopSeconds] = useState(20);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoStopping = useRef(false);
   const generationConfirmed = useRef(false);
   const downloadStarted = useRef(false);
@@ -111,6 +114,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   useEffect(() => () => {
     generation.current++;
     controller.current?.abort();
+    if (stopTimer.current) clearTimeout(stopTimer.current);
     if (output.current) URL.revokeObjectURL(output.current);
     videoBlob.current = null;
   }, []);
@@ -130,34 +134,47 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           setFlowNotices(previous => previous.some(item => item.text === notice.text)
             ? previous : [...previous, notice].slice(-5));
 
-          // Never close on an informational message, a previously displayed
-          // conversation, or an unconfirmed/unfinished stage. Only a fresh
-          // explicit terminal error after Generate has been confirmed can stop.
+          // An unknown/informational notice never closes the Chrome. A new,
+          // confirmed terminal failure starts a cancellable 20-second grace
+          // period. Do not interrupt the active generation or hide the notice.
           if (phase === "monitoring" && notice.fresh === true &&
               notice.terminal === true && generationConfirmed.current &&
               !downloadStarted.current && !autoStopping.current) {
             autoStopping.current = true;
+            const attempt = generation.current;
             const detail = notice.kind === "credits_exhausted"
               ? "O Google Flow informou que não há créditos suficientes para esta geração."
               : "O Google Flow informou que esta geração não pode ser concluída.";
             setError(detail);
-            setPhase("closing");
-            controller.current?.abort();
-            generation.current++;
-            generationConfirmed.current = false;
-            try {
-              const stopped = await call("stop");
-              if (stopped.status !== "stopped") throw new Error("Encerramento não confirmado.");
-              setViewerVisible(false);
-              setViewerUrl("");
-              setAutoStopped(true);
-              setError(detail + " O navegador e a tentativa de Produtos foram encerrados automaticamente.");
-            } catch {
-              setAutoStopped(false);
-              setError(detail + " Não foi possível confirmar o encerramento. Use o botão Encerrar.");
-            } finally {
-              setPhase("failed");
-            }
+            setStopSeconds(20);
+            setStopPending(true);
+            stopTimer.current = setTimeout(() => {
+              stopTimer.current = null;
+              // The user may have cancelled, the component may have unmounted,
+              // or the generated MP4 may already be available for download.
+              if (generation.current !== attempt || !generationConfirmed.current ||
+                  downloadStarted.current || !autoStopping.current) return;
+              void (async () => {
+                setStopPending(false);
+                setPhase("closing");
+                controller.current?.abort();
+                generation.current++;
+                generationConfirmed.current = false;
+                try {
+                  const stopped = await call("stop");
+                  if (stopped.status !== "stopped") throw new Error("Encerramento não confirmado.");
+                  setViewerVisible(false);
+                  setViewerUrl("");
+                  setAutoStopped(true);
+                  setError(detail + " O Chrome de Produtos foi encerrado após 20 segundos.");
+                } catch {
+                  setAutoStopped(false);
+                  setError(detail + " Não foi possível confirmar o encerramento. Use Encerrar.");
+                } finally {
+                  setPhase("failed");
+                }
+              })();
+            }, 20_000);
           }
         }
       } catch { /* A notification probe failure cannot fail video generation. */ }
@@ -171,6 +188,20 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       if (nextCheck) clearTimeout(nextCheck);
     };
   }, [phase]);
+
+  useEffect(() => {
+    if (!stopPending) return;
+    const id = window.setInterval(() => setStopSeconds(value => Math.max(0, value - 1)), 1000);
+    return () => window.clearInterval(id);
+  }, [stopPending]);
+
+  function cancelAutomaticStop() {
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    autoStopping.current = false;
+    setStopPending(false);
+    setError("Encerramento automático cancelado. O Chrome de Produtos continua aberto.");
+  }
 
   async function verifyEditor(signal?: AbortSignal) {
     let stage = "aguardando página";
@@ -223,6 +254,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     const current = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    setStopPending(false);
     autoStopping.current = false; generationConfirmed.current = false; downloadStarted.current = false;
     setAutoStopped(false);
     setError(""); setRobotEvents([]); setFlowNotices([]); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
@@ -259,6 +293,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       }
       if (!ready) throw new Error("O vídeo novo não ficou pronto no limite de verificações. Não foi solicitada outra geração.");
       downloadStarted.current = true;
+      if (stopTimer.current) clearTimeout(stopTimer.current);
+      stopTimer.current = null;
+      setStopPending(false);
+      autoStopping.current = false;
       setPhase("downloading"); setPercent(86);
       const downloaded = await call("video_train");
       if (downloaded.status !== "download_completed" || !downloaded.video?.id)
@@ -355,6 +393,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     setViewerVisible(false); setViewerUrl(""); setViewerError("");
     controller.current?.abort();
     generation.current++;
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    setStopPending(false);
+    autoStopping.current = false;
     try {
       await call("stop");
       setError("");
@@ -403,7 +445,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       </div> :
         <p className="text-xs text-muted">{phase === "preparing" ? preparation : "Progresso estimado"}</p>}
     </div>}
-    {flowNotices.length > 0 && (phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div role="status" aria-live="polite" className="space-y-2">
+    {flowNotices.length > 0 && (phase === "failed" || phase === "closing" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div role="status" aria-live="polite" className="space-y-2">
       {flowNotices.map((notice, index) => <div key={`${index}-${notice.kind}`} className="rounded-lg border border-border bg-surface p-3 text-sm">
         <p className="mb-1 font-semibold">{notice.kind === "credits_exhausted" ? "Aviso de créditos do Google Flow" : "Mensagem do Google Flow"}</p>
         <p className="whitespace-pre-wrap break-words">{notice.kind === "credits_exhausted"
@@ -411,10 +453,15 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           : notice.kind === "flow_error"
             ? "O Google Flow informou que ocorreu uma falha na solicitação de geração."
             : "O Google Flow apresentou uma nova mensagem durante a geração."}</p>
-        <details className="mt-2"><summary className="cursor-pointer text-xs text-primary">Ver mensagem original do Google Flow</summary>
+        <details open={notice.terminal === true && (stopPending || autoStopped)} className="mt-2"><summary className="cursor-pointer text-xs text-primary">Ver mensagem original do Google Flow</summary>
           <p className="mt-1 whitespace-pre-wrap break-words text-xs">{notice.text}</p></details>
       </div>)}
       <p className="text-xs text-muted">Respostas observadas no Google Flow. Nenhuma nova geração foi iniciada por estas mensagens.</p>
+    </div>}
+    {stopPending && <div role="alert" className="space-y-2 rounded-lg border border-border p-3 text-sm">
+      <p className="font-semibold">Aviso do Google Flow recebido. Encerramento previsto em {stopSeconds} segundos.</p>
+      <p>{error} A notificação permanece disponível acima para conferência.</p>
+      <button type="button" onClick={cancelAutomaticStop} className={button}>Manter navegador aberto</button>
     </div>}
     {phase === "failed" && <div className="space-y-2">
       <p role="alert" className="text-sm text-danger">{error}</p>
