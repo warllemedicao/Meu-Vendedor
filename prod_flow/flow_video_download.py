@@ -222,13 +222,27 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
 
     # The open menu contains a single enabled "720p - Tamanho original"
     # option. Never choose 270p GIF or paid 1080p/4K.
-    options = frame.get_by_role("menuitem", name=re.compile(r"^\s*720p(?:\s|$)", re.I))
+    # The live Flow can expose 720p as a menuitem, option or button.
+    # Accept only one visible, enabled control; never use a blind coordinate.
+    option = None
     for _ in range(8):
-        if await options.count() == 1 and await options.first.is_visible():
+        eligible = []
+        for role in ("menuitem", "option", "button"):
+            choices = frame.get_by_role(role, name=re.compile(r"^\s*720p(?:\s|$)", re.I))
+            for i in range(min(await choices.count(), 12)):
+                candidate = choices.nth(i)
+                if await candidate.is_visible() and await candidate.is_enabled():
+                    eligible.append(candidate)
+        diagnostic["resolutionCandidates"] = len(eligible)
+        if len(eligible) == 1:
+            option = eligible[0]
             break
+        if len(eligible) > 1:
+            diagnostic["reason"] = "resolution_ambiguous"
+            raise RuntimeError("flow_video_download_control_not_unique")
         await asyncio.sleep(0.25)
-    diagnostic["resolutionCandidates"] = await options.count()
-    if diagnostic["resolutionCandidates"] != 1 or not await options.first.is_visible() or not await options.first.is_enabled():
+    if option is None:
+        diagnostic["reason"] = "resolution_not_visible"
         raise RuntimeError("flow_video_download_control_not_unique")
 
     # The manual trace places the correct 720p row directly below the
@@ -236,8 +250,8 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
     # Verify both the row subtitle and its actual screen position before a
     # click. Accessible role/name alone is insufficient on this Flow page.
     download_box = await button.bounding_box()
-    option_box = await options.first.bounding_box()
-    option_valid = await options.first.evaluate(r"""element => {
+    option_box = await option.bounding_box()
+    option_valid = await option.evaluate(r"""element => {
         const text=(element.innerText||element.textContent||'').toLowerCase();
         const r=element.getBoundingClientRect();
         const atCenter=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
@@ -266,9 +280,9 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
         "validated": True
     }), flush=True)
     # Keep the marker visible long enough to inspect before the final click.
-    await show_click(page, options.first, "click_video_720p")
+    await show_click(page, option, "click_video_720p")
     await asyncio.sleep(1.6)
-    await options.first.click(timeout=3500)
+    await option.click(timeout=3500)
     print("mv_video_resolution_click_confirmed " + json.dumps({"x": round(option_center), "y": round(option_y)}), flush=True)
     # This is the last click. No follow-up click is issued to download.
     await asyncio.sleep(CLICK_OBSERVATION_SECONDS)

@@ -2388,6 +2388,14 @@ async def stage_flow(request: Request):
                             await asyncio.sleep(0.5)
                 if not page.url.startswith("https://flow.google.com/project/"):
                     raise RuntimeError("flow_project_not_active")
+                # Only a new, user-triggered generation attempt may leave the
+                # previous video's /edit/ view and return to the same project's
+                # composer. Keep Chrome, its profile and downloaded MP4 intact.
+                if re.search(r"^https://flow\\.google\\.com/project/[^/]+/edit/", page.url):
+                    project_url = page.url.split("/edit/", 1)[0]
+                    await page.goto(project_url, wait_until="domcontentloaded", timeout=20000)
+                    await page.wait_for_url(project_url, timeout=10000)
+                    record_event("stage_returned_from_video_editor")
                 # Project navigation replaces the DOM; reattach before upload.
                 if learning_state["active"]:
                     for frame in page.frames[:8]:
