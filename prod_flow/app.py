@@ -1197,7 +1197,7 @@ FLOW_LOCATORS = {
     ],
     "upload": [
         ("css", 'input[type="file"]', None),
-        ("role", "button", r"fazer upload|upload|adicionar mídia|add media"),
+        ("role", "button", r"fazer upload|upload|adicionar m[ií]dia|add media|carregar m[ií]dia|load media"),
     ],
 }
 locator_cache = {}
@@ -1525,8 +1525,13 @@ async def flow_upload_references(page, images, prompt_control):
     async def click_upload():
         for frame in page.frames[:8]:
             for locator in (
-                frame.get_by_text(re.compile(r"^\s*Fazer upload\s*(?:\.\.\.|…)?\s*$", re.I)),
-                frame.get_by_role("button", name=re.compile(r"fazer upload|upload", re.I)),
+                frame.get_by_text(re.compile(
+                    r"^\s*(?:Fazer upload|Carregar m[ií]dia|Upload(?: media)?|Load media)\s*(?:\.\.\.|…)?\s*$",
+                    re.I)),
+                frame.get_by_role("button", name=re.compile(
+                    r"fazer upload|upload|carregar m[ií]dia|load media", re.I)),
+                frame.get_by_role("menuitem", name=re.compile(
+                    r"fazer upload|upload|carregar m[ií]dia|load media", re.I)),
             ):
                 for index in range(min(await locator.count(), 12)):
                     control = locator.nth(index)
@@ -1778,8 +1783,11 @@ async def flow_upload_references(page, images, prompt_control):
         # Rights confirmation can appear asynchronously, once per image.
         for frame in page.frames[:8]:
             try:
-                agree = frame.get_by_role("button", name=re.compile(r"^\\s*Concordo\\s*$", re.I))
-                dialog = frame.get_by_text("Direitos de uso desta imagem", exact=False)
+                agree = frame.get_by_role("button", name=re.compile(
+                    r"^\s*(?:Concordo|I agree|Agree)\s*$", re.I))
+                dialog = frame.get_by_text(re.compile(
+                    r"Direitos de uso desta imagem|Rights to use this image|Image usage rights|Image use rights",
+                    re.I))
                 if await dialog.count() and await dialog.first.is_visible():
                     if await agree.count() != 1 or not await agree.is_enabled():
                         raise RuntimeError("flow_image_rights_unresolved")
@@ -1987,23 +1995,36 @@ async def configure_flow_agent(page, prompt_control):
     if panel is None:
         raise RuntimeError("flow_settings_panel_not_found")
 
+    FLOW_SECTION_LABELS = {
+        "Padrão da geração de imagens": [
+            "Padrão da geração de imagens", "Image generation defaults",
+            "Default image generation", "Image generation default",
+            "Defaults for image generation",
+        ],
+        "Padrão para geração de vídeo": [
+            "Padrão para geração de vídeo", "Video generation defaults",
+            "Default video generation", "Video generation default",
+            "Defaults for video generation",
+        ],
+    }
+
     async def choose_segmented_option(section, row, value, step):
         """Choose the correct row within the image or video section of Flow."""
         record_event("settings_search_" + step)
         for attempt in range(5):
             result=await panel.evaluate("""(root,args)=>{
-                const [section,row,value]=args;
+                const [section,row,value,sectionNames,otherNames]=args;
                 const norm=s=>(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'')
                     .trim().toLowerCase().replace(/\\s+/g,' ');
                 const visible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0};
                 const leaves=[...root.querySelectorAll('*')].filter(e=>visible(e)&&
                     e.children.length===0);
-                const headings=leaves.filter(e=>norm(e.textContent).includes(norm(section)));
+                const headings=leaves.filter(e=>sectionNames.some(label=>
+                    norm(e.textContent)===norm(label)));
                 if(headings.length!==1)return {state:'heading',count:headings.length};
                 const start=headings[0].getBoundingClientRect().top;
-                const other=leaves.filter(e=>norm(e.textContent).includes(
-                    norm(section==='Padrão da geração de imagens'?
-                        'Padrão para geração de vídeo':'Padrão da geração de imagens')));
+                const other=leaves.filter(e=>otherNames.some(label=>
+                    norm(e.textContent)===norm(label)));
                 const end=section==='Padrão da geração de imagens'?
                     (other.length?other[0].getBoundingClientRect().top:Infinity):Infinity;
                 const labels=leaves.filter(e=>{
@@ -2032,7 +2053,11 @@ async def configure_flow_agent(page, prompt_control):
                 if(checked)return {state:'selected'};
                 target.setAttribute('data-mv-setting-target','yes');
                 return {state:'click'};
-            }""",[section,row,value],timeout=2000)
+            }""",[section,row,value,
+                FLOW_SECTION_LABELS[section],
+                FLOW_SECTION_LABELS["Padrão para geração de vídeo"
+                    if section == "Padrão da geração de imagens"
+                    else "Padrão da geração de imagens"]],timeout=2000)
             if result["state"]=="selected":
                 record_event("settings_already_selected_"+step)
                 return
@@ -2053,7 +2078,7 @@ async def configure_flow_agent(page, prompt_control):
 
     # Explicit user-selected Flow policy: Never ask before generating.
     # Restrict selection to the verified agent-settings panel; fail closed on ambiguity.
-    never_radio = panel.get_by_role("radio", name=re.compile(r"^Nunca\\b", re.I))
+    never_radio = panel.get_by_role("radio", name=re.compile(r"^(?:Nunca|Never)\b", re.I))
     if await never_radio.count() != 1:
         # Some Flow layouts put the radio label beside (not inside) the radio.
         # Resolve by the exact visible label, within a row containing one radio.
@@ -2064,7 +2089,7 @@ async def configure_flow_agent(page, prompt_control):
             };
             const labels = [...root.querySelectorAll('*')].filter(el =>
                 el.children.length === 0 && visible(el) &&
-                (el.textContent || '').trim().toLowerCase() === 'nunca');
+                ['nunca', 'never'].includes((el.textContent || '').trim().toLowerCase()));
             const matches = [];
             for (const label of labels) {
                 let row = label;
