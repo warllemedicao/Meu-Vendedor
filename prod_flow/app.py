@@ -2656,47 +2656,123 @@ async def viewer():
 
 @app.websocket("/viewer/ws")
 async def viewer_socket(socket: WebSocket):
+    """Private noVNC bridge. Confirm the local VNC service before accepting.
+
+    The user's Chrome is never restarted or closed by a viewer failure.
+    """
     import websockets
     ticket = socket.query_params.get("ticket", "")
     origin = socket.headers.get("origin", "")
     expected_origin = os.getenv("MV_BROWSER_PUBLIC_ORIGIN", "")
     global active_viewers
+
+    # Keep the existing strict origin check and one-use credential policy.
     if not expected_origin.startswith("https://") or origin != expected_origin:
+        record_event("viewer_rejected")
+        print("mv_viewer_failure " + __import__("json").dumps({
+            "phase": "origin", "reason": "origin_mismatch"
+        }), flush=True)
         await socket.close(code=1008)
         return
+
+    reserved = False
     async with lock:
         if not chrome_running() or active_viewers or not consume_view_ticket(ticket):
             record_event("viewer_rejected")
+            print("mv_viewer_failure " + __import__("json").dumps({
+                "phase": "admission", "reason": (
+                    "chrome_not_running" if not chrome_running() else
+                    "viewer_already_active" if active_viewers else "invalid_ticket")
+            }), flush=True)
             await socket.close(code=1008)
             return
         active_viewers += 1
-    record_event("viewer_connected")
-    await socket.accept(subprotocol="binary" if "binary" in socket.scope.get("subprotocols", []) else None)
+        reserved = True
+
+    phase = "upstream_connect"
     try:
-        async with websockets.connect("ws://127.0.0.1:6080/", subprotocols=["binary"], max_size=16*1024*1024) as upstream:
+        # websockify can be listening while x11vnc is still bringing up the
+        # display. Establish the actual upstream connection before telling
+        # noVNC that the screen is ready. Retry only this LOCAL transport.
+        upstream = None
+        for attempt in range(1, 5):
+            try:
+                upstream = await websockets.connect(
+                    "ws://127.0.0.1:6080/",
+                    subprotocols=["binary"],
+                    open_timeout=4,
+                    max_size=16 * 1024 * 1024,
+                )
+                break
+            except (OSError, TimeoutError, websockets.exceptions.WebSocketException) as exc:
+                print("mv_viewer_upstream_retry " + __import__("json").dumps({
+                    "attempt": attempt, "errorType": type(exc).__name__
+                }), flush=True)
+                if attempt == 4:
+                    raise
+                await asyncio.sleep(0.65)
+        if upstream is None:
+            raise RuntimeError("viewer_upstream_unavailable")
+
+        async with upstream:
+            phase = "client_accept"
+            await socket.accept(subprotocol=(
+                "binary" if "binary" in socket.scope.get("subprotocols", []) else None
+            ))
+            record_event("viewer_connected")
+            phase = "streaming"
+
             async def to_browser():
                 while True:
-                    message=await socket.receive()
-                    if message["type"]=="websocket.disconnect":
+                    message = await socket.receive()
+                    if message["type"] == "websocket.disconnect":
                         break
                     if message.get("bytes") is not None:
                         await upstream.send(message["bytes"])
                     elif message.get("text") is not None:
                         await upstream.send(message["text"])
+
             async def to_viewer():
                 async for message in upstream:
                     if isinstance(message, bytes):
                         await socket.send_bytes(message)
                     else:
                         await socket.send_text(message)
-            tasks=[asyncio.create_task(to_browser()),asyncio.create_task(to_viewer())]
-            done,pending=await asyncio.wait(tasks,return_when=asyncio.FIRST_COMPLETED)
-            for task in pending: task.cancel()
-    except (OSError, WebSocketDisconnect, websockets.exceptions.WebSocketException):
+
+            tasks = [
+                asyncio.create_task(to_browser()),
+                asyncio.create_task(to_viewer()),
+            ]
+            done, pending = await asyncio.wait(
+                tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+            for task in done:
+                try:
+                    task.result()
+                except (OSError, RuntimeError, WebSocketDisconnect,
+                        websockets.exceptions.WebSocketException) as exc:
+                    print("mv_viewer_failure " + __import__("json").dumps({
+                        "phase": phase, "reason": "stream_ended",
+                        "errorType": type(exc).__name__
+                    }), flush=True)
+    except (OSError, TimeoutError, RuntimeError, WebSocketDisconnect,
+            websockets.exceptions.WebSocketException) as exc:
         record_event("viewer_proxy_failed")
+        print("mv_viewer_failure " + __import__("json").dumps({
+            "phase": phase, "reason": "transport_failed",
+            "errorType": type(exc).__name__
+        }), flush=True)
+        if phase == "upstream_connect":
+            try:
+                await socket.close(code=1013)
+            except RuntimeError:
+                pass
     finally:
+        if reserved:
+            active_viewers = max(0, active_viewers - 1)
         record_event("viewer_disconnected")
-        active_viewers = max(0, active_viewers - 1)
         try:
             await socket.close()
         except RuntimeError:
