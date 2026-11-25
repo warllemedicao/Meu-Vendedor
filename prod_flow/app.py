@@ -1612,7 +1612,7 @@ async def flow_upload_references(page, images, prompt_control):
                                 (svg && (
                                     /plus|add/i.test(svg.getAttribute('class') || '') ||
                                     Array.from(svg.querySelectorAll('path,line,polyline')).some(part =>
-                                        /m12\\s*5v14|m5\\s*12h14|m12\\s*4v16|m4\\s*12h16/i.test(
+                                        /m12\s*5v14|m5\s*12h14|m12\s*4v16|m4\s*12h16/i.test(
                                             part.getAttribute('d') || ''))
                                 ));
                             // An unlabelled circular add control is acceptable
