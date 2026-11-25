@@ -69,10 +69,12 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, onVideoReady }: {
+export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, trackingView, onNext, onVideoReady }: {
   prompt: string;
   productPhoto: string | File | null;
   presenterPhoto?: string | null;
+  trackingView: boolean;
+  onNext: () => void;
   onVideoReady: (blob: Blob) => void;
 }) {
   const [phase, setPhase] = useState<"idle" | "starting" | "ready" | "preparing" | "monitoring" | "downloading" | "completed" | "failed" | "closing">("idle");
@@ -99,8 +101,12 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, on
     busy.current = true;
     setPhase("starting"); setError("");
     try {
-      const result = await call("start", { purpose: "flow" });
-      if (!result.running) throw new Error("O Chrome de Produtos não confirmou a abertura.");
+      await call("start", { purpose: "flow" });
+      // The established Redes control does not require a running flag from start.
+      // Confirm operation with a separate status request instead of treating
+      // an absent optional field as an error.
+      const status = await call("status");
+      if (status.running === false) throw new Error("O Chrome de Produtos está desligado após iniciar.");
       setPhase("ready");
     } catch (reason) { fail(reason); }
     finally { busy.current = false; }
@@ -116,7 +122,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, on
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
       if (!prompt.trim() || prompt.length > 4000)
-        throw new Error("Confira o prompt (máximo 4.000 caracteres).");
+        throw new Error("O prompt excede 4.000 caracteres. Resuma e aprove o texto antes de Gerar produção.");
       const images = await Promise.all([reference(productPhoto), ...(presenterPhoto ? [reference(presenterPhoto)] : [])]);
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
@@ -187,14 +193,16 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, on
     finally { busy.current = false; }
   }
 
+  const processing = ["preparing", "monitoring", "downloading", "completed"].includes(phase);
   return <section className="space-y-3 rounded-xl border border-border bg-background p-3" aria-label="Produção automática Google Flow de Produtos">
-    {phase === "idle" && <button type="button" onClick={() => void start()} className={button}>Iniciar</button>}
-    {phase === "starting" && <p role="status" className="text-sm">Iniciando Chrome de Produtos de forma oculta…</p>}
-    {phase === "ready" && <>
+    {!trackingView && phase === "idle" && <button type="button" onClick={() => void start()} className={button}>Iniciar</button>}
+    {!trackingView && phase === "starting" && <p role="status" className="text-sm">Iniciando Chrome de Produtos de forma oculta…</p>}
+    {!trackingView && phase === "ready" && <>
       <p className="text-xs text-muted">Navegador de Produtos pronto. Confira o prompt e as referências antes de gerar. A geração pode consumir créditos do Google Flow.</p>
       <button type="button" onClick={() => void generate()} className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white">Gerar produção</button>
     </>}
-    {["preparing", "monitoring", "downloading", "completed"].includes(phase) && <div className="flex flex-col items-center gap-2">
+    {!trackingView && processing && <button type="button" onClick={onNext} className={`${button} w-full border-primary font-semibold text-primary`}>Próximo · Acompanhar vídeo</button>}
+    {trackingView && processing && <div className="flex flex-col items-center gap-2">
       {video ? <video src={video} controls playsInline preload="metadata" className="aspect-[9/16] w-28 rounded-lg bg-black object-contain" /> :
         <div className="flex aspect-[9/16] w-28 items-center justify-center rounded-lg border border-border bg-surface" role="status" aria-label="Vídeo em processamento">
           <span className="animate-pulse text-lg font-semibold">{percent}%</span>
