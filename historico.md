@@ -1,3 +1,9 @@
+
+## 25/11/2026 — Produtos: Exibir/Ocultar navegador durante a espera do vídeo
+
+- Solicitação do responsável: a etapa **Acompanhar vídeo** deve ter um botão **Exibir navegador** e, após abrir a visualização privada do mesmo Chrome de Produtos da aba Redes, botão **Ocultar navegador**. A visualização ajuda a observar preenchimento, referências e erros sem obrigar o usuário a abrir o navegador ao iniciar a sessão.
+- Implementação isolada em `src/components/videos/ProductFlowProduction.tsx` utilizando somente a ação autenticada `view` da função `private-browser` já existente e ticket de visualização temporário; não cria navegador independente, não gera novo vídeo, não muda seletores do robô e não interfere no monitoramento. Ocultar desmonta o iframe, não para a tarefa; após MP4 ou Encerrar, recolhe a tela. Falha no viewer não provoca nova geração.
+- Sem modificações em História Flow, backend Modal, Supabase ou controles de Redes. Validação automatizada, publicação e uso real do viewer são evidências distintas; consultar o GitHub Actions para o resultado.
 ## 24/11/2026 — Backup final consolidado do HIST_FLOW (A+B concluídos)
 
 - O responsável confirmou em teste real: **"Chat tudo perfeito, Finalizamos o treinamento hist_flow"**. Estado final válido: geração autorizada pelo A, monitor 90s/120s + dez tentativas a cada 10s, download B em 720p, clique em Concluir, transferência privada do MP4 e visualização no Meu Vendedor.
