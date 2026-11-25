@@ -7,7 +7,7 @@ type BrowserResult = {
   running?: boolean; generationStarted?: boolean; status?: string;
   ready?: boolean; failed?: boolean; reason?: string; error?: string;
   video?: { id: string; bytes: number };
-  downloadUrl?: string; bytes?: number;
+  downloadUrl?: string; bytes?: number; viewUrl?: string;
 };
 type Reference = { mime: "image/jpeg"; data: string };
 
@@ -81,6 +81,11 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
   const [error, setError] = useState("");
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
+  const [viewerUrl, setViewerUrl] = useState("");
+  const [viewerVisible, setViewerVisible] = useState(false);
+  const [viewerLoading, setViewerLoading] = useState(false);
+  const [viewerError, setViewerError] = useState("");
+  const viewerRequest = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const busy = useRef(false);
   const output = useRef("");
@@ -169,6 +174,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       if (output.current) URL.revokeObjectURL(output.current);
       output.current = preview;
       setVideo(preview); onVideoReady(blob);
+      setViewerVisible(false); setViewerUrl(""); setViewerError("");
       setPercent(100); setPhase("completed");
       // The MP4 is already in the Products view; close only the Products Chrome.
       // A close failure must not discard or invalidate the successfully received MP4.
@@ -178,10 +184,39 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
     } finally { busy.current = false; }
   }
 
+  async function toggleViewer() {
+    if (viewerVisible) {
+      setViewerVisible(false);
+      setViewerUrl("");
+      setViewerError("");
+      return;
+    }
+    if (viewerRequest.current) return;
+    viewerRequest.current = true;
+    setViewerLoading(true);
+    setViewerError("");
+    try {
+      // Reuse exactly the authenticated viewer-ticket flow from Redes/Produtos.
+      // This request never starts Chrome or triggers a video generation.
+      const response = await call("view");
+      const url = new URL(response.viewUrl ?? "");
+      if (url.protocol !== "https:" || !url.pathname.endsWith("/viewer") || !url.searchParams.has("ticket"))
+        throw new Error("O serviço retornou um endereço de visualização inválido.");
+      setViewerUrl(url.toString());
+      setViewerVisible(true);
+    } catch (reason) {
+      setViewerError(reason instanceof Error ? reason.message : "Não foi possível exibir o Chrome de Produtos.");
+    } finally {
+      viewerRequest.current = false;
+      setViewerLoading(false);
+    }
+  }
+
   async function close() {
     if (busy.current || phase !== "failed") return;
     busy.current = true;
     setPhase("closing");
+    setViewerVisible(false); setViewerUrl(""); setViewerError("");
     controller.current?.abort();
     generation.current++;
     try {
@@ -214,6 +249,16 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
       <p role="alert" className="text-sm text-danger">{error}</p>
       <button type="button" onClick={() => void close()} className={button}>Encerrar</button>
       <p className="text-xs text-muted">Após encerrar, retorne à etapa anterior e clique novamente em Gerar produção. O sistema não repete a geração automaticamente.</p>
+    </div>}
+    {trackingView && ["preparing", "monitoring", "downloading", "failed"].includes(phase) && <div className="space-y-2">
+      <button type="button" disabled={viewerLoading} onClick={() => void toggleViewer()} aria-expanded={viewerVisible} aria-controls="prod-flow-private-viewer" className={button}>
+        {viewerLoading ? "Conectando ao navegador…" : viewerVisible ? "Ocultar navegador" : "Exibir navegador"}
+      </button>
+      {viewerError && <p role="alert" className="text-xs text-danger">{viewerError}</p>}
+      {viewerVisible && viewerUrl && <div id="prod-flow-private-viewer" className="space-y-2">
+        <iframe title="Navegador privado Google Flow de Produtos" src={viewerUrl} referrerPolicy="no-referrer" className="h-[480px] w-full rounded-lg border border-border bg-background" />
+        <p className="text-xs text-muted">Visualização do mesmo Chrome de Produtos utilizado pelo robô. Ocultar não interrompe a geração.</p>
+      </div>}
     </div>}
     {phase === "closing" && <p role="status" className="text-sm">Encerrando o Chrome de Produtos…</p>}
   </section>;
