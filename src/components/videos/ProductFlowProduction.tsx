@@ -8,7 +8,7 @@ type BrowserResult = {
   ready?: boolean; failed?: boolean; reason?: string; error?: string;
   video?: { id: string; bytes: number };
   downloadUrl?: string; bytes?: number; viewUrl?: string;
-  inspectionAvailable?: boolean; automationReady?: boolean; readinessStage?: string;
+  inspectionAvailable?: boolean; automationReady?: boolean; readinessStage?: string; stage?: string;
   diagnostics?: {events?: Array<{code?: string}>};
 };
 type Reference = { mime: "image/jpeg"; data: string };
@@ -101,15 +101,19 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, tr
   }, []);
 
   async function verifyEditor(signal?: AbortSignal) {
-    for (let attempt = 0; attempt < 4; attempt++) {
+    let stage = "aguardando página";
+    for (let attempt = 0; attempt < 6; attempt++) {
       if (signal?.aborted) throw new Error("Verificação interrompida.");
       try {
-        const result = await call("inspect");
-        if (result.inspectionAvailable === true && result.automationReady === true) return;
-      } catch { /* Chrome may still be loading; retry read-only inspection */ }
-      if (attempt < 3) await delay(2000, signal ?? new AbortController().signal);
+        const result = await call("ready");
+        if (result.ready === true) return;
+        stage = result.stage ?? "editor não preparado";
+      } catch (reason) {
+        stage = reason instanceof Error ? reason.message : "conexão indisponível";
+      }
+      if (attempt < 5) await delay(2000, signal ?? new AbortController().signal);
     }
-    throw new Error("Chrome ou editor do Google Flow ainda indisponível. O robô não iniciou a geração.");
+    throw new Error("O Google Flow não confirmou prontidão (" + stage + "). Nenhuma geração foi solicitada.");
   }
 
   async function collectEvents() {
