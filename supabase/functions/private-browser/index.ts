@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
   if (typeof action !== "string" || !Object.hasOwn(routes, action))
     return reply({ error: "invalid_action" }, 400);
   if (action === "stage" || action === "learning_start") {
-    if ((action === "stage" && (typeof input?.prompt !== "string" || input.prompt.trim().length < 1 || input.prompt.length > 4000)) || !Array.isArray(input.images) || input.images.length > 3 || (input.images.length > 0 && input.imageRightsConfirmed !== true)) return reply({ error: "invalid_draft" }, 400);
+    if ((action === "stage" && (typeof input?.prompt !== "string" || input.prompt.trim().length < 1 || input.prompt.length > 12000)) || !Array.isArray(input.images) || input.images.length > 3 || (input.images.length > 0 && input.imageRightsConfirmed !== true)) return reply({ error: "invalid_draft" }, 400);
     if (JSON.stringify(input).length > 3_800_000) return reply({ error: "payload_too_large" }, 413);
   }
   if (action === "start" && input?.purpose !== undefined &&
