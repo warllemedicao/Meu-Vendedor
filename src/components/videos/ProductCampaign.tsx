@@ -34,6 +34,7 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "" 
   const [scene, setScene] = useState("Ambiente coerente com o produto e iluminação natural");
   const [generator, setGenerator] = useState<CampaignGenerator>("google-flow");
   const [sceneIndex, setSceneIndex] = useState(0);
+  const [flowPromptEdit, setFlowPromptEdit] = useState<{ original: string; value: string } | null>(null);
   const [presentation, setPresentation] = useState<"presenter" | "voiceover">("voiceover");
   const [presenterId, setPresenterId] = useState<PresenterId>("ana");
   const presenter = virtualPresenters.find(item => item.id === presenterId) ?? virtualPresenters[0];
@@ -66,6 +67,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
     });
   } catch (failure) { generatorIssue = failure instanceof Error ? failure.message : "Não foi possível preparar as cenas."; }
   const selectedPrompt = generatorPrompts[Math.min(sceneIndex, generatorPrompts.length - 1)] ?? "";
+  const flowPrompt = flowPromptEdit?.original === selectedPrompt ? flowPromptEdit.value : selectedPrompt;
   function downloadText(text: string, name: string) {
     const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const anchor = document.createElement("a"); anchor.href = url; anchor.download = name; anchor.click();
@@ -166,10 +168,10 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
             <label className="block text-sm">Cenário<input value={scene} onChange={e => setScene(e.target.value)} className={field}/></label>
             {generatorIssue ? <p role="alert" className="text-sm text-danger">{generatorIssue}</p> : <div className="space-y-2">
               <p className="text-sm font-medium">Prompt único do anúncio · {seconds} segundos</p>
-              <textarea aria-label="Prompt otimizado para o gerador selecionado" readOnly rows={10} value={selectedPrompt} className={field}/>
-              <p className="text-xs text-muted">{selectedPrompt.length} caracteres{generator === "youtube-create" ? ` / ${YOUTUBE_PROMPT_LIMIT}` : ""}. Um vídeo por anúncio; use a foto original do produto e do personagem.</p>
-              {generator === "google-flow" && <ProductFlowProduction prompt={selectedPrompt} productPhoto={photo ?? product.imageUrl ?? null} presenterPhoto={presentation === "presenter" ? presenter.image : null} onVideoReady={blob => acceptSource(blob, "produto-google-flow.mp4", false)} />}
-            {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
+              <textarea aria-label="Prompt otimizado para o gerador selecionado" readOnly={generator !== "google-flow"} rows={10} value={generator === "google-flow" ? flowPrompt : selectedPrompt} onChange={event => setFlowPromptEdit({ original: selectedPrompt, value: event.target.value })} className={field}/>
+              <p className="text-xs text-muted">{generator === "google-flow" ? flowPrompt.length : selectedPrompt.length} caracteres{generator === "youtube-create" ? ` / ${YOUTUBE_PROMPT_LIMIT}` : generator === "google-flow" ? " / 4.000 (limite do robô)" : ""}. Um vídeo por anúncio; use a foto original do produto e do personagem.</p>
+              {generator === "google-flow" && flowPrompt.length > 4000 && <p role="alert" className="text-xs text-danger">O prompt ficou longo para o Chrome de Produtos. Resuma o texto acima para até 4.000 caracteres antes de clicar em Gerar produção. Nada será cortado automaticamente.</p>}
+              {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(selectedPrompt); setNotice("Prompt da cena copiado."); } catch { setNotice("Selecione o prompt acima e copie manualmente."); } }} className={button} title="Copiar prompt da cena"><Copy className="inline h-4 w-4" /> Copiar prompt</button>
                 <button type="button" onClick={() => downloadText(generatorPrompts.map((prompt, index) => `CENA ${index + 1}\n${prompt}`).join("\n\n---\n\n"), "prompts-divulgacao.txt")} className={button}><Download className="inline h-4 w-4" /> Baixar prompts</button>
               </div>}
@@ -184,7 +186,8 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
           {generator !== "google-flow" && <label className="block rounded-xl border border-dashed border-border p-4 text-sm">Importe o vídeo gerado (ou uma imagem pronta)<input type="file" disabled={busy} accept="video/mp4,video/webm,image/jpeg,image/png,image/webp" className="mt-2 block w-full" onChange={e => { const file = e.target.files?.[0]; if (file) { if (!["video/mp4", "video/webm", "image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 150 * 1024 * 1024) setError("Use MP4, WebM, JPG, PNG ou WebP de até 150 MB."); else acceptSource(file, file.name); } e.target.value = ""; }}/></label>}
           {source && <button type="button" disabled={busy} onClick={() => setStep(2)} className={button}>Continuar com o vídeo escolhido</button>}
         </div>
-        {source && <div hidden={step !== 2} className="space-y-5"><h3 className="text-lg font-semibold">3. Ouça e aprove seu vídeo</h3>{presentation === "presenter" && <p className="rounded-lg border border-border p-3 text-sm text-muted">A narração adicionada aqui é uma faixa de áudio externa. Para que {presenter.name} apareça falando com movimento labial, gere e importe um vídeo já sincronizado na ferramenta externa.</p>}<CampaignNarration key={`${source.id}-${speech}`} source={source} speech={speech} onBusy={setBusy} onReady={media => setNarrated(media ? { source: source.id, speech, media: { ...media, id: crypto.randomUUID() } } : null)} />{final && <><MediaPreview media={final.blob}/><button type="button" disabled={busy} onClick={() => void approve()} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">Aprovar vídeo e preparar compartilhamento</button></>}</div>}
+        {generator === "google-flow" && <div hidden={step !== 1 && step !== 2} className="mt-4"><ProductFlowProduction trackingView={step === 2} onNext={() => { setStep(2); setError(""); }} prompt={flowPrompt} productPhoto={photo ?? product.imageUrl ?? null} presenterPhoto={presentation === "presenter" ? presenter.image : null} onVideoReady={blob => acceptSource(blob, "produto-google-flow.mp4", false)} /></div>}
+        {source && generator !== "google-flow" && <div hidden={step !== 2} className="space-y-5"><h3 className="text-lg font-semibold">3. Ouça e aprove seu vídeo</h3>{presentation === "presenter" && <p className="rounded-lg border border-border p-3 text-sm text-muted">A narração adicionada aqui é uma faixa de áudio externa. Para que {presenter.name} apareça falando com movimento labial, gere e importe um vídeo já sincronizado na ferramenta externa.</p>}<CampaignNarration key={`${source.id}-${speech}`} source={source} speech={speech} onBusy={setBusy} onReady={media => setNarrated(media ? { source: source.id, speech, media: { ...media, id: crypto.randomUUID() } } : null)} />{final && <><MediaPreview media={final.blob}/><button type="button" disabled={busy} onClick={() => void approve()} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">Aprovar vídeo e preparar compartilhamento</button></>}</div>}
         {step === 3 && final && <PublicationComposer key={final.id} product={product} affiliateUrl={affiliateUrl} media={final.blob} filename={final.filename} initialCaption={caption} initialHashtags={hashtags} />}
         {error && <p role="alert" className="mt-4 rounded-xl bg-danger-soft p-3 text-sm text-danger">{error}</p>}{notice && <p role="status" className="mt-4 text-sm text-primary">{notice}</p>}
         {step > 0 && <button type="button" disabled={busy} onClick={() => { setStep(step - 1); setError(""); }} className={`${button} mt-5`}>Voltar</button>}
