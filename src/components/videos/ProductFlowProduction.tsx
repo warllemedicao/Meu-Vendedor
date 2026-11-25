@@ -74,7 +74,7 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, productLink, productTitle, trackingView, onNext, onVideoReady }: {
+export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, productLink, productTitle, trackingView, onNext, onVideoReady, onGenerateProductLink, generatingProductLink }: {
   prompt: string;
   productPhoto: string | File | null;
   presenterPhoto?: string | null;
@@ -83,6 +83,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
   trackingView: boolean;
   onNext: () => void;
   onVideoReady: (blob: Blob) => void;
+  onGenerateProductLink?: () => Promise<void>;
+  generatingProductLink?: boolean;
 }) {
   const [phase, setPhase] = useState<"idle" | "starting" | "ready" | "preparing" | "monitoring" | "downloading" | "completed" | "failed" | "closing">("idle");
   const [error, setError] = useState("");
@@ -337,7 +339,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
 
   const productLinkValid = affiliateUrlValid(productLink);
   const sharingDestinations = publicationShareTargets.filter(target =>
-    ["facebook_stories", "shopee_video", "kwai", "pinterest"].includes(target.id));
+    ["shopee_video", "kwai", "tiktok_video", "pinterest", "facebook_stories"].includes(target.id));
   const selectedDestination = sharingDestinations.find(target => target.id === shareTarget) ?? sharingDestinations[0];
 
   async function copyProductLink() {
@@ -426,7 +428,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           {productLinkValid ? <>
             <a href={productLink} target="_blank" rel="noopener noreferrer" className="block break-all text-primary underline">{productLink}</a>
             <button type="button" onClick={() => void copyProductLink()} className="text-xs text-primary underline">Copiar link</button>
-          </> : <p className="text-xs text-muted">Nenhum link válido foi informado na primeira etapa. Volte para informar o link de divulgação antes de compartilhar.</p>}
+          </> : <p className="text-xs text-muted">Nenhum link válido foi informado na primeira etapa. Gere seu link aqui ou volte para informar o endereço antes de compartilhar.</p>}
+          {onGenerateProductLink && <button type="button" disabled={generatingProductLink} onClick={() => void onGenerateProductLink()} className={`${button} w-full border-primary text-primary`}>{generatingProductLink ? "Gerando link…" : productLinkValid ? "Gerar novo link de divulgação" : "Gerar meu link de divulgação"}</button>}
         </div>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => { setShareOpen(value => !value); setShareNotice(""); }} aria-expanded={shareOpen} className={`${button} border-primary font-medium text-primary`}>Compartilhar</button>
@@ -439,7 +442,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           </div>
           {selectedDestination.siteUrl && <a href={selectedDestination.siteUrl} target="_blank" rel="noopener noreferrer" className="block text-sm text-primary underline">Abrir {selectedDestination.label}</a>}
           <button type="button" onClick={() => void shareVideo()} className={`${button} w-full border-primary text-primary`}>Compartilhar arquivo pelo dispositivo</button>
-          <p className="text-xs text-muted">O sistema abre o seletor de aplicativos do dispositivo, quando disponível. A escolha acima não direciona o compartilhamento automaticamente e não publica o vídeo. Se necessário, baixe o arquivo e envie pela página ou aplicativo oficial.</p>
+          <p className="text-xs text-muted">Destino escolhido: {selectedDestination.label}. O sistema abre o seletor de aplicativos do dispositivo, quando disponível. A escolha acima não direciona o compartilhamento automaticamente e não publica o vídeo. Se necessário, baixe o arquivo e envie pela página ou aplicativo oficial.</p>
         </div>}
         {shareNotice && <p role="status" className="text-xs text-primary">{shareNotice}</p>}
       </div> :
