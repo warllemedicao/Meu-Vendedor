@@ -2241,85 +2241,121 @@ async def click_flow_generate(page, prompt_control, reference_count=0):
                          error_type=type(exc).__name__)
 
     if len(candidates) != 1:
-        # Long prompts change the textbox height and can move the send arrow
-        # far from the old gear/field coordinates. Locate it relative to the
-        # whole composer footer, using the left '+' control as a second anchor.
-        # Do not change the original successful short-prompt strategy.
+        # Reacquire the LIVE composer after leaving Agent settings. The
+        # contenteditable may be taller than the entire visible pane when
+        # prompts are long; never derive the send-arrow Y from its bottom.
         generate_log("generate_composer_fallback_started",
                      original_candidates=len(candidates))
-        try:
-            prompt_handle = await prompt_control.element_handle()
-            owner = await prompt_handle.owner_frame()
-            if owner is None:
-                raise RuntimeError("flow_generate_button_unverified")
-            evidence = await prompt_handle.evaluate(r"""prompt => {
-                const nodes = [...document.querySelectorAll('button,[role="button"]')];
-                const visible = el => {
-                    const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                    return r.width>=17 && r.width<=70 && r.height>=17 && r.height<=70 &&
-                        s.display!=='none' && s.visibility!=='hidden' &&
-                        s.pointerEvents!=='none' && !el.disabled &&
-                        el.getAttribute('aria-disabled')!=='true';
-                };
-                const blocked = el => /close|fechar|remove|excluir|delete|cancel|cancelar/.test(
-                    [el.getAttribute('aria-label'),el.getAttribute('title'),
-                     el.textContent].filter(Boolean).join(' ').toLowerCase());
-                const p = prompt.getBoundingClientRect();
-                const candidates = [];
-                // Search nearest containing panels first. The prompt itself may
-                // grow vertically; composer/footer dimensions are the anchors.
-                for(let panel=prompt.parentElement,depth=0;panel&&depth<11;
-                    panel=panel.parentElement,depth++){
-                    const b=panel.getBoundingClientRect();
-                    if(b.width<170 || b.width>700 || b.height<65 || b.height>1100 ||
-                       b.left<0 || b.right>innerWidth+2 || b.bottom>innerHeight+3)
-                        continue;
-                    const controls=nodes.map((el,index)=>({el,index,r:el.getBoundingClientRect()}))
-                        .filter(x=>visible(x.el)&&!blocked(x.el)&&panel.contains(x.el) &&
-                            x.r.left>=b.left-3 && x.r.right<=b.right+3 &&
-                            x.r.top>=b.top-3 && x.r.bottom<=b.bottom+3);
-                    const left=controls.filter(x=>{
-                        const cx=(x.r.left+x.r.right)/2;
-                        return cx < b.left+b.width*.42 &&
-                            x.r.bottom>=b.bottom-95;
+        owner = await (await prompt_control.element_handle()).owner_frame()
+        if owner is None:
+            raise RuntimeError("flow_generate_button_unverified")
+        for attempt in range(4):
+            try:
+                evidence = await prompt_control.evaluate(r"""prompt => {
+                    const all = [...document.querySelectorAll('button,[role="button"]')];
+                    const p=prompt.getBoundingClientRect(),W=innerWidth,H=innerHeight;
+                    const visible=el=>{
+                        const r=el.getBoundingClientRect(),st=getComputedStyle(el);
+                        return r.width>=15&&r.width<=72&&r.height>=15&&r.height<=72&&
+                            r.left>=0&&r.right<=W+2&&r.top>=0&&r.bottom<=H+2&&
+                            st.display!=='none'&&st.visibility!=='hidden'&&
+                            st.pointerEvents!=='none'&&!el.disabled&&
+                            el.getAttribute('aria-disabled')!=='true';
+                    };
+                    const label=el=>[el.getAttribute('aria-label'),el.getAttribute('title'),
+                        el.getAttribute('data-tooltip'),el.getAttribute('data-testid'),
+                        el.querySelector('mat-icon')?.textContent,
+                        el.querySelector('svg')?.getAttribute('data-testid')]
+                        .filter(Boolean).join(' ').toLowerCase();
+                    const blocked=/close|fechar|cancel|cancelar|remove|delete|excluir|settings|configura|download|baixar/;
+                    const center=r=>({x:(r.left+r.right)/2,y:(r.top+r.bottom)/2});
+                    const controls=all.map((el,index)=>({
+                        el,index,r:el.getBoundingClientRect(),hint:label(el)
+                    })).filter(x=>visible(x.el)&&!blocked.test(x.hint));
+                    // The editor is the right rail: its send action is near
+                    // the visible viewport bottom, even when prompt overflows.
+                    const bottom=controls.filter(x=>{
+                        const c=center(x.r);
+                        return c.y>Math.max(p.top+8,H-180) && c.x>Math.max(W*.52,p.left+30);
                     });
-                    const right=controls.filter(x=>{
-                        const cx=(x.r.left+x.r.right)/2;
-                        return cx > b.left+b.width*.68 &&
-                            x.r.bottom>=b.bottom-95 &&
-                            Math.abs(x.r.width-x.r.height)<=16;
+                    const luminance=el=>{
+                        for(let n=el,depth=0;n&&depth<3;n=n.firstElementChild,depth++){
+                            const color=getComputedStyle(n).backgroundColor;
+                            const match=color.match(/^rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/);
+                            if(match){
+                                const rgb=match.slice(1,4).map(Number);
+                                if(Math.min(...rgb)>=195)return true;
+                            }
+                        }
+                        return false;
+                    };
+                    const sendPattern=/send|submit|generate|gerar|enviar|arrow_forward|arrow_right|east|navigate_next/;
+                    const round=x=>{
+                        const st=getComputedStyle(x.el);
+                        const radius=parseFloat(st.borderTopLeftRadius)||0;
+                        return Math.abs(x.r.width-x.r.height)<=14 &&
+                            (radius>=x.r.width*.30 || x.el.querySelector('svg')!==null);
+                    };
+                    const candidates=bottom.filter(x=>round(x)&&
+                        (sendPattern.test(x.hint)||luminance(x.el)));
+                    // A real add-media control is normally opposite the arrow.
+                    // Use as supporting geometry, not a hard dependency:
+                    // some Flow builds render the '+' as a non-button wrapper.
+                    const withPeer=candidates.map(send=>{
+                        const c=center(send.r);
+                        const peers=controls.filter(other=>{
+                            const q=center(other.r);
+                            return other.index!==send.index &&
+                                q.x<c.x-55&&q.x>p.left-75 &&
+                                Math.abs(q.y-c.y)<=34 && q.y>H-180;
+                        });
+                        return {...send,peers:peers.length,
+                            named:sendPattern.test(send.hint),
+                            white:luminance(send.el),cx:c.x,cy:c.y};
                     });
-                    // Plus and send arrow must occupy one row at opposite ends.
-                    const pairs=[];
-                    for(const send of right){
-                        const centerY=(send.r.top+send.r.bottom)/2;
-                        const peers=left.filter(add=>
-                            Math.abs((add.r.top+add.r.bottom)/2-centerY)<=29 &&
-                            send.r.left-add.r.right>=55);
-                        if(peers.length===1)pairs.push(send);
-                    }
-                    const unique=[...new Set(pairs.map(x=>x.index))];
-                    if(unique.length===1)
-                        return {indices:unique,reason:'composer_footer_pair',depth,
-                                leftCount:left.length,rightCount:right.length};
-                    if(unique.length>1)
-                        return {indices:[],reason:'ambiguous_footer',depth,
-                                leftCount:left.length,rightCount:right.length};
-                }
-                return {indices:[],reason:'footer_not_verified'};
-            }""", timeout=3500)
-            generate_log("generate_composer_fallback_result",
-                         reason=evidence["reason"],
-                         arrow_candidates=len(evidence["indices"]))
-            if len(evidence["indices"]) == 1:
-                frame_index = page.frames.index(owner)
-                target = owner.locator("button,[role='button']").nth(evidence["indices"][0])
-                candidates = [(frame_index, target)]
-        except Exception as exc:
-            generate_log("generate_composer_fallback_error",
-                         error_type=type(exc).__name__)
+                    // Prefer one white circle, then one named send arrow.
+                    // Never choose between multiple equally plausible icons.
+                    let finalists=withPeer.filter(x=>x.white);
+                    if(finalists.length!==1)
+                        finalists=withPeer.filter(x=>x.named);
+                    if(finalists.length!==1)
+                        return {indices:[],reason:'footer_not_unique',
+                            controls:bottom.length,arrowCandidates:withPeer.length,
+                            whiteCandidates:withPeer.filter(x=>x.white).length};
+                    const chosen=finalists[0];
+                    // Reject an isolated white button when no arrow semantics
+                    // or opposite footer control supports its identity.
+                    if(!chosen.named && chosen.peers===0)
+                        return {indices:[],reason:'footer_not_verified',
+                            controls:bottom.length,arrowCandidates:withPeer.length};
+                    const hit=document.elementFromPoint(chosen.cx,chosen.cy);
+                    if(!hit || !(chosen.el===hit||chosen.el.contains(hit)))
+                        return {indices:[],reason:'footer_obstructed',
+                            controls:bottom.length,arrowCandidates:withPeer.length};
+                    return {indices:[chosen.index],reason:'composer_white_arrow',
+                        controls:bottom.length,arrowCandidates:withPeer.length,
+                        usedWhite:chosen.white,footerPeers:chosen.peers};
+                }""", timeout=4500)
+                generate_log("generate_composer_fallback_result",
+                             attempt=attempt + 1,
+                             reason=evidence["reason"],
+                             arrow_candidates=evidence.get("arrowCandidates", 0),
+                             white=evidence.get("usedWhite", False),
+                             footer_peers=evidence.get("footerPeers", 0))
+                if len(evidence["indices"]) == 1:
+                    frame_index = page.frames.index(owner)
+                    target = owner.locator("button,[role='button']").nth(
+                        evidence["indices"][0])
+                    candidates = [(frame_index, target)]
+                    break
+            except Exception as exc:
+                generate_log("generate_composer_fallback_error",
+                             attempt=attempt + 1,
+                             error_type=type(exc).__name__)
+            await page.wait_for_timeout(350)
     if len(candidates) != 1:
-        generate_log("generate_target_not_verified", arrow_candidates=len(candidates))
+        generate_log("generate_target_not_verified",
+                     arrow_candidates=len(candidates))
         raise RuntimeError("flow_generate_button_unverified")
 
     frame_index, target = candidates[0]

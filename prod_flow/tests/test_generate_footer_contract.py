@@ -1,4 +1,4 @@
-"""Product-only regression contract: long prompt send arrow in composer footer."""
+"""Product Flow: verify white circular send arrow with long, overflowing prompts."""
 import unittest
 from pathlib import Path
 APP=(Path(__file__).resolve().parents[1]/"app.py").read_text()
@@ -7,23 +7,25 @@ END=APP.index("@app.post(\"/session/stage\")",START)
 GENERATE=APP[START:END]
 
 class ComposerGenerateTests(unittest.TestCase):
-    def test_old_generator_unchanged_as_first_choice(self):
+    def test_old_short_prompt_strategy_remains_first(self):
         self.assertIn("generate_discovery",GENERATE)
         self.assertLess(GENERATE.index("generate_discovery"),
                         GENERATE.index("generate_composer_fallback_started"))
-    def test_long_prompt_uses_footer_and_plus(self):
-        self.assertIn("generate_composer_fallback_result",GENERATE)
-        self.assertIn("composer_footer_pair",GENERATE)
-        self.assertIn("panel.contains(x.el)",GENERATE)
-        self.assertIn("send.r.left-add.r.right>=55",GENERATE)
-        self.assertIn("b.bottom-95",GENERATE)
-        self.assertIn("unique.length===1",GENERATE)
-    def test_ambiguous_targets_fail_closed(self):
-        self.assertIn("ambiguous_footer",GENERATE)
+    def test_long_prompt_locates_white_circle_in_visible_footer(self):
+        self.assertIn("composer_white_arrow",GENERATE)
+        self.assertIn("H-180",GENERATE)
+        self.assertIn("W*.52",GENERATE)
+        self.assertIn("luminance(x.el)",GENERATE)
+        self.assertIn("document.elementFromPoint(chosen.cx,chosen.cy)",GENERATE)
+        self.assertIn("footerPeers",GENERATE)
+    def test_fail_closed_and_preserve_trial(self):
+        self.assertIn("footer_not_unique",GENERATE)
+        self.assertIn("footer_not_verified",GENERATE)
+        self.assertIn("footer_obstructed",GENERATE)
         self.assertIn("flow_generate_button_unverified",GENERATE)
         self.assertIn("await target.click(trial=True",GENERATE)
         self.assertIn("await show_red_click(page, target",GENERATE)
-    def test_credits_monitor_preserved(self):
+    def test_three_reference_credit_observation_preserved(self):
         self.assertIn("if reference_count == 3:",GENERATE)
         self.assertIn("credit_prompt_verified_no_click",GENERATE)
 
