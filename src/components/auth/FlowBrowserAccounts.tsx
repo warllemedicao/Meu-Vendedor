@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 import { PrivateBrowserConnection } from "./PrivateBrowserConnection";
 import { Clapperboard, Film } from "lucide-react";
+import { HistoryFlowChromeFrame } from "./HistoryFlowChromeFrame";
 
 type FlowModule = "products" | "stories";
 
@@ -51,7 +52,7 @@ const flowFailureLabels: Record<string, string> = {
 
 /** Product and story sessions must never share an executor or browser profile. */
 export function FlowBrowserAccounts() {
-  const [module, setModule] = useState<FlowModule>("products");
+  const [module, setModule] = useState<FlowModule | null>(null);
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState(false);
   const [viewUrl, setViewUrl] = useState("");
@@ -453,22 +454,24 @@ export function FlowBrowserAccounts() {
     finally { setBusy(false); }
   }
   return <section className="space-y-3 sm:col-span-2" aria-label="Contas Google Flow">
-    <div role="tablist" aria-label="Navegadores Google Flow" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
-      <button type="button" role="tab" id="flow-products-tab" aria-controls="flow-products-panel"
-        aria-selected={module === "products"} onClick={() => setModule("products")}
+    <div aria-label="Navegadores Google Flow" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface p-2">
+      <button type="button" id="flow-products-toggle" aria-controls="flow-products-panel"
+        aria-expanded={module === "products"} onClick={() => setModule(current => current === "products" ? null : "products")}
         className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${module === "products" ? "bg-primary text-background" : "text-muted"}`}>
-        <Clapperboard className="h-4 w-4" /> Flow de Produtos
+        <Clapperboard className="h-4 w-4" /> Flow Produtos
+        <span aria-hidden="true">{module === "products" ? "▴" : "▾"}</span>
       </button>
-      <button type="button" role="tab" id="flow-stories-tab" aria-controls="flow-stories-panel"
-        aria-selected={module === "stories"} onClick={() => setModule("stories")}
+      <button type="button" id="flow-stories-toggle" aria-controls="flow-stories-panel"
+        aria-expanded={module === "stories"} onClick={() => setModule(current => current === "stories" ? null : "stories")}
         className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${module === "stories" ? "bg-primary text-background" : "text-muted"}`}>
-        <Film className="h-4 w-4" /> Flow de Histórias
+        <Film className="h-4 w-4" /> Flow Histórias
+        <span aria-hidden="true">{module === "stories" ? "▴" : "▾"}</span>
       </button>
     </div>
-    <div role="tabpanel" id="flow-products-panel" aria-labelledby="flow-products-tab" hidden={module !== "products"}>
+    <div id="flow-products-panel" aria-labelledby="flow-products-toggle" hidden={module !== "products"}>
       {module === "products" && <PrivateBrowserConnection />}
     </div>
-    <div role="tabpanel" id="flow-stories-panel" aria-labelledby="flow-stories-tab" hidden={module !== "stories"}>
+    <div id="flow-stories-panel" aria-labelledby="flow-stories-toggle" hidden={module !== "stories"}>
       {module === "stories" && <article className="space-y-3 rounded-xl border border-border bg-surface p-4">
         <h3 className="font-semibold">Google Flow de Histórias · navegador independente</h3>
         <p className="text-sm text-muted">Faça login diretamente no Google Flow. A conta e o navegador de Produtos permanecem separados.</p>
@@ -550,14 +553,7 @@ export function FlowBrowserAccounts() {
           <button type="button" className="mt-2 rounded border border-border px-2 py-1 text-xs" onClick={() => void navigator.clipboard.writeText(robotLog.join("\n"))}>Copiar relatório</button>
         </details>}
         {message && <p role="status" className="text-sm">{message}</p>}
-        {viewUrl && <div className="min-w-0 w-full overflow-hidden rounded-lg border border-border" aria-label="Tela incorporada do Chrome de Histórias">
-          <iframe
-            title="Navegador Google Flow de Histórias"
-            src={viewUrl}
-            referrerPolicy="no-referrer"
-            className="block aspect-[8/5] w-full border-0"
-          />
-        </div>}
+        {viewUrl && <HistoryFlowChromeFrame src={viewUrl} />}
         <p className="text-xs text-muted">A sessão temporária expira automaticamente. Não informe senhas ao Meu Vendedor.</p>
       </article>}
     </div>

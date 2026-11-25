@@ -35,8 +35,10 @@ test("Produtos continua independente e implementação antiga não é fonte",()=
 
 test("Histórias usa somente um visor enquadrado no retângulo sem botão de ampliação", () => {
   const ui = read("src/components/auth/FlowBrowserAccounts.tsx");
-  assert.match(ui, /aspect-\[8\/5\]/);
-  assert.match(ui, /min-w-0 w-full overflow-hidden/);
+  const shared = read("src/components/auth/HistoryFlowChromeFrame.tsx");
+  assert.match(ui, /<HistoryFlowChromeFrame src={viewUrl}/);
+  assert.match(shared, /aspect-\[8\/5\]/);
+  assert.match(shared, /min-w-0 w-full overflow-hidden/);
   assert.ok(!ui.includes("viewerExpanded"));
   assert.ok(!ui.includes("Ampliar navegador"));
   assert.ok(!ui.includes("Voltar à página"));

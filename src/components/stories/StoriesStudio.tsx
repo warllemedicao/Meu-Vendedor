@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
+import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
+import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -114,6 +116,30 @@ export function StoriesStudio() {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
   const [storyClipUrls, setStoryClipUrls] = useState<Record<number, string>>({});
+  const [flowReady, setFlowReady] = useState(false);
+  const [flowOpening, setFlowOpening] = useState(false);
+  const [flowSubmitting, setFlowSubmitting] = useState(false);
+  const [flowJob, setFlowJob] = useState<FlowSceneJob | null>(null);
+  const [flowStatusError, setFlowStatusError] = useState("");
+  const [flowDebugOpen, setFlowDebugOpen] = useState(false);
+  const [flowViewerUrl, setFlowViewerUrl] = useState("");
+  const [flowViewerBusy, setFlowViewerBusy] = useState(false);
+  const [flowDebugError, setFlowDebugError] = useState("");
+  const [flowDebugLog, setFlowDebugLog] = useState<string[]>([]);
+  const flowStartedThisVisitRef = useRef(false);
+  const flowLastReportedStatusRef = useRef("");
+  const addFlowLog = useCallback((event: string) => {
+    const at = new Date().toLocaleTimeString("pt-BR", { hour12: false });
+    setFlowDebugLog(previous => [...previous.slice(-79), at + " · " + event]);
+  }, []);
+  const [flowClosing, setFlowClosing] = useState(false);
+  const flowDismissedJobIdRef = useRef<string | null>(null);
+  const [viewingFlowScene, setViewingFlowScene] = useState<number | null>(null);
+  const flowSaveRef = useRef<string | null>(null);
+  const flowSubmitRef = useRef(false);
+  const flowCurrentProjectRef = useRef<string | null>(null);
+  const flowRefreshRef = useRef<(id: string) => Promise<void>>(async () => {});
+
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [sceneProgress, setSceneProgress] = useState("");
@@ -443,6 +469,331 @@ export function StoriesStudio() {
     setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
     setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
   }
+  flowCurrentProjectRef.current = project?.id || null;
+  flowRefreshRef.current = refreshStoryClips;
+
+  async function openFlowViewer() {
+    if (flowViewerBusy) return;
+    setFlowViewerBusy(true);
+    setFlowDebugError("");
+    try {
+      const client = getSupabase();
+      if (!client) throw new Error("Supabase indisponível.");
+      // Verify that the same Chrome is already running. Viewing must never
+      // silently start an additional browser or generation.
+      const status = await client.functions.invoke<{ active?: boolean }>(
+        "hist-flow-browser", { body: { action: "status" } });
+      if (status.error || status.data?.active !== true)
+        throw new Error("Inicie o navegador de Histórias antes de abrir a tela.");
+      const { data, error } = await client.functions.invoke<{
+        active?: boolean; viewUrl?: string
+      }>("hist-flow-browser", { body: { action: "start" } });
+      if (error || !data?.active || !data.viewUrl)
+        throw new Error("O Modal não entregou a visualização do Chrome.");
+      const url = new URL(data.viewUrl);
+      if (url.protocol !== "https:" ||
+          !/^([a-z0-9-]+\.)+(modal\.run|modal\.host)$/.test(url.hostname) ||
+          url.pathname !== "/view" || !url.hash)
+        throw new Error("Endereço privado de visualização inválido.");
+      setFlowViewerUrl(url.toString());
+      addFlowLog("Tela privada do mesmo Chrome de Redes conectada.");
+    } catch (cause) {
+      setFlowDebugError(cause instanceof Error ? cause.message : "Falha na visualização.");
+      addFlowLog("Não foi possível abrir a tela do navegador.");
+    } finally {
+      setFlowViewerBusy(false);
+    }
+  }
+
+  async function startFlowHidden() {
+    const client = getSupabase();
+    if (!client || !user || flowOpening) return;
+    if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
+      setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
+      return;
+    }
+    setFlowOpening(true);
+    setFlowStatusError("");
+    try {
+      const { data, error: startError } = await client.functions.invoke<{
+        active?: boolean; error?: string
+      }>("story-flow-scene", { body: { action: "start-hidden" } });
+      if (startError || !data?.active) throw new Error(data?.error || "browser_start_failed");
+      setFlowReady(true);
+      addFlowLog("Chrome de Histórias confirmado pelo serviço Modal.");
+      setMessage("Navegador do Flow iniciado em segundo plano.");
+    } catch (cause) {
+      setFlowReady(false);
+      addFlowLog("Falha ao iniciar o navegador: " + (cause instanceof Error ? cause.message : "browser_start_failed"));
+      setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "browser_start_failed"));
+    } finally { setFlowOpening(false); }
+  }
+
+  async function closeFlowAfterError() {
+    if (!user || !flowJob || flowClosing ||
+        !["failed", "closing_failed"].includes(flowJob.status)) return;
+    const jobId = flowJob.jobId;
+    const client = getSupabase();
+    if (!client) return;
+    setFlowClosing(true);
+    try {
+      const { data, error } = await client.functions.invoke<{
+        closed?: boolean; jobId?: string; error?: string
+      }>("story-flow-scene", { body: { action: "close-after-error", jobId } });
+      if (error || data?.closed !== true || data.jobId !== jobId)
+        throw new Error(data?.error || "browser_close_failed");
+      // The database retains the original failure reason. Remember only the
+      // acknowledged job ID so returning to Histórias does not show it again.
+      flowDismissedJobIdRef.current = jobId;
+      try { window.localStorage.setItem("mv-story-flow-dismissed-" + user.id, jobId); }
+      catch { /* Private browsing may disable local storage. */ }
+      setFlowReady(false);
+      setFlowJob(null);
+      setFlowViewerUrl("");
+      addFlowLog("Chrome encerrado e tarefa liberada após confirmação do servidor.");
+      setFlowStatusError("");
+      setSceneWorkbenchStep("personagens");
+      setMessage("Navegador encerrado. Inicie o Flow novamente para gerar a cena.");
+    } catch {
+      setFlowStatusError("Não foi possível confirmar o encerramento do Chrome. Tente ENCERRAR novamente.");
+    } finally {
+      setFlowClosing(false);
+    }
+  }
+
+  async function generateFlowScene(sceneNumber: number) {
+    if (!user || !project || flowSubmitRef.current || busy) return;
+    if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
+      setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
+      return;
+    }
+    if (!flowReady) {
+      setFlowStatusError("Volte a Personagens e imagens e clique em Iniciar navegador do Flow.");
+      return;
+    }
+    if (storyClips[sceneNumber]) {
+      setFlowStatusError("Esta cena já tem um vídeo. Exclua-o antes de gerar novamente.");
+      return;
+    }
+    const prompt = scenePromptDrafts[promptKey(sceneNumber, "google-flow")]?.trim() || "";
+    if (!prompt || countStoryPromptCharacters(prompt) > 1600) {
+      setFlowStatusError("Gere e revise um prompt de até 1600 caracteres para o Flow.");
+      return;
+    }
+    const scene = project.scenes.find(entry => entry.number === sceneNumber);
+    if (!scene) { setFlowStatusError("Cena não encontrada."); return; }
+    const orderedReferences: FlowReference[] = [...new Set(scene.characters)].map(name => {
+      const character = project.characters.find(item => item.name === name);
+      return { character: name, storagePath: character?.referenceImagePath || "" };
+    }).filter(item => Boolean(item.storagePath));
+    if (orderedReferences.length !== new Set(scene.characters).size) {
+      setFlowStatusError("Adicione a imagem de cada personagem desta cena antes de gerar.");
+      return;
+    }
+    if (orderedReferences.length > 3) {
+      setFlowStatusError("Esta cena tem mais de três imagens. Selecione no máximo três referências antes de gerar.");
+      return;
+    }
+    const mapping = flowCharacterMapping(orderedReferences);
+    const materialPrompt = mapping ? mapping + "\n" + prompt : prompt;
+    if (countStoryPromptCharacters(materialPrompt) > 1600) {
+      setFlowStatusError("Prompt e referências excedem 1600 caracteres. Reduza o texto antes de gerar.");
+      return;
+    }
+    flowSubmitRef.current = true;
+    flowStartedThisVisitRef.current = true;
+    setFlowSubmitting(true);
+    setFlowJob({ jobId: "pending", projectId: project.id, sceneNumber,
+      status: "starting", progress: 3, startedAt: new Date().toISOString() });
+    addFlowLog("Cena " + sceneNumber + ": preparando " + orderedReferences.length + " imagem(ns) privadas e prompt.");
+    setFlowStatusError("");
+    try {
+      const client = getSupabase();
+      if (!client) throw new Error("flow_not_configured");
+      const images = await prepareFlowReferenceImages(orderedReferences, async storagePath => {
+        if (!storagePath.startsWith(user.id + "/"))
+          throw new Error("A imagem não pertence à sua biblioteca privada.");
+        const { data, error } = await client.storage.from("mv-story-images").download(storagePath);
+        if (error || !data) throw new Error("Falha ao recuperar uma imagem privada.");
+        return data;
+      });
+      setFlowJob(previous => previous?.jobId === "pending" ? { ...previous, progress: 12 } : previous);
+      addFlowLog("Imagem(ns) convertida(s) para JPEG; prompt e imagens prontos para envio.");
+      setFlowJob(previous => previous?.jobId === "pending" ? { ...previous, progress: 18 } : previous);
+      addFlowLog("Enviando comando ao Supabase → Modal → Treinamento A.");
+      const { data, error } = await client.functions.invoke<{
+        jobId?: string; status?: string; error?: string
+      }>("story-flow-scene", { body: {
+        action: "generate-scene", projectId: project.id, sceneNumber,
+        prompt: materialPrompt, images, imageRightsConfirmed: true,
+      } });
+      if (error || !data?.jobId || data.status !== "running") {
+        let reason = data?.error || "flow_interaction_failed";
+        if (error && "context" in error && error.context instanceof Response) {
+          try {
+            const response = await error.context.clone().json() as { error?: unknown };
+            if (typeof response.error === "string" &&
+                /^[a-z][a-z0-9_]{2,64}$/.test(response.error)) reason = response.error;
+          } catch { /* Keep fixed error code only. */ }
+        }
+        throw new Error(reason);
+      }
+      setFlowJob({ jobId: data.jobId, projectId: project.id, sceneNumber,
+        status: "running", startedAt: new Date().toISOString() });
+      addFlowLog("Treinamento A confirmou a geração. Aguardando vídeo novo no Flow.");
+      setMessage("Geração da cena " + sceneNumber + " iniciada.");
+    } catch (cause) {
+      setFlowReady(false);
+      setFlowJob(null);
+      setFlowViewerUrl(""); // Remove stale/black remote window after failure.
+      addFlowLog("Falha na solicitação de geração: " + (cause instanceof Error ? cause.message : "unknown"));
+      setFlowStatusError(flowErrorMessage(cause instanceof Error ? cause.message : "unknown"));
+    } finally {
+      flowSubmitRef.current = false;
+      setFlowSubmitting(false);
+    }
+  }
+
+  // Polling is independent of which scene is being edited.
+  // The MP4 is retained privately in Supabase before the Chrome is stopped.
+  useEffect(() => {
+    if (!user?.id) return;
+    let disposed = false;
+    let checking = false;
+    const owner = user.id;
+    try { flowDismissedJobIdRef.current = window.localStorage.getItem("mv-story-flow-dismissed-" + owner); }
+    catch { flowDismissedJobIdRef.current = null; }
+    async function check() {
+      if (disposed || checking || flowSubmitRef.current) return;
+      checking = true;
+      try {
+        const client = getSupabase();
+        if (!client) return;
+        const { data, error } = await client.functions.invoke<FlowSceneJob & { error?: string }>(
+          "story-flow-scene", { body: { action: "scene-status" } });
+        if (disposed || error || !data || data.error) return;
+        if (!data.jobId) { setFlowJob(null); return; }
+        // A terminal failure from a previous visit is historical. Do not
+        // show it again on page reload or when revisiting Histórias.
+        if (data.status === "failed") {
+          // The server uses 'failed' only after it has confirmed Chrome
+          // shutdown. Keep the failure in logs, not as a stale ENCERRAR button.
+          if (flowLastReportedStatusRef.current !== data.jobId + ":failed") {
+            flowLastReportedStatusRef.current = data.jobId + ":failed";
+            if (flowStartedThisVisitRef.current)
+              addFlowLog("Treinamento interrompido e Chrome encerrado: " +
+                (data.reason || "unknown"));
+          }
+          flowDismissedJobIdRef.current = data.jobId;
+          try { window.localStorage.setItem("mv-story-flow-dismissed-" + owner, data.jobId); }
+          catch { /* Private browsing may disable local storage. */ }
+          setFlowReady(false);
+          setFlowViewerUrl("");
+          setFlowJob(null);
+          setFlowStatusError("");
+          return;
+        }
+        if (FLOW_JOB_ACTIVE.has(data.status) && data.status !== "closing_failed")
+          flowStartedThisVisitRef.current = true;
+        const reportKey = data.jobId + ":" + data.status + ":" +
+          String(data.attempt || 0) + ":" + (data.reason || "");
+        if (flowLastReportedStatusRef.current !== reportKey) {
+          flowLastReportedStatusRef.current = reportKey;
+          const labels: Record<string,string> = {
+            starting: "Treinamento A: preparação no navegador em andamento.",
+            running: "Geração confirmada; monitor aguardando o novo vídeo" +
+              (data.attempt ? " (checagem " + data.attempt + ")." : "."),
+            downloading: "Treinamento B: download do vídeo em andamento.",
+            saving: "MP4 recebido; salvando arquivo privado no Meu Vendedor.",
+            completed: "MP4 salvo e navegador encerrado.",
+            closing_failed: "O Chrome não confirmou o encerramento.",
+            failed: "Falha na tarefa: " + (data.reason || "unknown"),
+          };
+          addFlowLog(labels[data.status] || "Estado: " + data.status);
+        }
+        setFlowJob(data);
+        if (data.status === "saving" && flowSaveRef.current !== data.jobId) {
+          const saveIfClaimed = async () => {
+            if (flowSaveRef.current === data.jobId) return;
+            flowSaveRef.current = data.jobId;
+          let storagePath = "";
+          let uploaded = false;
+          try {
+            const { data: video, error: transferError } = await client.functions.invoke<Blob>(
+              "story-flow-scene", { body: { action: "video-file", jobId: data.jobId } });
+            if (transferError || !(video instanceof Blob) || video.size < 16 ||
+                video.size > 100_000_000 ||
+                video.type.split(";")[0] !== "application/octet-stream")
+              throw new Error("video_transfer_failed");
+            const { data: already, error: checkError } = await client.from("mv_story_clips")
+              .select("storage_path").eq("user_id", owner).eq("project_id", data.projectId)
+              .eq("scene_number", data.sceneNumber).maybeSingle();
+            if (checkError || already) throw new Error("scene_video_already_exists");
+            storagePath = owner + "/" + data.projectId + "/scene-" +
+              data.sceneNumber + "/" + data.jobId + ".mp4";
+            const { error: uploadError } = await client.storage.from("mv-story-clips")
+              .upload(storagePath, new Blob([video], { type: "video/mp4" }), {
+                contentType: "video/mp4", upsert: false, cacheControl: "3600",
+              });
+            if (uploadError) throw new Error("video_transfer_failed");
+            uploaded = true;
+            const { error: rowError } = await client.from("mv_story_clips").insert({
+              user_id: owner, project_id: data.projectId,
+              scene_number: data.sceneNumber, storage_path: storagePath, approved: false,
+            });
+            if (rowError) throw new Error("scene_video_not_saved");
+            uploaded = false; // Permanent video now referenced by its DB row.
+            const { data: done, error: finishError } = await client.functions.invoke<{
+              status?: string; closed?: boolean; error?: string
+            }>("story-flow-scene", { body: { action: "finish-scene", jobId: data.jobId } });
+            if (finishError || !done?.closed) throw new Error(done?.error || "browser_close_failed");
+            if (!disposed) {
+              setFlowReady(false);
+              setFlowViewerUrl("");
+              setFlowStatusError("");
+              if (flowCurrentProjectRef.current === data.projectId)
+                void flowRefreshRef.current(data.projectId);
+              setFlowJob({ ...data, status: "completed" });
+              addFlowLog("MP4 persistido na cena e Chrome encerrado com confirmação.");
+              setMessage("Vídeo da cena " + data.sceneNumber + " salvo no Meu Vendedor.");
+            }
+          } catch (cause) {
+            if (uploaded && storagePath)
+              await client.storage.from("mv-story-clips").remove([storagePath]);
+            await client.functions.invoke("story-flow-scene", {
+              body: { action: "abort-scene", jobId: data.jobId },
+            }).catch(() => undefined);
+            if (!disposed) {
+              setFlowReady(false);
+              setFlowViewerUrl("");
+              addFlowLog("Erro na transferência do MP4: " + (cause instanceof Error ? cause.message : "video_transfer_failed"));
+              setFlowStatusError(flowErrorMessage(
+                cause instanceof Error ? cause.message : "video_transfer_failed"));
+            }
+          }
+          };
+          // Browser Web Locks keep two open tabs from attempting the same
+          // private MP4 transfer at once. The DB still enforces one generation.
+          if (navigator.locks) {
+            await navigator.locks.request("mv-story-flow-save-" + data.jobId,
+              { ifAvailable: true }, async lock => {
+                if (lock) await saveIfClaimed();
+              });
+          } else {
+            await saveIfClaimed();
+          }
+        } else if (data.status === "failed" || data.status === "closing_failed") {
+          setFlowReady(false);
+          setFlowViewerUrl("");
+          setFlowStatusError(flowErrorMessage(data.reason));
+        }
+      } finally { checking = false; }
+    }
+    void check();
+    const handle = window.setInterval(() => { void check(); }, 4000);
+    return () => { disposed = true; window.clearInterval(handle); };
+  }, [user?.id, addFlowLog]);
+
   async function downloadStoryClip(sceneNumber: number) {
     if (!project || !user) return;
     const clip = storyClips[sceneNumber];
@@ -1260,6 +1611,35 @@ export function StoriesStudio() {
   const subjects = Array.from(new Set(topics.filter(t => user && t.user_id === user.id).map(t => t.subject))).sort();
   const maxPrompt = platformOptions.find(p => p.value === platform)?.maximum;
 
+  function renderFlowDebugPanel() {
+    return <div className="rounded-lg border border-border p-2" aria-label="Diagnóstico temporário do Flow">
+      <button type="button" className="text-xs font-semibold underline"
+        onClick={() => setFlowDebugOpen(previous => !previous)}>
+        {flowDebugOpen ? "Ocultar navegador e logs" : "Mostrar navegador e logs (temporário)"}
+      </button>
+      {flowDebugOpen && <div className="mt-2 space-y-2">
+        <button type="button" className={button + " !text-xs"} disabled={flowViewerBusy}
+          onClick={() => void openFlowViewer()}>
+          {flowViewerBusy ? "Conectando tela..." : "Visualizar o mesmo Chrome de Redes"}
+        </button>
+        {flowDebugError && <p role="alert" className="text-xs text-red-600">{flowDebugError}</p>}
+        {flowViewerUrl && <HistoryFlowChromeFrame src={flowViewerUrl} />}
+        <p className="text-xs text-muted">Registro das etapas confirmadas pela integração. Os detalhes internos de cliques permanecem nos logs do Modal. A porcentagem da miniatura é estimada por fase, não informada pelo Google Flow.</p>
+        <div className="max-h-52 overflow-y-auto rounded-lg bg-surface-secondary p-2">
+          {flowDebugLog.length === 0
+            ? <p className="text-xs text-muted">Nenhum evento registrado nesta visita.</p>
+            : <ol className="space-y-1 font-mono text-xs" aria-live="polite">
+                {flowDebugLog.map((entry,index) => <li key={index}>{entry}</li>)}
+              </ol>}
+        </div>
+        <button type="button" className={button + " !text-xs"}
+          onClick={() => void navigator.clipboard.writeText(flowDebugLog.join("\\n"))}>
+          Copiar logs da integração
+        </button>
+      </div>}
+    </div>;
+  }
+
   const currentStage = STORY_STAGES.findIndex(item => item.key === stage);
   return <div className="space-y-6">
     {stage !== "temas" && stage !== "roteiro" && <details className="rounded-lg border border-border p-2">
@@ -1702,10 +2082,21 @@ export function StoriesStudio() {
             </div>)}
           </div>
         </details>
-        <div className="flex justify-end border-t border-border pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={button + " inline-flex items-center gap-2"}
+              disabled={flowOpening || flowSubmitting || Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status))}
+              onClick={() => void startFlowHidden()}>
+              <img src="/stories/tools/google-flow.svg" alt="" className="h-5 w-5"/>
+              {flowOpening ? "Iniciando..." : "Iniciar navegador do Flow"}
+            </button>
+            {flowReady && <span role="status" className="text-xs text-green-700">Flow conectado</span>}
+          </div>
           <button className={button + " !bg-primary !text-primary-foreground !border-primary"}
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
         </div>
+        {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+        {renderFlowDebugPanel()}
       </div>}
       {sceneWorkbenchStep === "roteiro" && project.status === "draft" && <div className="rounded-xl border border-border p-3 space-y-3" aria-label="Alterar personagem">
         <h3 className="font-semibold">Alterar personagem · Cena {expandedScene}</h3>
@@ -1837,13 +2228,13 @@ export function StoriesStudio() {
               </div>}
               {filled && sceneWorkbenchStep === "prompt" && <div className="sm:col-span-2 rounded-xl border border-border p-3 space-y-3">
                 <div className="flex flex-wrap gap-2" aria-label="Personagens desta cena">
-                  {project.characters.filter(char => s.characters.includes(char.name)).map(char => {
+                  {s.characters.map(name => project.characters.find(char => char.name === name)).filter((char): char is Character => Boolean(char)).map((char, imageIndex) => {
                     const imagePath=char.referenceImagePath;
                     const url=imagePath && (characterImageUrls[imagePath] || libraryImageUrls[imagePath]);
                     return <div key={char.name} className="w-20 space-y-1 text-center">
                       {url ? <img src={url} alt={"Imagem de " + char.name} className="aspect-square w-full rounded-lg object-cover"/> :
                         <div className="flex aspect-square items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted">Sem foto</div>}
-                      <p className="truncate text-xs font-medium" title={char.name}>{char.name}</p>
+                      <p className="truncate text-xs font-medium" title={char.name}>Imagem {imageIndex + 1} · {char.name}</p>
                     </div>;
                   })}
                 </div>
@@ -1899,29 +2290,64 @@ export function StoriesStudio() {
                     </button>)}
                 </div>
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold">Vídeo da cena {s.number}</p>
-                    <button type="button" className={button + " !text-xs"} disabled={busy}
-                      onClick={() => void refreshStoryClips(project.id)}>Atualizar vídeo</button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+                      disabled={!scenePromptText.trim() || busy || flowSubmitting ||
+                        Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) ||
+                        Boolean(storyClips[s.number]) ||
+                        countStoryPromptCharacters(scenePromptText) > 1600}
+                      onClick={() => void generateFlowScene(s.number)}>
+                      GERAR
+                    </button>
+                    {flowJob && flowJob.projectId === project.id &&
+                      flowJob.sceneNumber === s.number && FLOW_JOB_ACTIVE.has(flowJob.status) &&
+                      <div className="relative flex h-44 w-[99px] shrink-0 items-center justify-center overflow-hidden rounded-xl border-2 border-primary/60 bg-gradient-to-b from-sky-950 via-blue-900 to-slate-950 shadow-md"
+                        role="progressbar" aria-label={"Geração da cena " + s.number}
+                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={flowEstimatedPercent(flowJob)}>
+                        <div className="absolute inset-0 animate-pulse bg-gradient-to-tr from-blue-500/20 via-white/20 to-indigo-500/30"/>
+                        <div className="absolute -left-8 top-8 h-28 w-28 animate-pulse rounded-full bg-blue-400/25 blur-2xl"/>
+                        <span className="relative text-xl font-bold tabular-nums text-white drop-shadow-lg">
+                          {flowEstimatedPercent(flowJob)}%
+                        </span>
+                        <span className="absolute bottom-3 text-[9px] text-white/80">estimado</span>
+                        <div className="absolute bottom-0 left-0 h-1 bg-sky-300 transition-all duration-700"
+                          style={{ width: flowEstimatedPercent(flowJob) + "%" }}/>
+                      </div>}
+                    {storyClipUrls[s.number] &&
+                      <button type="button" onClick={() => { void refreshStoryClips(project.id); setViewingFlowScene(s.number); }}
+                        aria-label={"Visualizar vídeo da cena " + s.number}
+                        className="group relative h-44 w-[99px] shrink-0 overflow-hidden rounded-xl border-2 border-border bg-black hover:border-primary">
+                        <video src={storyClipUrls[s.number]} muted playsInline preload="metadata"
+                          className="pointer-events-none h-full w-full object-cover"/>
+                        <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/20 text-3xl text-white transition group-hover:bg-black/40">▶</span>
+                      </button>}
                   </div>
-                  {storyClipUrls[s.number] ? <>
-                    <video key={storyClipUrls[s.number]} controls playsInline preload="metadata"
-                      src={storyClipUrls[s.number]} className="mx-auto max-h-96 w-full rounded-lg bg-black" aria-label={"Vídeo da cena " + s.number}/>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" className={button + " !text-xs"} disabled={busy}
-                        onClick={() => void downloadStoryClip(s.number)}>Baixar MP4 da cena {s.number}</button>
-                      <button type="button" className={button + " !text-xs !text-red-600"} disabled={busy}
-                        onClick={() => void deleteStoryClip(s.number)}>Excluir vídeo</button>
+                  {flowStatusError && <p role="alert" className="text-xs text-red-600">{flowStatusError}</p>}
+                  {renderFlowDebugPanel()}
+                  {flowStatusError && flowJob && ["failed", "closing_failed"].includes(flowJob.status) &&
+                    <button type="button" className={button + " !text-red-600 !border-red-500"}
+                      disabled={flowClosing || flowSubmitting}
+                      onClick={() => void closeFlowAfterError()}>
+                      {flowClosing ? "Encerrando..." : "ENCERRAR"}
+                    </button>}
+                  {viewingFlowScene === s.number && storyClipUrls[s.number] && <div role="dialog"
+                    aria-modal="true" aria-label={"Vídeo da cena " + s.number}
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+                    <div className="w-full max-w-lg space-y-3 rounded-xl bg-surface p-4 shadow-xl">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-semibold">Cena {s.number}</h3>
+                        <button type="button" className={button} onClick={() => setViewingFlowScene(null)}>Fechar</button>
+                      </div>
+                      <video autoPlay controls playsInline preload="auto"
+                        src={storyClipUrls[s.number]} className="mx-auto max-h-[65vh] w-full rounded-lg bg-black"/>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" className={button}
+                          onClick={() => void downloadStoryClip(s.number)}>Baixar MP4</button>
+                        <button type="button" className={button + " !text-red-600"}
+                          onClick={() => {setViewingFlowScene(null);void deleteStoryClip(s.number);}}>Excluir vídeo</button>
+                      </div>
                     </div>
-                    <p className="text-xs text-muted">{storyClips[s.number]?.approved ? "Cena aprovada." : "Vídeo recebido. Confira antes de aprovar a cena."}</p>
-                  </> : <p className="text-xs text-muted">Nenhum MP4 recebido para esta cena. O vídeo aparecerá aqui após ser armazenado.</p>}
-                </div>}
-                {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir Google Flow de Histórias">
-                  <p className="text-xs text-muted">Para usar o Flow, copie o prompt e baixe as imagens acima. A geração automática de Histórias ainda depende da conexão com o executor Modal independente.</p>
-                  <div className="flex flex-wrap gap-2">
-                    <a href="/entrar#lojas" className={button + " !bg-primary !text-primary-foreground !border-primary"}>Configurar login do Flow de Histórias</a>
-                    <a href="https://labs.google/fx/tools/flow" target="_blank" rel="noopener noreferrer" className={button}>Abrir Google Flow oficial</a>
-                  </div>
+                  </div>}
                 </div>}
                 {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir YouTube Create">
                   {scenePromptText.trim() && countStoryPromptCharacters(scenePromptText) <= PLATFORM_GUIDES["youtube-create"].absoluteChars
