@@ -1640,6 +1640,76 @@ async def flow_upload_references(page, images, prompt_control):
             except Exception:
                 record_event("add_elements_icon_inspection_failed")
         if not candidates:
+            # Read actual Flow screenshot pixels, not a fixed X/Y target.
+            # Only probe the lower-left 90x35px of the prompt's own panel,
+            # then map any detected '+' back to a unique DOM button.
+            try:
+                frame = await prompt_handle.owner_frame()
+                if frame == page.main_frame:
+                    bounds = await prompt_handle.evaluate("""prompt => {
+                        let panel = prompt.parentElement;
+                        while (panel) {
+                            const b = panel.getBoundingClientRect();
+                            if (b.width >= 170 && b.width <= 650 &&
+                                b.height >= 65 && b.height <= 350 &&
+                                b.bottom <= innerHeight &&
+                                b.left >= 0) {
+                                return {left:b.left, bottom:b.bottom};
+                            }
+                            panel = panel.parentElement;
+                        }
+                        return null;
+                    }""", timeout=2500)
+                    if bounds:
+                        from visual_plus import find_plus_centers
+                        screenshot = await page.screenshot(full_page=False, scale="css")
+                        left = bounds["left"]
+                        bottom = bounds["bottom"]
+                        region = (left + 7, bottom - 39,
+                                  left + 100, bottom - 3)
+                        centers = find_plus_centers(screenshot, region)
+                        record_event("add_elements_visual_candidates_" + str(min(len(centers), 9)))
+                        verified = []
+                        for x, y in centers:
+                            target = await prompt_handle.evaluate("""(prompt, pos) => {
+                                const node = document.elementFromPoint(pos.x, pos.y);
+                                const button = node && node.closest('button,[role="button"]');
+                                if (!button || button.disabled ||
+                                    button.getAttribute('aria-disabled') === 'true')
+                                    return null;
+                                const r = button.getBoundingClientRect();
+                                if (r.width > 65 || r.height > 65) return null;
+                                let panel = prompt.parentElement, local = false;
+                                for (let i=0; panel && i<10; i++, panel=panel.parentElement) {
+                                    const b = panel.getBoundingClientRect();
+                                    if (b.width>=170 && b.width<=650 &&
+                                        b.height>=65 && b.height<=350 &&
+                                        panel.contains(button)) { local=true; break; }
+                                }
+                                if (!local) return null;
+                                const label = [button.getAttribute('aria-label'),
+                                    button.getAttribute('title'), button.textContent]
+                                    .filter(Boolean).join(' ').trim().toLowerCase();
+                                if (/send|enviar|submit|gerar|generate|close|fechar|delete|excluir/.test(label))
+                                    return null;
+                                const nodes = Array.from(document.querySelectorAll('button,[role="button"]'));
+                                const index = nodes.indexOf(button);
+                                return index < 0 ? null : index;
+                            }""", {"x": x, "y": y}, timeout=2500)
+                            if isinstance(target, int) and target not in verified:
+                                verified.append(target)
+                        record_event("add_elements_visual_verified_" + str(min(len(verified), 9)))
+                        if len(verified) == 1:
+                            button = frame.locator('button,[role="button"]').nth(verified[0])
+                            candidates.append((0, button))
+                            record_event("add_elements_visual_resolved")
+                        elif len(verified) > 1:
+                            raise RuntimeError("flow_add_elements_ambiguous")
+            except RuntimeError:
+                raise
+            except Exception:
+                record_event("add_elements_visual_probe_failed")
+        if not candidates:
             record_event("add_elements_not_found")
             return False
         candidates.sort(key=lambda item: item[0])

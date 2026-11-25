@@ -13,7 +13,7 @@ image = (
     .apt_install("xvfb", "x11vnc", "novnc", "websockify", "fluxbox", "supervisor")
     .pip_install(
         "fastapi==0.115.12", "uvicorn==0.34.2", "playwright==1.56.0",
-        "httpx==0.28.1", "websockets==15.0.1",
+        "httpx==0.28.1", "websockets==15.0.1", "Pillow==11.3.0",
     )
     .run_commands("playwright install --with-deps chrome")
     .add_local_dir(Path(__file__).parent, remote_path="/opt/private-browser", copy=True)

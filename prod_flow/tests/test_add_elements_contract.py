@@ -28,3 +28,11 @@ class AddElementsContract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_visual_image_and_dom_confirmation(self):
+        self.assertIn('from visual_plus import find_plus_centers', APP)
+        self.assertIn('page.screenshot(full_page=False, scale="css")', APP)
+        self.assertIn('document.elementFromPoint(pos.x, pos.y)', APP)
+        self.assertIn('panel.contains(button)', APP)
+        self.assertIn('add_elements_visual_verified_', APP)
+        self.assertIn('len(verified) == 1', APP)
