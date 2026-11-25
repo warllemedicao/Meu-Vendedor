@@ -49,6 +49,8 @@ export function PrivateBrowserConnection() {
   const [profileBrowserRunning, setProfileBrowserRunning] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
+  const [profilePickerOpen, setProfilePickerOpen] = useState(false);
+  const [desiredProfile, setDesiredProfile] = useState("");
   const [profileError, setProfileError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [images, setImages] = useState<File[]>([]);
@@ -181,6 +183,7 @@ export function PrivateBrowserConnection() {
         throw new Error("O serviço retornou uma lista de perfis inválida.");
       setProfiles(response.accounts.map(item => ({ id: item.id, label: item.label })));
       setSelectedProfile(response.selected);
+      setDesiredProfile(previous => response.accounts.some(item => item.id === previous) ? previous : response.selected);
       setProfileBrowserRunning(response.browserRunning === true);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "browser_unavailable";
@@ -204,6 +207,8 @@ export function PrivateBrowserConnection() {
       if (result.selected !== accountId || result.browserRunning !== false)
         throw new Error("O serviço não confirmou o perfil escolhido.");
       setSelectedProfile(accountId);
+      setDesiredProfile(accountId);
+      setProfilePickerOpen(false);
       setProfileBrowserRunning(false);
       setMessage("Perfil salvo. Na próxima abertura, o Chrome de Produtos usará automaticamente esse perfil.");
       log("Perfil do Chrome de Produtos selecionado para a próxima abertura.");
@@ -366,31 +371,44 @@ export function PrivateBrowserConnection() {
       <button type="button" disabled={busy || !running} onClick={() => void act("inspect")} className={control}>Inspecionar Flow</button>
       <button type="button" disabled={busy || monitoring} onClick={() => void act("stop")} className={control}>Encerrar</button>
     </div>
-    <section className="space-y-2 rounded-lg border border-border p-3" aria-label="Perfis do Chrome de Produtos">
+    <section className="space-y-3 rounded-lg border border-border p-3" aria-label="Perfis do Chrome de Produtos">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold">Perfis do Chrome</h4>
-        <button type="button" onClick={() => void consultProfiles()}
-          disabled={profileLoading || profileSaving} className={control}>
-          {profileLoading ? "Consultando…" : profiles ? "Atualizar perfis" : "Consultar perfis"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => void consultProfiles()}
+            disabled={profileLoading || profileSaving || busy} className={control}>
+            {profileLoading ? "Consultando…" : profiles ? "Atualizar perfis" : "Consultar perfis"}
+          </button>
+          <button type="button" onClick={() => {
+            setProfilePickerOpen(open => !open);
+            if (!profiles) void consultProfiles();
+          }}
+            disabled={profileLoading || profileSaving || busy} className={control}
+            aria-expanded={profilePickerOpen} aria-controls="prod-flow-profile-picker">
+            Trocar perfil
+          </button>
+        </div>
       </div>
-      <p className="text-xs text-muted">Escolha o perfil que o Chrome de Produtos usará automaticamente ao abrir. A seleção fica salva no serviço e não exibe a tela de escolha de perfil. Para trocar, feche o navegador antes.</p>
-      {profiles && <div className="space-y-2 text-sm" role="status" aria-live="polite">
-        <p className="text-xs text-muted">{profiles.length} perfil(is) cadastrado(s) · Chrome {profileBrowserRunning ? "aberto" : "fechado"}</p>
-        {profileBrowserRunning && <p className="text-xs text-muted">Encerre o Chrome antes de selecionar outro perfil. A seleção atual será mantida.</p>}
-        {profiles.length === 0 ? <p>Nenhum perfil cadastrado.</p> :
-          <ul className="space-y-1">
-            {profiles.map(profile => <li key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
-              <span className="break-all">{profile.label}</span>
-              {profile.id === selectedProfile ? <span className="text-xs font-medium text-primary">Selecionado</span> :
-                <button type="button" className={control}
-                  disabled={profileSaving || profileLoading || profileBrowserRunning || running || busy}
-                  onClick={() => void chooseProfile(profile.id)}>
-                  {profileSaving ? "Salvando…" : "Usar este perfil"}
-                </button>}
-            </li>)}
-          </ul>}
-      </div>}
+      {profiles && <p className="text-sm">Perfil configurado: <strong>{profiles.find(profile => profile.id === selectedProfile)?.label || "Não identificado"}</strong></p>}
+      <div id="prod-flow-profile-picker" hidden={!profilePickerOpen} className="space-y-2 rounded-lg border border-border p-3">
+        <p className="text-xs text-muted">Selecione o perfil que será usado automaticamente na próxima abertura do Chrome de Produtos, sem mostrar o seletor do Chrome.</p>
+        {profiles && profiles.length > 0 ? <>
+          <label htmlFor="prod-flow-profile-select" className="block text-sm font-medium">Perfil para a próxima abertura</label>
+          <select id="prod-flow-profile-select" className={control + " w-full"}
+            value={desiredProfile} onChange={event => setDesiredProfile(event.target.value)}
+            disabled={profileSaving || profileLoading}>
+            {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}{profile.id === selectedProfile ? " (atual)" : ""}</option>)}
+          </select>
+          <button type="button" className={control}
+            disabled={profileSaving || profileLoading || busy || profileBrowserRunning || running ||
+              !desiredProfile || desiredProfile === selectedProfile}
+            onClick={() => void chooseProfile(desiredProfile)}>
+            {profileSaving ? "Salvando…" : "Confirmar troca de perfil"}
+          </button>
+          {(profileBrowserRunning || running) && <p role="status" className="text-sm text-muted">O Chrome está aberto. Clique em Encerrar acima e depois confirme a troca. O login será preservado.</p>}
+          {desiredProfile === selectedProfile && <p className="text-xs text-muted">Este já é o perfil escolhido para a próxima abertura.</p>}
+        </> : <p className="text-sm text-muted">{profileLoading ? "Consultando os perfis…" : "Clique em Consultar perfis para carregar as contas cadastradas."}</p>}
+      </div>
       {profileError && <p role="alert" className="text-sm text-danger">{profileError}</p>}
     </section>
     <section className="space-y-3 rounded-lg border border-border p-3" aria-label="Testes do robô Google Flow Produtos">
