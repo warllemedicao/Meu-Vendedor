@@ -1140,6 +1140,33 @@ async def status(request: Request):
     authorize(request)
     return {"running": chrome_running(), "pages": None, "diagnostics": diagnostic_snapshot()}
 
+@app.get("/session/ready")
+async def flow_ready(request: Request):
+    """Read-only readiness; does not click, upload or generate."""
+    authorize(request)
+    if not chrome_running():
+        return {"ready": False, "stage": "chrome_not_running"}
+    async with lock:
+        try:
+            async with async_playwright() as pw:
+                browser = await pw.chromium.connect_over_cdp(
+                    "http://127.0.0.1:9222", timeout=8000)
+                pages = [page for ctx in browser.contexts for page in ctx.pages
+                         if not page.is_closed() and page.url.startswith("https://flow.google.com/")]
+                if not pages:
+                    return {"ready": False, "stage": "flow_page_not_active"}
+                page = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), pages[0])
+                purpose = "prompt" if page.url.startswith("https://flow.google.com/project/") else "new_project"
+                try:
+                    control, _ = await resolve_flow_control(page, purpose)
+                except Exception:
+                    return {"ready": False, "stage": "flow_control_not_ready"}
+                return {"ready": control is not None,
+                        "stage": "flow_control_ready" if control is not None else "flow_control_not_ready"}
+        except Exception:
+            return {"ready": False, "stage": "browser_control_unavailable"}
+
+
 @app.get("/session/inspect")
 async def inspect(request: Request):
     """Inspect Flow controls, not page contents or account information."""
