@@ -21,7 +21,7 @@ type UploadImage = { mime: string; data: string };
 type FlowAction = "status" | "start" | "stop" | "view" | "inspect" |
   "learning_start" | "learning_status" | "learning_stop" | "stage" |
   "video_generated_ready" | "video_generation_error" | "video_train" |
-  "video_list" | "video_download" | "accounts_list";
+  "video_list" | "video_download" | "accounts_list" | "accounts_select";
 
 const acceptedImages = new Set(["image/png", "image/jpeg", "image/webp"]);
 const control = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
@@ -48,6 +48,7 @@ export function PrivateBrowserConnection() {
   const [selectedProfile, setSelectedProfile] = useState("");
   const [profileBrowserRunning, setProfileBrowserRunning] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [images, setImages] = useState<File[]>([]);
@@ -190,6 +191,37 @@ export function PrivateBrowserConnection() {
           : "Não foi possível consultar os perfis: " + detail);
     } finally {
       setProfileLoading(false);
+    }
+  }
+
+  async function chooseProfile(accountId: string) {
+    if (profileSaving || profileLoading || profileBrowserRunning || running ||
+        !profiles?.some(profile => profile.id === accountId) || accountId === selectedProfile) return;
+    setProfileSaving(true);
+    setProfileError("");
+    try {
+      const result = await invoke("accounts_select", { accountId });
+      if (result.selected !== accountId || result.browserRunning !== false)
+        throw new Error("O serviço não confirmou o perfil escolhido.");
+      setSelectedProfile(accountId);
+      setProfileBrowserRunning(false);
+      setMessage("Perfil salvo. Na próxima abertura, o Chrome de Produtos usará automaticamente esse perfil.");
+      log("Perfil do Chrome de Produtos selecionado para a próxima abertura.");
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : "browser_unavailable";
+      setProfileError(detail === "browser_must_be_stopped"
+        ? "Feche o Chrome de Produtos antes de trocar o perfil. A sessão e o login serão preservados."
+        : detail === "forbidden"
+          ? "Esta conta do Meu Vendedor não está autorizada a trocar o perfil."
+          : "Não foi possível salvar o perfil: " + detail);
+      // A selection failure must not present the requested profile as active.
+      try {
+        const current = await invoke("accounts_list");
+        if (typeof current.selected === "string") setSelectedProfile(current.selected);
+        setProfileBrowserRunning(current.browserRunning === true);
+      } catch { /* retain prior confirmed selection */ }
+    } finally {
+      setProfileSaving(false);
     }
   }
 
@@ -338,18 +370,24 @@ export function PrivateBrowserConnection() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h4 className="text-sm font-semibold">Perfis do Chrome</h4>
         <button type="button" onClick={() => void consultProfiles()}
-          disabled={profileLoading} className={control}>
+          disabled={profileLoading || profileSaving} className={control}>
           {profileLoading ? "Consultando…" : profiles ? "Atualizar perfis" : "Consultar perfis"}
         </button>
       </div>
-      <p className="text-xs text-muted">Consulta somente os perfis cadastrados neste Chrome de Produtos. Não abre o navegador nem altera o perfil selecionado.</p>
+      <p className="text-xs text-muted">Escolha o perfil que o Chrome de Produtos usará automaticamente ao abrir. A seleção fica salva no serviço e não exibe a tela de escolha de perfil. Para trocar, feche o navegador antes.</p>
       {profiles && <div className="space-y-2 text-sm" role="status" aria-live="polite">
         <p className="text-xs text-muted">{profiles.length} perfil(is) cadastrado(s) · Chrome {profileBrowserRunning ? "aberto" : "fechado"}</p>
+        {profileBrowserRunning && <p className="text-xs text-muted">Encerre o Chrome antes de selecionar outro perfil. A seleção atual será mantida.</p>}
         {profiles.length === 0 ? <p>Nenhum perfil cadastrado.</p> :
           <ul className="space-y-1">
             {profiles.map(profile => <li key={profile.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
               <span className="break-all">{profile.label}</span>
-              {profile.id === selectedProfile && <span className="text-xs font-medium text-primary">Selecionado</span>}
+              {profile.id === selectedProfile ? <span className="text-xs font-medium text-primary">Selecionado</span> :
+                <button type="button" className={control}
+                  disabled={profileSaving || profileLoading || profileBrowserRunning || running || busy}
+                  onClick={() => void chooseProfile(profile.id)}>
+                  {profileSaving ? "Salvando…" : "Usar este perfil"}
+                </button>}
             </li>)}
           </ul>}
       </div>}
