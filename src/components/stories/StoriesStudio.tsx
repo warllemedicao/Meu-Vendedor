@@ -508,10 +508,8 @@ export function StoriesStudio() {
   async function startFlowHidden() {
     const client = getSupabase();
     if (!client || !user || flowOpening) return;
-    if (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) {
-      setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
-      return;
-    }
+    // Starting an existing private Chrome does not authorize a video job.
+    // Job locking remains enforced by generateFlowScene and the server.
     setFlowOpening(true);
     setFlowStatusError("");
     try {
@@ -687,8 +685,8 @@ export function StoriesStudio() {
           flowDismissedJobIdRef.current = data.jobId;
           try { window.localStorage.setItem("mv-story-flow-dismissed-" + owner, data.jobId); }
           catch { /* Private browsing may disable local storage. */ }
-          setFlowReady(false);
-          setFlowViewerUrl("");
+          // Historical failed jobs must not hide a freshly opened Chrome.
+          // They describe past video work, not the current browser state.
           setFlowJob(null);
           setFlowStatusError("");
           return;

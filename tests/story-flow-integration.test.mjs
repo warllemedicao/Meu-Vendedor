@@ -118,3 +118,19 @@ test('Redes and Histórias render one identical shared 1280x800-scaled Chrome fr
   assert.doesNotMatch(redes, /<iframe/);
   assert.doesNotMatch(stories, /<iframe/);
 });
+
+test('Opening Historia Flow is independent of previous jobs and does not close Chrome', async () => {
+  const studioCode = await readFile(studio, 'utf8');
+  const backend = await readFile(edge, 'utf8');
+  const modal = await readFile(new URL('../executors/historia_flow/compat_control.py', import.meta.url), 'utf8');
+  const startUi = studioCode.split('async function startFlowHidden()')[1]?.split('async function closeFlowAfterError()')[0] || '';
+  const startEdge = backend.split('if (action === "start-hidden")')[1]?.split('if (action === "generate-scene")')[0] || '';
+  const modalStart = modal.split('if action in ("start", "start-hidden"):')[1]?.split('if action in ("disconnect", "save"):')[0] || '';
+  assert.doesNotMatch(startUi, /FLOW_JOB_ACTIVE/);
+  assert.doesNotMatch(startEdge, /disconnect|closing_failed|scene_generation_active/);
+  assert.doesNotMatch(modalStart, /scene_generation_active/);
+  assert.match(startEdge, /modal\("start-hidden"/);
+  assert.match(backend, /mv_story_flow_jobs/);
+  const oldFailure = studioCode.split('if (data.status === "failed")')[1]?.split('if (FLOW_JOB_ACTIVE.has(data.status)')[0] || '';
+  assert.doesNotMatch(oldFailure, /setFlowReady\(false\)|setFlowViewerUrl\(" "\)|setFlowViewerUrl\(""\)/);
+});

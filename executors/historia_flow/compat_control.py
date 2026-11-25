@@ -311,8 +311,9 @@ def register_compat(api, profile_volume, owner_dir=None):
             result = await native("GET", "/session/status")
             return {"active": bool(result.get("running"))}
         if action in ("start", "start-hidden"):
-            if action == "start-hidden" and auto_job.get("status") in ("staging", "waiting", "checking", "downloading", "completed"):
-                raise HTTPException(409, "scene_generation_active")
+            # Starting or reopening the same Chrome is harmless even when a
+            # scene job is active or an old monitor state remains in memory.
+            # Only scene-generate must enforce the exclusive generation lock.
             await native("POST", "/session/start", {"purpose": "flow"})
             if action == "start-hidden":
                 return {"active": True}

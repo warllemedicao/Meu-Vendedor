@@ -155,19 +155,9 @@ Deno.serve(async req => {
     }
 
     if (action === "start-hidden") {
-      const current = await latest();
-      if (current?.status === "closing_failed") {
-        // Permit recovery after a failed browser stop without freeing an
-        // active job while Chrome may still be running.
-        try {
-          await modal("disconnect", {}, 30000);
-          await update(current.id, { status: "failed", error_code: "browser_closed" });
-        } catch {
-          return ok({ error: "browser_close_failed", ...safeJob(current) }, 503);
-        }
-      } else if (current && activeStatuses.includes(current.status)) {
-        return ok({ error: "scene_generation_active", ...safeJob(current) }, 409);
-      }
+      // Opening the private Chrome is idempotent and independent of the
+      // previous scene job. Never send disconnect during a start request.
+      // The DB unique active-job index still blocks parallel generation.
       const res = await modal("start-hidden", {}, 115000);
       return ok({ active: res.active === true });
     }
