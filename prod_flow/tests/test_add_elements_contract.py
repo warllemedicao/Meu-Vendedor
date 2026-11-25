@@ -26,9 +26,6 @@ class AddElementsContract(unittest.TestCase):
         self.assertIn('if generate_authorized and settings_applied:', APP)
         self.assertIn('flow_upload_references(page, images, prompt_control)', APP)
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_visual_image_and_dom_confirmation(self):
         self.assertIn('from visual_plus import find_plus_centers', APP)
         self.assertIn('page.screenshot(full_page=False, scale="css")', APP)
@@ -36,3 +33,6 @@ if __name__ == "__main__":
         self.assertIn('panel.contains(button)', APP)
         self.assertIn('add_elements_visual_verified_', APP)
         self.assertIn('len(verified) == 1', APP)
+
+if __name__ == "__main__":
+    unittest.main()
