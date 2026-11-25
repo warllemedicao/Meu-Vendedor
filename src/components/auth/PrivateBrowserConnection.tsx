@@ -1,75 +1,379 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 
 type BrowserResponse = {
-  running?: boolean;
-  pages?: number;
-  status?: string;
-  viewUrl?: string;
-  error?: string;
+  running?: boolean; status?: string; viewUrl?: string; error?: string;
+  recorded?: number; active?: boolean;
+  generationStarted?: boolean; promptStaged?: boolean; imagesSubmitted?: number;
+  referencesIncluded?: boolean; settingsApplied?: boolean;
+  ready?: boolean; failed?: boolean; reason?: string;
+  video?: VideoInfo; videos?: VideoInfo[];
+  downloadUrl?: string; bytes?: number;
+  diagnostic?: { stage?: string; reason?: string };
 };
+type VideoInfo = { id: string; name: string; bytes: number; modifiedAt: number };
+type UploadImage = { mime: string; data: string };
+type FlowAction = "status" | "start" | "stop" | "view" | "inspect" |
+  "learning_start" | "learning_status" | "learning_stop" | "stage" |
+  "video_generated_ready" | "video_generation_error" | "video_train" |
+  "video_list" | "video_download";
 
+const acceptedImages = new Set(["image/png", "image/jpeg", "image/webp"]);
+const control = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
+const maxImageBytes = 2_500_000;
+const monitorSeconds = [90, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220];
+
+function imageBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Falha na leitura da imagem."));
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Controles EXCLUSIVOS de Flow Produtos; nao utiliza hist-flow-browser. */
 export function PrivateBrowserConnection() {
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [message, setMessage] = useState("");
   const [viewUrl, setViewUrl] = useState("");
   const [running, setRunning] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [images, setImages] = useState<File[]>([]);
+  const [creditConsent, setCreditConsent] = useState(false);
+  const [events, setEvents] = useState<string[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [monitorStartedAt, setMonitorStartedAt] = useState<number | null>(null);
+  const [monitorStep, setMonitorStep] = useState(0);
+  const [monitoring, setMonitoring] = useState(false);
+  const monitorRef = useRef(false);
+  const [availableVideos, setAvailableVideos] = useState<VideoInfo[]>([]);
+  const [selectedVideoId, setSelectedVideoId] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
+  const urlRef = useRef("");
+  const sessionRef = useRef(0);
 
-  async function act(action: "status" | "start" | "stop" | "view") {
-    if (busy) return;
+  useEffect(() => () => {
+    sessionRef.current += 1;
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  }, []);
+
+  const log = useCallback((label: string) =>
+    setEvents(previous => [...previous.slice(-39), new Date().toLocaleTimeString("pt-BR") + " · " + label]), []);
+
+  const invoke = useCallback(async (action: FlowAction, extras: Record<string, unknown> = {}): Promise<BrowserResponse> => {
+    const supabase = getSupabase();
+    if (!supabase) throw new Error("Autenticação indisponível.");
+    const { data, error } = await supabase.functions.invoke<BrowserResponse>("private-browser", {
+      body: { action, ...extras },
+    });
+    let response = data;
+    if (error && "context" in error && error.context instanceof Response) {
+      try { response = await error.context.clone().json() as BrowserResponse; }
+      catch { /* preserve safe fallback */ }
+    }
+    if (error || !response || response.error) throw new Error(response?.error || "browser_unavailable");
+    return response;
+  }, []);
+
+  const perform = useCallback(async (label: string, work: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setMessage("");
-    try {
-      const supabase = getSupabase();
-      if (!supabase) throw new Error("Autenticação indisponível.");
-      const { data, error } = await supabase.functions.invoke<BrowserResponse>("private-browser", {
-        body: { action },
-      });
-      if (error || !data || data.error) throw new Error(
-        data?.error === "browser_not_configured"
-          ? "Navegador ainda não configurado no servidor."
-          : "Não foi possível acessar o navegador privado."
-      );
+    log(label);
+    try { await work(); }
+    catch (cause) {
+      const code = cause instanceof Error ? cause.message : "browser_unavailable";
+      setMessage("Falha: " + code);
+      log("Falha: " + code);
+    } finally { busyRef.current = false; setBusy(false); }
+  }, [log]);
+
+  const refreshVideos = useCallback(async () => {
+    const result = await invoke("video_list");
+    const videos = (result.videos || []).filter(v =>
+      /^[a-f0-9]{64}$/.test(v.id) && v.bytes >= 16 && v.bytes <= 100_000_000);
+    setAvailableVideos(videos);
+    setSelectedVideoId(previous => videos.some(v => v.id === previous) ? previous : videos[0]?.id || "");
+    log("MP4 disponíveis no Chrome: " + videos.length + ".");
+    return videos;
+  }, [invoke, log]);
+
+  const receiveVideo = useCallback(async (id: string) => {
+    if (!/^[a-f0-9]{64}$/.test(id)) throw new Error("Selecione um vídeo válido.");
+    const response = await invoke("video_download", { downloadId: id });
+    const address = new URL(response.downloadUrl || "");
+    if (address.protocol !== "https:" || address.pathname !== "/session/video/file" ||
+        !address.searchParams.has("ticket") || !response.bytes)
+      throw new Error("video_download_invalid_url");
+    // The signed single-use ticket authorizes this MP4 only; never expose browser control secrets.
+    const fetched = await fetch(address.toString(), { method: "GET", mode: "cors", cache: "no-store" });
+    if (!fetched.ok || fetched.headers.get("content-type")?.split(";")[0] !== "video/mp4")
+      throw new Error("video_transfer_failed");
+    const blob = await fetched.blob();
+    if (blob.size < 16 || blob.size > 100_000_000 ||
+        (response.bytes && blob.size !== response.bytes))
+      throw new Error("video_invalid_mp4");
+    const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    if (String.fromCharCode(...header.slice(4, 8)) !== "ftyp")
+      throw new Error("video_invalid_mp4");
+    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    const url = URL.createObjectURL(new Blob([blob], { type: "video/mp4" }));
+    urlRef.current = url;
+    setVideoUrl(url);
+    setMessage("MP4 recebido no Meu Vendedor. Veja o player e o botão Baixar.");
+    log("MP4 recebido: " + blob.size + " bytes.");
+  }, [invoke, log]);
+
+  async function act(action: "status" | "start" | "stop" | "view" | "inspect") {
+    await perform("Navegador Produtos: " + action, async () => {
+      const data = await invoke(action);
       if (action === "status") {
         setRunning(Boolean(data.running));
         setMessage(data.running ? "Navegador ativo." : "Navegador desligado.");
       } else if (action === "start") {
         setRunning(true);
-        setMessage("Navegador iniciado. Abra a visualização para entrar no Flow.");
+        setMessage("Chrome iniciado. Abra a tela para ver o Google Flow.");
       } else if (action === "stop") {
-        setRunning(false);
-        setViewUrl("");
-        setMessage("Navegador encerrado.");
+        sessionRef.current++;
+        monitorRef.current = false;
+        setMonitoring(false); setMonitorStartedAt(null);
+        setRunning(false); setRecording(false); setViewUrl("");
+        setMessage("Chrome de Produtos encerrado.");
       } else if (action === "view") {
         const url = new URL(data.viewUrl ?? "");
-        if (url.protocol !== "https:" || !url.pathname.endsWith("/viewer") || !url.searchParams.has("ticket")) {
-          throw new Error("Endereço de visualização inválido.");
-        }
+        if (url.protocol !== "https:" || !url.pathname.endsWith("/viewer") ||
+            !url.searchParams.has("ticket")) throw new Error("invalid_view_url");
         setViewUrl(url.toString());
-        setMessage("Visualização liberada temporariamente.");
+        setMessage("Tela privada do Chrome de Produtos conectada.");
+      } else {
+        setMessage("Inspeção recebida. Consulte também os registros do Modal.");
+        log("Inspeção do editor concluída.");
       }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erro desconhecido.");
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
+  async function buildImages() : Promise<UploadImage[]> {
+    if (images.length > 3 || images.some(f => !acceptedImages.has(f.type)) ||
+        images.reduce((sum, file) => sum + file.size, 0) > maxImageBytes)
+      throw new Error("Use até 3 imagens PNG, JPEG ou WebP, somando no máximo 2,5 MB.");
+    return await Promise.all(images.map(async file => ({
+      mime: file.type, data: await imageBase64(file),
+    })));
+  }
+
+  async function startRecording() {
+    await perform("Iniciando gravação de treinamento (sem geração automática)", async () => {
+      const references = await buildImages();
+      const result = await invoke("learning_start", {
+        images: references, imageRightsConfirmed: true,
+      });
+      setRecording(result.active === true);
+      setMessage(result.active ? "Gravação iniciada. Execute as etapas manualmente no Flow." : "Gravação não confirmada.");
+      log("Referências disponíveis: " + (references.length || 0));
+    });
+  }
+
+  async function stopRecording() {
+    await perform("Finalizando gravação do treinamento", async () => {
+      const result = await invoke("learning_stop");
+      setRecording(false);
+      setMessage("Treinamento encerrado. Interações registradas: " + (result.recorded ?? "não informado") + ".");
+      log("Gravação encerrada.");
+    });
+  }
+
+  async function stageTest() {
+    if (!prompt.trim()) { setMessage("Digite um prompt para testar."); return; }
+    if (prompt.length > 4000) { setMessage("O prompt excede 4.000 caracteres."); return; }
+    if (images.length && !creditConsent) {
+      setMessage("Confirme que autoriza a geração e o possível consumo de créditos.");
+      return;
+    }
+    if (!images.length && monitoring) {
+      setMessage("A geração anterior ainda está sendo monitorada.");
+      return;
+    }
+    if (monitoring) {
+      setMessage("Já existe uma geração em acompanhamento. Não envie outra.");
+      return;
+    }
+    await perform(images.length ? "Testando robô com imagens (GERAR autorizado)" : "Preparando apenas o prompt", async () => {
+      const references = await buildImages();
+      log("Enviando " + references.length + " imagem(ns) ao executor prod_flow.");
+      // With verified images, the existing native stage may click Generate.
+      const result = await invoke("stage", {
+        prompt: prompt.trim(), images: references, imageRightsConfirmed: true,
+        configureAndGenerate: images.length > 0 && creditConsent,
+      });
+      log("Prompt: " + (result.promptStaged ? "preenchido" : "não confirmado") +
+        "; referências: " + (result.imagesSubmitted ?? 0) +
+        "; incluídas: " + (result.referencesIncluded ? "sim" : "não") +
+        "; configurações: " + (result.settingsApplied ? "confirmadas" : "não confirmadas") +
+        "; clique Gerar: " + (result.generationStarted ? "confirmado" : "não confirmado") + ".");
+      if (result.generationStarted) {
+        monitorRef.current = true;
+        setMonitorStartedAt(Date.now());
+        setMonitorStep(0);
+        setMonitoring(true);
+        setMessage("Gerar acionado. Acompanhamento do novo vídeo iniciado, sem reenviar o prompt.");
+      } else {
+        setMessage(references.length
+          ? "O robô não confirmou Gerar; consulte o registro e a tela. Não há repetição automática."
+          : "Prompt preparado. Nenhum vídeo foi solicitado.");
+      }
+    });
+  }
+
+  const finishMonitoring = useCallback((detail: string) => {
+    monitorRef.current = false;
+    setMonitoring(false);
+    setMonitorStartedAt(null);
+    setMessage(detail);
+    log(detail);
+  }, [log]);
+
+  useEffect(() => {
+    if (!monitoring || monitorStartedAt === null) return;
+    let disposed = false;
+    const session = sessionRef.current;
+    const next = monitorSeconds[monitorStep];
+    if (next === undefined) {
+      finishMonitoring("Monitor esgotado. Confira o Chrome antes de tentar de novo.");
+      return;
+    }
+    const delay = Math.max(0, monitorStartedAt + next * 1000 - Date.now());
+    const timer = window.setTimeout(() => {
+      const check = async () => {
+        if (disposed || !monitorRef.current || session !== sessionRef.current || busyRef.current) return;
+        busyRef.current = true;
+        setBusy(true);
+        log("Verificação " + (monitorStep + 1) + "/" + monitorSeconds.length +
+          " (" + next + "s após Gerar).");
+        try {
+          const state = await invoke("video_generated_ready");
+          if (disposed || session !== sessionRef.current) return;
+          if (state.failed || state.reason === "generation_expired") {
+            finishMonitoring("Flow interrompeu a geração: " + (state.reason || "erro não identificado") + ".");
+            return;
+          }
+          if (state.ready) {
+            log("Vídeo novo confirmado; iniciando download 720p.");
+            const result = await invoke("video_train");
+            if (result.status !== "download_completed" || !result.video?.id)
+              throw new Error("video_download_not_confirmed");
+            log("Download concluído no Chrome. Transferindo MP4.");
+            await receiveVideo(result.video.id);
+            if (!disposed) finishMonitoring("Vídeo do teste recebido no Meu Vendedor.");
+            return;
+          }
+          log("Vídeo ainda não pronto: " + (state.reason || "processando") + ".");
+          setMonitorStep(step => step + 1);
+        } catch (e) {
+          if (!disposed) {
+            const reason = e instanceof Error ? e.message : "monitor_unavailable";
+            finishMonitoring("Falha no monitor: " + reason + ". O Chrome não foi encerrado.");
+          }
+        } finally { busyRef.current = false; if (!disposed) setBusy(false); }
+      };
+      void check();
+    }, delay);
+    return () => { disposed = true; window.clearTimeout(timer); };
+  }, [monitoring, monitorStartedAt, monitorStep, finishMonitoring, invoke, log, receiveVideo]);
+
   return <article className="space-y-3 rounded-xl border border-border bg-surface p-4 sm:col-span-2">
-    <h3 className="font-semibold">Google Flow · Navegador próprio (prévia)</h3>
-    <p className="text-sm text-muted">Use somente após a implantação segura do Chromium. Faça login diretamente na página oficial do Google; não informe sua senha ao Meu Vendedor.</p>
+    <h3 className="font-semibold">Google Flow Produtos · navegador prod_flow</h3>
+    <p className="text-sm text-muted">Controle exclusivo do robô de Produtos. Não utiliza o navegador de Histórias.</p>
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={() => void act("status")} className="rounded-lg border border-border px-3 py-2 text-sm">Consultar</button>
-      <button type="button" disabled={busy} onClick={() => void act("start")} className="rounded-lg border border-border px-3 py-2 text-sm">Iniciar</button>
-      <button type="button" disabled={busy || !running} onClick={() => void act("view")} className="rounded-lg border border-border px-3 py-2 text-sm">Abrir tela</button>
-      <button type="button" disabled={busy} onClick={() => void act("stop")} className="rounded-lg border border-border px-3 py-2 text-sm">Encerrar</button>
+      <button type="button" disabled={busy} onClick={() => void act("status")} className={control}>Consultar</button>
+      <button type="button" disabled={busy} onClick={() => void act("start")} className={control}>Iniciar</button>
+      <button type="button" disabled={busy || !running} onClick={() => void act("view")} className={control}>Abrir tela</button>
+      <button type="button" disabled={busy || !running} onClick={() => void act("inspect")} className={control}>Inspecionar Flow</button>
+      <button type="button" disabled={busy || monitoring} onClick={() => void act("stop")} className={control}>Encerrar</button>
     </div>
+    <section className="space-y-3 rounded-lg border border-border p-3" aria-label="Testes do robô Google Flow Produtos">
+      <h4 className="font-semibold">Testes do robô de Produtos</h4>
+      <label htmlFor="prod-flow-prompt" className="block text-sm font-medium">Prompt do vídeo</label>
+      <textarea id="prod-flow-prompt" className="w-full rounded-lg border border-border bg-background p-2 text-sm"
+        rows={4} maxLength={4000} value={prompt} onChange={e => setPrompt(e.target.value)}
+        placeholder="Digite o comando para o Google Flow de Produtos..." />
+      <label htmlFor="prod-flow-images" className="block text-sm font-medium">Imagens do produto (até 3)</label>
+      <input id="prod-flow-images" type="file" accept="image/png,image/jpeg,image/webp" multiple
+        className="block w-full text-sm"
+        onChange={e => { setImages(Array.from(e.target.files || [])); setCreditConsent(false); }} />
+      <p className="text-xs text-muted">{images.length} imagem(ns) · até 2,5 MB no total.</p>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" checked={creditConsent} onChange={e => setCreditConsent(e.target.checked)} />
+        Autorizo o teste com imagens, que pode clicar em Gerar e consumir créditos do Google Flow.
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={control} disabled={busy || !running || !prompt.trim() || monitoring ||
+          (images.length > 0 && !creditConsent)}
+          onClick={() => void stageTest()}>
+          {busy ? "Executando..." : images.length ? "Iniciar teste do robô · GERAR" : "Preparar prompt sem gerar"}
+        </button>
+        <button type="button" className={control} disabled={busy || !running || recording || monitoring}
+          onClick={() => void startRecording()}>Iniciar gravação de treinamento</button>
+        <button type="button" className={control} disabled={busy || !recording}
+          onClick={() => void stopRecording()}>Encerrar gravação</button>
+      </div>
+      {monitoring && <p role="status" className="text-sm">
+        Aguardando vídeo novo. Checagem {Math.min(monitorStep + 1, monitorSeconds.length)}/{monitorSeconds.length}.
+        Não envie outro teste enquanto este estiver em andamento.
+      </p>}
+      <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+        <button type="button" className={control} disabled={busy || !running || monitoring}
+          onClick={() => void perform("Testando download 720p do vídeo novo", async () => {
+            const result = await invoke("video_train");
+            if (result.status !== "download_completed" || !result.video?.id)
+              throw new Error("video_download_not_confirmed");
+            log("Treinamento de download 720p confirmou MP4.");
+            await receiveVideo(result.video.id);
+          })}>Testar download do vídeo gerado</button>
+        <button type="button" className={control} disabled={busy || !running}
+          onClick={() => void perform("Consultando MP4 disponíveis", async () => {
+            const videos = await refreshVideos();
+            setMessage(videos.length ? "Selecione o MP4 para receber." : "Nenhum MP4 baixado encontrado.");
+          })}>Consultar MP4 baixados</button>
+        {availableVideos.length > 0 && <>
+          <select aria-label="Selecionar MP4 do Flow Produtos"
+            className="min-w-0 max-w-full rounded-lg border border-border bg-background p-2 text-sm"
+            value={selectedVideoId} onChange={e => setSelectedVideoId(e.target.value)}>
+            {availableVideos.map(v => <option key={v.id} value={v.id}>
+              {v.name} · {(v.bytes / 1048576).toFixed(1)} MB
+            </option>)}
+          </select>
+          <button type="button" className={control} disabled={busy || !selectedVideoId}
+            onClick={() => void perform("Recebendo MP4 de Produtos", async () => {
+              await receiveVideo(selectedVideoId);
+            })}>Receber MP4</button>
+        </>}
+      </div>
+      {videoUrl && <div className="space-y-2" aria-label="Vídeo MP4 recebido de Produtos">
+        <p className="text-sm font-medium">Vídeo recebido no Meu Vendedor</p>
+        <video src={videoUrl} controls playsInline preload="metadata"
+          className="mx-auto max-h-[420px] w-full rounded-lg bg-black" />
+        <a href={videoUrl} download="produto-google-flow.mp4" className={control + " inline-block"}>Baixar MP4</a>
+      </div>}
+      {events.length > 0 && <details open className="rounded-lg border border-border p-2">
+        <summary className="cursor-pointer text-sm font-medium">Relatório do robô ({events.length} eventos)</summary>
+        <ol className="mt-2 max-h-52 list-decimal space-y-1 overflow-y-auto pl-5 font-mono text-xs">
+          {events.map((line, i) => <li key={i}>{line}</li>)}
+        </ol>
+        <button type="button" className={control + " mt-2"}
+          onClick={() => void navigator.clipboard.writeText(events.join("\n"))}>Copiar relatório</button>
+      </details>}
+    </section>
     {message && <p role="status" className="text-sm">{message}</p>}
     {viewUrl && <div className="space-y-2">
-      <iframe title="Tela privada do Chromium" src={viewUrl} referrerPolicy="no-referrer" className="h-[480px] w-full rounded-lg border border-border" />
-      <a href={viewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" className="text-sm underline">Abrir em tela cheia</a>
+      <iframe title="Tela privada do Chrome de Produtos" src={viewUrl} referrerPolicy="no-referrer"
+        className="h-[480px] w-full rounded-lg border border-border" />
+      <a href={viewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"
+        className="text-sm underline">Abrir em tela cheia</a>
     </div>}
   </article>;
 }
