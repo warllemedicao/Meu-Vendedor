@@ -11,6 +11,7 @@ import { PublicationComposer } from "./PublicationComposer";
 import { ManualChatGPTPrompt } from "./ManualChatGPTPrompt";
 import { useManualPromptDraft } from "@/hooks/useManualPromptDraft";
 import { CampaignNarration } from "./CampaignNarration";
+import { ProductFlowProduction } from "./ProductFlowProduction";
 import { virtualPresenters, presenterIdentityPrompt, type PresenterId } from "@/lib/video-studio";
 const field = "mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm";
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
@@ -32,6 +33,7 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "" 
   const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photo, setPhoto] = useState<File>();
   const [scene, setScene] = useState("Ambiente coerente com o produto e iluminação natural");
   const [generator, setGenerator] = useState<CampaignGenerator>("google-flow");
+  const flowRevision = 0;
   const [sceneIndex, setSceneIndex] = useState(0);
   const [presentation, setPresentation] = useState<"presenter" | "voiceover">("voiceover");
   const [presenterId, setPresenterId] = useState<PresenterId>("ana");
@@ -94,7 +96,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
       window.open(url, "_blank", "noopener,noreferrer");
     }
   }
-  function acceptSource(blob: Blob, filename: string) { setSource({ blob, filename, id: crypto.randomUUID() }); setNarrated(null); setError(""); setStep(2); }
+  function acceptSource(blob: Blob, filename: string, advance = true) { setSource({ blob, filename, id: crypto.randomUUID() }); setNarrated(null); setError(""); if (advance) setStep(2); }
   async function generateLink() {
     if (!user || busy || !product.owned) return;
     setBusy(true); setError(""); setNotice("");
@@ -140,7 +142,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
             {presentation === "presenter" && <div className="space-y-2">
               <p className="text-xs text-muted">Personagens fixos do estúdio experimental: a identidade visual e as instruções de voz são reutilizadas no prompt.</p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{virtualPresenters.filter(item => item.referenceStatus === "ready").map(item => <button key={item.id} type="button" aria-pressed={presenterId === item.id} onClick={() => setPresenterId(item.id)} className={`rounded-xl border p-2 text-sm ${presenterId === item.id ? "border-primary bg-primary-soft" : "border-border"}`}>{item.image && <Image src={item.image} alt={item.name} width={110} height={110} className="mx-auto mb-2 h-24 w-24 rounded-lg object-cover" />}{item.name}</button>)}</div>
-              <p className="text-xs text-muted">Ao usar Google Flow, anexe manualmente a imagem do produto e a imagem do personagem escolhido. O Meu Vendedor não transfere essas imagens automaticamente para o Flow.</p>
+              <p className="text-xs text-muted">A referência do personagem será enviada automaticamente ao Google Flow de Produtos quando ele for selecionado.</p>
             </div>}
           </fieldset>
           <button type="button" disabled={busy || !user} onClick={() => void analyze()} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Analisando a foto e criando a divulgação…" : "Analisar foto e criar roteiro com IA"}</button>
@@ -154,32 +156,33 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
         <div hidden={step !== 1} className="space-y-4">
           <h3 className="text-lg font-semibold">2. Gere seu vídeo com IA</h3>
           <div className="space-y-4">
-            <p className="text-sm text-muted">Escolha o gerador. O Meu Vendedor prepara um prompt por cena e as referências do produto e do personagem. Os sites externos não recebem os arquivos automaticamente.</p>
+            <p className="text-sm text-muted">Escolha o gerador. O Google Flow de Produtos recebe as referências automaticamente após sua autorização. Os demais geradores mantêm o processo manual.</p>
             <div className="flex flex-wrap gap-2" role="group" aria-label="Gerador de vídeo">
               <button type="button" title="Google Flow" aria-label="Selecionar Google Flow" aria-pressed={generator === "google-flow"} onClick={() => { setGenerator("google-flow"); setSceneIndex(0); }} className={`${button} ${generator === "google-flow" ? "border-primary bg-primary-soft" : ""}`}><Clapperboard className="h-6 w-6" /></button>
               <button type="button" title="Dreamina" aria-label="Selecionar Dreamina" aria-pressed={generator === "dreamina"} onClick={() => { setGenerator("dreamina"); setSceneIndex(0); }} className={`${button} ${generator === "dreamina" ? "border-primary bg-primary-soft" : ""}`}><Sparkles className="h-6 w-6" /></button>
               <button type="button" title="YouTube Create: editor móvel, não gerador web" aria-label="Selecionar YouTube Create" aria-pressed={generator === "youtube-create"} onClick={() => { setGenerator("youtube-create"); setSceneIndex(0); }} className={`${button} ${generator === "youtube-create" ? "border-primary bg-primary-soft" : ""}`}><PlayCircle className="h-6 w-6" /></button>
               <a href={GENERATOR_LINKS[generator]} target="_blank" rel="noopener noreferrer" title="Abrir gerador selecionado" aria-label="Abrir gerador selecionado" className={`${button} border-primary text-primary`}><ExternalLink className="h-5 w-5" /></a>
             </div>
+            {generator === "google-flow" && <ProductFlowProduction key={`${product.platform}:${product.id}:${flowRevision}`} prompt={selectedPrompt} productPhoto={photo ?? product.imageUrl ?? null} presenterPhoto={presentation === "presenter" ? presenter.image : null} onVideoReady={blob => acceptSource(blob, "produto-google-flow.mp4", false)} />}
             {generator === "youtube-create" && <p className="text-xs text-muted">YouTube Create não possui um gerador web equivalente ao Flow. O link abre as instruções oficiais para instalar o aplicativo móvel; para criar vídeos por prompt no navegador, escolha Google Flow ou Dreamina.</p>}
             <label className="block text-sm">Cenário<input value={scene} onChange={e => setScene(e.target.value)} className={field}/></label>
             {generatorIssue ? <p role="alert" className="text-sm text-danger">{generatorIssue}</p> : <div className="space-y-2">
               <p className="text-sm font-medium">Prompt único do anúncio · {seconds} segundos</p>
               <textarea aria-label="Prompt otimizado para o gerador selecionado" readOnly rows={10} value={selectedPrompt} className={field}/>
               <p className="text-xs text-muted">{selectedPrompt.length} caracteres{generator === "youtube-create" ? ` / ${YOUTUBE_PROMPT_LIMIT}` : ""}. Um vídeo por anúncio; use a foto original do produto e do personagem.</p>
-              <div className="flex flex-wrap gap-2">
+              {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={async () => { try { await navigator.clipboard.writeText(selectedPrompt); setNotice("Prompt da cena copiado."); } catch { setNotice("Selecione o prompt acima e copie manualmente."); } }} className={button} title="Copiar prompt da cena"><Copy className="inline h-4 w-4" /> Copiar prompt</button>
                 <button type="button" onClick={() => downloadText(generatorPrompts.map((prompt, index) => `CENA ${index + 1}\n${prompt}`).join("\n\n---\n\n"), "prompts-divulgacao.txt")} className={button}><Download className="inline h-4 w-4" /> Baixar prompts</button>
-              </div>
+              </div>}
             </div>}
-            <div className="flex flex-wrap gap-2">
+            {generator !== "google-flow" && <div className="flex flex-wrap gap-2">
               {product.imageUrl && <button type="button" onClick={() => void saveReference(product.imageUrl!, "produto-referencia")} className={button}><Download className="inline h-4 w-4" /> Foto do produto</button>}
               {photo && <button type="button" onClick={() => { const url = URL.createObjectURL(photo); const anchor = document.createElement("a"); anchor.href = url; anchor.download = photo.name; anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); }} className={button}><Download className="inline h-4 w-4" /> Foto enviada</button>}
               {presentation === "presenter" && presenter.image && <button type="button" onClick={() => void saveReference(presenter.image!, `personagem-${presenter.id}.webp`)} className={button}><Download className="inline h-4 w-4" /> Foto de {presenter.name}</button>}
-            </div>
-            <p className="text-xs text-muted">Anexe as imagens no gerador externo e cole o prompt da cena. Se o download da imagem do marketplace for bloqueado pelo servidor de origem, abra a imagem e salve-a manualmente. Depois importe o vídeo gerado abaixo.</p>
+            </div>}
+            {generator !== "google-flow" && <p className="text-xs text-muted">Anexe as imagens no gerador externo e cole o prompt da cena. Se o download da imagem do marketplace for bloqueado pelo servidor de origem, abra a imagem e salve-a manualmente. Depois importe o vídeo gerado abaixo.</p>}
           </div>
-          <label className="block rounded-xl border border-dashed border-border p-4 text-sm">Importe o vídeo gerado (ou uma imagem pronta)<input type="file" disabled={busy} accept="video/mp4,video/webm,image/jpeg,image/png,image/webp" className="mt-2 block w-full" onChange={e => { const file = e.target.files?.[0]; if (file) { if (!["video/mp4", "video/webm", "image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 150 * 1024 * 1024) setError("Use MP4, WebM, JPG, PNG ou WebP de até 150 MB."); else acceptSource(file, file.name); } e.target.value = ""; }}/></label>
+          {generator !== "google-flow" && <label className="block rounded-xl border border-dashed border-border p-4 text-sm">Importe o vídeo gerado (ou uma imagem pronta)<input type="file" disabled={busy} accept="video/mp4,video/webm,image/jpeg,image/png,image/webp" className="mt-2 block w-full" onChange={e => { const file = e.target.files?.[0]; if (file) { if (!["video/mp4", "video/webm", "image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 150 * 1024 * 1024) setError("Use MP4, WebM, JPG, PNG ou WebP de até 150 MB."); else acceptSource(file, file.name); } e.target.value = ""; }}/></label>}
           {source && <button type="button" disabled={busy} onClick={() => setStep(2)} className={button}>Continuar com o vídeo escolhido</button>}
         </div>
         {source && <div hidden={step !== 2} className="space-y-5"><h3 className="text-lg font-semibold">3. Ouça e aprove seu vídeo</h3>{presentation === "presenter" && <p className="rounded-lg border border-border p-3 text-sm text-muted">A narração adicionada aqui é uma faixa de áudio externa. Para que {presenter.name} apareça falando com movimento labial, gere e importe um vídeo já sincronizado na ferramenta externa.</p>}<CampaignNarration key={`${source.id}-${speech}`} source={source} speech={speech} onBusy={setBusy} onReady={media => setNarrated(media ? { source: source.id, speech, media: { ...media, id: crypto.randomUUID() } } : null)} />{final && <><MediaPreview media={final.blob}/><button type="button" disabled={busy} onClick={() => void approve()} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-50">Aprovar vídeo e preparar compartilhamento</button></>}</div>}
