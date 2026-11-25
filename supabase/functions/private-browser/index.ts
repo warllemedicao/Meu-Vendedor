@@ -40,7 +40,7 @@ type BrowserResult = {
   running?: boolean; status?: string; video?: VideoPayload;
   videos?: Array<Record<string, unknown>>;
   ticket?: string; bytes?: number;
-  notice?: { kind?: string; text?: string } | null;
+  notice?: { kind?: string; text?: string; fresh?: boolean; terminal?: boolean } | null;
 };
 
 
@@ -205,6 +205,21 @@ Deno.serve(async (req) => {
       return reply({ error: code, diagnostic }, response.status === 409 ? 409 : 502);
     }
     return reply({ error: code }, response.status === 409 ? 409 : 502);
+  }
+  if (action === "flow_notice") {
+    const notice = result?.notice;
+    const kind = notice?.kind;
+    const text = notice?.text;
+    if (!notice || !["credits_exhausted", "flow_error", "flow_notice"].includes(kind ?? "") ||
+        typeof text !== "string" || text.length < 12 || text.length > 420)
+      return reply({ notice: null });
+    const safeText = text.replace(/https?:\/\/\S+/gi, "[link]")
+      .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[contato]")
+      .replace(/[\x00-\x1f\x7f]/g, " ").trim();
+    return reply({ notice: { kind, text: safeText,
+      fresh: notice.fresh === true,
+      terminal: notice.terminal === true && (kind === "credits_exhausted" || kind === "flow_error")
+    } });
   }
   // Status requests carry a bounded, fixed-code diagnostic ring from Modal.
   // Log only allowlisted event codes and coarse process state, never browser content.

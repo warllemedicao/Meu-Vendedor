@@ -47,6 +47,35 @@ class FlowNoticeTests(unittest.TestCase):
         self.assertNotIn(".fill(", _NOTICE_DOM_JS)
         self.assertNotIn(".setAttribute(", _NOTICE_DOM_JS)
 
+    def test_new_credit_error_can_close_only_after_stage(self):
+        error = classify_flow_notice([{
+            "text": "Você possui 0 créditos restantes para gerar este vídeo.",
+            "fresh": True, "observed": True
+        }])
+        self.assertTrue(error["terminal"])
+        self.assertTrue(error["fresh"])
+
+    def test_old_credit_error_must_not_autoclose(self):
+        error = classify_flow_notice([{
+            "text": "Você possui 0 créditos restantes para gerar este vídeo.",
+            "fresh": False, "observed": True
+        }])
+        self.assertTrue(error["terminal"])
+        self.assertFalse(error["fresh"])
+
+    def test_generic_notice_must_not_autoclose(self):
+        note = classify_flow_notice([{
+            "text": "Sua solicitação está sendo analisada pelo Google Flow.",
+            "fresh": True, "observed": True
+        }])
+        self.assertFalse(note["terminal"])
+
+    def test_retry_advice_must_not_autoclose(self):
+        error = classify_flow_notice([{
+            "text": "Tente novamente mais tarde.", "fresh": True, "observed": True
+        }])
+        self.assertFalse(error["terminal"])
+
     def test_flow_error_can_be_displayed(self):
         self.assertEqual(classify_flow_notice([
             {"text": "Não foi possível concluir a geração. Tente novamente.", "live": False}

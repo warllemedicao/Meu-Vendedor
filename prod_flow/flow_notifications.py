@@ -55,7 +55,7 @@ _NOTICE_DOM_JS = r"""root => {
     for (const item of initial) state.known.set(item.el, item.text);
     const latest = initial.find(item => item.live || item.text.length >= 35);
     if (latest) state.pending.set(latest.el, {
-      text:latest.text, observed:true, live:latest.live
+      text:latest.text, observed:true, live:latest.live, fresh:false
     });
     const monitor = () => {
       state.timer = null;
@@ -65,7 +65,7 @@ _NOTICE_DOM_JS = r"""root => {
         state.known.set(item.el, item.text);
         // Changed/new DOM text, not a phrase matched from an old message.
         // Keep only the latest revision of streamed text for each node.
-        state.pending.set(item.el, {text:item.text, observed:true, live:item.live});
+        state.pending.set(item.el, {text:item.text, observed:true, live:item.live, fresh:true});
         if (state.pending.size > 12) state.pending.delete(state.pending.keys().next().value);
       }
     };
@@ -121,16 +121,24 @@ def classify_flow_notice(candidates):
             or re.search(r"\b(?:you have|remaining)\s+0\s+credits?\b", plain)
         )
         if credits:
-            return {"kind": "credits_exhausted", "text": message}
+            return {"kind": "credits_exhausted", "text": message,
+                    "fresh": item.get("fresh") is True, "terminal": True}
         problem = re.search(
             r"\b(?:nao foi possivel|ocorreu um erro|falha ao|tente novamente|"
             r"try again|generation failed|failed to generate|unable to generate|"
             r"something went wrong|limite atingido|limit reached)\b", plain)
         if problem:
-            return {"kind": "flow_error", "text": message}
+            # Only explicit final-generation failures may end an active job.
+            # Transient advice such as "try again" stays informational.
+            final = bool(re.search(
+                r"\b(?:nao foi possivel concluir|nao foi possivel gerar|"
+                r"generation failed|failed to generate|unable to generate)\b", plain))
+            return {"kind": "flow_error", "text": message,
+                    "fresh": item.get("fresh") is True, "terminal": final}
         if item.get("observed") is True or item.get("live") is True:
             if fallback is None:
-                fallback = {"kind": "flow_notice", "text": message}
+                fallback = {"kind": "flow_notice", "text": message,
+                            "fresh": item.get("fresh") is True, "terminal": False}
     return fallback
 
 async def read_flow_notice(page):
