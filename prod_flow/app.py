@@ -1526,12 +1526,12 @@ async def flow_upload_references(page, images, prompt_control):
         for frame in page.frames[:8]:
             for locator in (
                 frame.get_by_text(re.compile(
-                    r"^\s*(?:Fazer upload|Carregar m[ií]dia|Upload(?: media)?|Load media)\s*(?:\.\.\.|…)?\s*$",
+                    r"^\s*(?:Fazer upload|Carregar m[ií]dia|Adicionar m[ií]dia|Upload(?: media)?|Load media|Add media)\s*(?:\.\.\.|…)?\s*$",
                     re.I)),
                 frame.get_by_role("button", name=re.compile(
-                    r"fazer upload|upload|carregar m[ií]dia|load media", re.I)),
+                    r"fazer upload|upload|carregar m[ií]dia|load media|adicionar m[ií]dia|add media", re.I)),
                 frame.get_by_role("menuitem", name=re.compile(
-                    r"fazer upload|upload|carregar m[ií]dia|load media", re.I)),
+                    r"fazer upload|upload|carregar m[ií]dia|load media|adicionar m[ií]dia|add media", re.I)),
             ):
                 for index in range(min(await locator.count(), 12)):
                     control = locator.nth(index)

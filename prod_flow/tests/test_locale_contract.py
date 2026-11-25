@@ -7,6 +7,8 @@ SOURCE = (Path(__file__).resolve().parents[1] / "app.py").read_text()
 class FlowLocaleContract(unittest.TestCase):
     def test_upload_accepts_current_label_in_portuguese(self):
         self.assertIn("carregar m[ií]dia", SOURCE)
+        self.assertIn("Adicionar m[ií]dia", SOURCE)
+        self.assertIn("adicionar m[ií]dia|add media", SOURCE)
         self.assertIn('get_by_role("menuitem"', SOURCE)
         self.assertIn("Fazer upload", SOURCE)
 
