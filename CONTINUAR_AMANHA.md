@@ -1,3 +1,10 @@
+## 25/11/2026 — Liberação autorizada para validação e publicação do seletor de perfis
+
+- O responsável autorizou expressamente validar e publicar a alteração de frontend `eaee6ecb6a7cf28647a4f24c18a182c90a7beac4`.
+- Contratos inspecionados: botão **Trocar perfil**, lista de contas, `accounts_select`, confirmação de persistência no retorno e bloqueio de seleção com Chrome aberto. Função Supabase `private-browser` v49 ACTIVE já expõe `accounts_select`; não precisa de novo deploy Supabase.
+- Publicação deve ser feita exclusivamente pelo pipeline `.github/workflows/ci-cd.yml` disparado por push em `main`, que exige testes, lint, typechecks e build antes do deploy Cloudflare. Este commit é documental para acionar o pipeline; não altera aplicação, configuração, executor, secrets, Chrome de Produtos ou Histórias.
+- Até confirmação independente do resultado do workflow e da versão Cloudflare, **não considerar a publicação concluída**. Teste real de seleção/reabertura autenticada permanece necessário.
+
 ## 25/11/2026 — Botão Trocar perfil explícito em Redes / Flow Produtos
 
 - Relato real: a interface anterior mostrava apenas Consulta de perfis, não uma ação de troca claramente visível.
