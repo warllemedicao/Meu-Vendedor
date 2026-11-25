@@ -243,8 +243,11 @@ export function PrivateBrowserConnection() {
     const session = sessionRef.current;
     const next = monitorSeconds[monitorStep];
     if (next === undefined) {
-      finishMonitoring("Monitor esgotado. Confira o Chrome antes de tentar de novo.");
-      return;
+      const timer = window.setTimeout(() => {
+        if (!disposed && session === sessionRef.current)
+          finishMonitoring("Monitor esgotado. Confira o Chrome antes de tentar de novo.");
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
     const delay = Math.max(0, monitorStartedAt + next * 1000 - Date.now());
     const timer = window.setTimeout(() => {
