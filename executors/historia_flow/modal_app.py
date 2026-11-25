@@ -52,9 +52,6 @@ def gateway():
 
     @asynccontextmanager
     async def lifecycle(api):
-        import asyncio
-        import time
-
         commands = [
             ["/usr/bin/Xvfb", ":99", "-screen", "0", "1280x800x24"],
             ["/usr/bin/fluxbox"],
@@ -64,22 +61,7 @@ def gateway():
         ]
         processes = []
         try:
-            # Start services only after the X11 socket is available.
-            # Modal cold starts previously launched Chrome-facing services
-            # concurrently with Xvfb, before the display was initialized.
-            xvfb = subprocess.Popen(commands[0], stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
-            processes.append(xvfb)
-            deadline = time.monotonic() + 12
-            while not Path("/tmp/.X11-unix/X99").exists():
-                if xvfb.poll() is not None:
-                    raise RuntimeError("hist_flow_x11_start_failed")
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("hist_flow_x11_start_timeout")
-                await asyncio.sleep(0.1)
-            if xvfb.poll() is not None:
-                raise RuntimeError("hist_flow_x11_start_failed")
-            for command in commands[1:]:
+            for command in commands:
                 processes.append(subprocess.Popen(command, stdout=subprocess.DEVNULL,
                                                   stderr=subprocess.DEVNULL))
             async with browser_service.lifespan(browser_service.app):
