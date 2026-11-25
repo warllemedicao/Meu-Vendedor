@@ -40,6 +40,8 @@ class FlowNoticeTests(unittest.TestCase):
     def test_observer_does_not_click_or_edit(self):
         from flow_notifications import _NOTICE_DOM_JS
         self.assertIn("MutationObserver", _NOTICE_DOM_JS)
+        self.assertIn("const latest = initial.find", _NOTICE_DOM_JS)
+        self.assertIn("Baseline the conversation", _NOTICE_DOM_JS)
         self.assertIn("characterData:true", _NOTICE_DOM_JS)
         self.assertNotIn(".click(", _NOTICE_DOM_JS)
         self.assertNotIn(".fill(", _NOTICE_DOM_JS)

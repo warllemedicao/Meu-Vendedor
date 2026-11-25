@@ -48,8 +48,15 @@ _NOTICE_DOM_JS = r"""root => {
   let state = window[key];
   if (!state || state.owner !== document.body) {
     state = {owner:document.body, known:new WeakMap(), pending:new Map(), timer:null};
-    // Baseline existing messages: do not resend conversation history.
-    for (const item of scan()) state.known.set(item.el, item.text);
+    // Baseline the conversation, but expose only the latest visible response.
+    // A very fast Flow rejection can appear before our first poll after
+    // navigation; otherwise that response would be lost entirely.
+    const initial = scan();
+    for (const item of initial) state.known.set(item.el, item.text);
+    const latest = initial.find(item => item.live || item.text.length >= 35);
+    if (latest) state.pending.set(latest.el, {
+      text:latest.text, observed:true, live:latest.live
+    });
     const monitor = () => {
       state.timer = null;
       for (const item of scan()) {
