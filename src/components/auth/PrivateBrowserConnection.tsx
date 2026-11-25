@@ -181,9 +181,11 @@ export function PrivateBrowserConnection() {
             typeof item.label === "string" && item.label.length <= 80) ||
           typeof response.selected !== "string")
         throw new Error("O serviço retornou uma lista de perfis inválida.");
-      setProfiles(response.accounts.map(item => ({ id: item.id, label: item.label })));
-      setSelectedProfile(response.selected);
-      setDesiredProfile(previous => response.accounts.some(item => item.id === previous) ? previous : response.selected);
+      const accounts = response.accounts.map(item => ({ id: item.id, label: item.label }));
+      const selected = response.selected;
+      setProfiles(accounts);
+      setSelectedProfile(selected);
+      setDesiredProfile(previous => accounts.some(item => item.id === previous) ? previous : selected);
       setProfileBrowserRunning(response.browserRunning === true);
     } catch (cause) {
       const detail = cause instanceof Error ? cause.message : "browser_unavailable";
