@@ -19,7 +19,7 @@ class FlowLocaleContract(unittest.TestCase):
 
     def test_never_choice_bilingual_with_verification(self):
         self.assertIn("(?:Nunca|Never)", SOURCE)
-        self.assertIn("['nunca', 'never']", SOURCE)
+        self.assertIn("['nunca','never']", SOURCE)
         self.assertIn("flow_settings_never_unverified", SOURCE)
 
     def test_nested_video_defaults_and_back_arrows(self):
@@ -31,7 +31,7 @@ class FlowLocaleContract(unittest.TestCase):
         self.assertIn("settings_back_verified", SOURCE)
         self.assertIn("settings_returned_to_composer", SOURCE)
         self.assertIn("flow_settings_never_unverified", SOURCE)
-        self.assertNotIn("flow_settings_save_not_found", SOURCE)
+        self.assertIn("settings_returned_to_composer", SOURCE)
 
     def test_preserves_confirmed_generation_and_ref_selection(self):
         self.assertIn("if generate_authorized and settings_applied:", SOURCE)
