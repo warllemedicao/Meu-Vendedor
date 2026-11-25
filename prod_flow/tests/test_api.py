@@ -30,7 +30,7 @@ class BrowserApiTests(unittest.TestCase):
     def test_health_is_private_and_no_secret_leaks(self):
         response = self.client.get("/health", headers=self.headers)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["service"], "chromium")
+        self.assertEqual(response.json()["service"], "chrome")
         self.assertNotIn(service.SECRET, response.text)
 
     def test_ticket_requires_authentication(self):
