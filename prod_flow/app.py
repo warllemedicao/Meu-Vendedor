@@ -1657,7 +1657,7 @@ async def flow_upload_references(page, images, prompt_control):
                             await button.hover(timeout=1800)
                             await page.wait_for_timeout(650)
                             hints = frame.get_by_text(re.compile(
-                                r"^\\s*(?:Add ingredients|Adicionar ingredientes|Add elements|Adicionar elementos)\\s*$",
+                                r"^\s*(?:Add ingredients|Adicionar ingredientes|Add elements|Adicionar elementos)\s*$",
                                 re.I))
                             seen_tooltip = False
                             for i in range(min(await hints.count(), 8)):
