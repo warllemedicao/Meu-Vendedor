@@ -80,6 +80,7 @@ Deno.serve(async (req) => {
     accounts_select: { path: "/session/accounts/select", method: "POST" },
     accounts_delete: { path: "/session/accounts/delete", method: "POST" },
     inspect: { path: "/session/inspect", method: "GET" },
+    ready: { path: "/session/ready", method: "GET" },
     diagnose: { path: "/session/diagnose", method: "GET" },
     learning_start: { path: "/session/learning/start", method: "POST" },
     learning_stop: { path: "/session/learning/stop", method: "POST" },
@@ -117,7 +118,7 @@ Deno.serve(async (req) => {
       : action === "accounts_create" ? { body: JSON.stringify({}) }
       : action === "accounts_select" || action === "accounts_delete" ? { body: JSON.stringify({ accountId: input?.accountId }) }
       : action === "start" ? { body: JSON.stringify({ purpose: input?.purpose ?? "flow" }) } : {}),
-    signal: AbortSignal.timeout(action === "stage" ? 120000 : (action === "video_download" || action === "video_train") ? 45000 : action === "video_generated_ready" ? 30000 : action === "start" || action === "learning_start" ? 60000 : 12000),
+    signal: AbortSignal.timeout(action === "stage" ? 120000 : (action === "video_download" || action === "video_train") ? 45000 : action === "video_generated_ready" ? 30000 : action === "ready" ? 20000 : action === "start" || action === "learning_start" ? 60000 : 12000),
   }).catch(() => null);
   if (!response) {
     console.log(JSON.stringify({ source: "private_browser_bridge", action, outcome: "upstream_unreachable",
