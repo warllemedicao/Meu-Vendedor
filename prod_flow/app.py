@@ -934,6 +934,33 @@ async def abort_failed_generation(page, stage):
     }), flush=True)
 
 
+@app.get("/session/flow-notice")
+async def flow_notice(request: Request):
+    """Read only visible notifications; never modify the Flow or generation."""
+    authorize(request)
+    if not chrome_running():
+        return {"notice": None}
+    async with lock:
+        try:
+            from flow_notifications import read_flow_notice
+            async with async_playwright() as pw:
+                browser = await pw.chromium.connect_over_cdp(
+                    "http://127.0.0.1:9222", timeout=8000)
+                try:
+                    expected_project = generation_watch.get("projectUrl", "")
+                    pages = [p for context in browser.contexts for p in context.pages
+                             if not p.is_closed() and
+                             p.url.startswith(expected_project or "https://flow.google.com/project/")]
+                    if not pages:
+                        return {"notice": None}
+                    return {"notice": await read_flow_notice(pages[0])}
+                finally:
+                    await browser.close()
+        except Exception:
+            # Monitoring must never block or alter an in-progress generation.
+            return {"notice": None}
+
+
 @app.get("/session/video/generation-error")
 async def generation_error_status(request: Request):
     """Read-only failure probe during the initial 110-second generation wait."""

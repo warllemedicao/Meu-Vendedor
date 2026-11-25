@@ -40,6 +40,7 @@ type BrowserResult = {
   running?: boolean; status?: string; video?: VideoPayload;
   videos?: Array<Record<string, unknown>>;
   ticket?: string; bytes?: number;
+  notice?: { kind?: string; text?: string } | null;
 };
 
 
@@ -91,6 +92,7 @@ Deno.serve(async (req) => {
     video_train: { path: "/session/video/train-download", method: "POST" },
     video_generated_ready: { path: "/session/video/generated-ready", method: "GET" },
     video_generation_error: { path: "/session/video/generation-error", method: "GET" },
+    flow_notice: { path: "/session/flow-notice", method: "GET" },
     start: { path: "/session/start", method: "POST" },
     stop: { path: "/session/stop", method: "POST" },
     view: { path: "/session/view-ticket", method: "POST" },
@@ -153,7 +155,19 @@ Deno.serve(async (req) => {
     const upstreamCode = typeof detail === "string" ? detail : detail?.code;
     const code = typeof upstreamCode === "string" && allowed.has(upstreamCode)
       ? upstreamCode : "browser_unavailable";
-    if (action === "video_train") {
+    if (action === "flow_notice") {
+    const notice = result?.notice;
+    const kind = notice?.kind;
+    const text = notice?.text;
+    if (!notice || !["credits_exhausted", "flow_error", "flow_notice"].includes(kind ?? "") ||
+        typeof text !== "string" || text.length < 12 || text.length > 420)
+      return reply({ notice: null });
+    const safeText = text.replace(/https?:\/\/\S+/gi, "[link]")
+      .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[contato]")
+      .replace(/[\x00-\x1f\x7f]/g, " ").trim();
+    return reply({ notice: { kind, text: safeText } });
+  }
+  if (action === "video_train") {
       const source = typeof detail === "object" && detail !== null ? detail?.diagnostic : null;
       const safeStage = ["initializing", "browser_check", "project_check", "start",
         "find_video_preview", "click_video_preview", "wait_for_editor", "editor_check",
