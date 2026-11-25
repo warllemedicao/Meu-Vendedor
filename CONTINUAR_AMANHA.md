@@ -1,3 +1,11 @@
+## 25/11/2026 — Botão Trocar perfil explícito em Redes / Flow Produtos
+
+- Relato real: a interface anterior mostrava apenas Consulta de perfis, não uma ação de troca claramente visível.
+- Corrigido em `src/components/auth/PrivateBrowserConnection.tsx`, commit `eaee6ecb6a7cf28647a4f24c18a182c90a7beac4`: botão **Trocar perfil** sempre visível ao lado de **Consultar perfis**, abre seletor de contas e botão **Confirmar troca de perfil**; quando ainda não há lista, solicita consulta. Exibe o perfil atual e explica que é necessário **Encerrar** o Chrome antes de confirmar a seleção.
+- A confirmação envia `accounts_select` ao serviço existente e exige que ele retorne o perfil selecionado. A preferência deve ser usada automaticamente na próxima inicialização pela rotina existente do navegador. Não há tentativa de trocar com Chrome aberto nem fechamento automático de uma geração ativa.
+- Mudança somente na interface de Produtos: sem alteração do executor, da autenticação, do treinamento, dos perfis físicos, ou do módulo Histórias. Nenhuma geração real foi disparada.
+- **Pendente**: execução CI, deploy Cloudflare e teste autenticado de troca/reabertura. Leitura de todos os Markdown do projeto não concluída nesta sessão.
+
 ## 25/11/2026 — Seleção de perfil persistente do Chrome em Redes/Flow Produtos
 
 - Pedido: escolher um dos perfis já existentes de Produtos na seção **Perfis do Chrome** e abrir automaticamente o perfil selecionado, sem passar pelo seletor de perfis do Chrome.
