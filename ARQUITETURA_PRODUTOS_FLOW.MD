@@ -77,3 +77,10 @@ Integrar ao fluxo de **Produtos** o robô Google Flow de **Produtos/Redes** já 
 - [ ] Relatar separadamente alterações, testes, CI, deploy e teste real.
 
 **Regra final:** a semelhança com `arquitetura_historia_flow.md` é **funcional e de experiência do usuário**, e jamais autorização para tocar no módulo História Flow. **Preservar Histórias integralmente é condição obrigatória da integração de Produtos.**
+
+## Observação opcional do Chrome durante Acompanhar vídeo (25/11/2026)
+
+- Pedido adicional aprovado: na etapa **Acompanhar vídeo** de **Produtos**, incluir **Exibir navegador** / **Ocultar navegador** para inspecionar em tempo real o **mesmo Chrome privado de Produtos/Redes**, inclusive se a geração falhar. A tela é exibida por `private-browser` com ação autenticada `view`, ticket temporário e `iframe` com `referrerPolicy="no-referrer"`.
+- **Iniciar** continua preparando o navegador de modo oculto; somente o clique explícito em **Exibir navegador** solicita um ticket e abre o viewer. **Ocultar navegador** desmonta a visualização e **não** encerra o Chrome, não interfere no treinamento nem refaz geração. É possível exibir novamente pedindo outro ticket.
+- Ao concluir com MP4 ou clicar **Encerrar**, retirar a visualização temporária; preservar o vídeo já recebido e o perfil/login conforme regras anteriores. Se o serviço de visualização falhar, mostrar erro próprio sem marcar a geração como falha nem disparar novo clique em Gerar.
+- Alteração de frontend exclusivamente em `src/components/videos/ProductFlowProduction.tsx`. Nenhum arquivo, endpoint, executor ou sessão de **História Flow** pode ser modificado. Diferenciar código/CI/deploy de verificação real do viewer pelo responsável.
