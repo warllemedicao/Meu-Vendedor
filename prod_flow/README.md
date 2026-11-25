@@ -1,4 +1,7 @@
-# Navegador Chromium próprio — protótipo inicial
+# prod_flow — Navegador Chromium de Produtos (treinamento Google Flow)
+
+Este diretório pertence exclusivamente ao robô de Produtos e é independente de `executors/historia_flow/`. Os módulos Python internos mantêm seus nomes para preservar imports; o namespace de diretório e os caminhos CI/deploy foram renomeados.
+
 
 Este serviço contém um Chromium visível em Xvfb e uma API privada com autenticação por bearer token. **Ainda não é um produto pronto para login**: o VNC fica somente em loopback e há um proxy WebSocket com ticket efêmero de uso único e validação de origem, mas a integração de emissão de tickets pelo backend autenticado ainda está pendente. Não exponha as portas 5900/6080 nem configure proxy aberto.
 
@@ -36,7 +39,7 @@ O processo agora recusa inicialização se `MV_BROWSER_CONTROL_SECRET` não tive
 
 
 ## Hospedagem Modal (implementada em código, ainda não implantada)
-- Aplicação: `browser-service/modal_app.py`, nome `meu-vendedor-private-browser`.
+- Aplicação: `prod_flow/modal_app.py`, nome `meu-vendedor-private-browser`.
 - Imagem: Chromium Playwright, Xvfb, fluxbox, x11vnc e websockify em loopback.
 - Perfil: volume privado Modal `mv-private-browser-profile`, montado em `/data/browser`. O volume é persistente, mas **não é um cofre criptográfico de aplicação**; verificar a proteção em repouso do provedor e não afirmar que o perfil esteja cifrado pela aplicação.
 - Secret Modal a cadastrar **fora do repositório**: `mv-private-browser-control` com `MV_BROWSER_CONTROL_SECRET` (aleatório, mínimo 32 caracteres) e `MV_BROWSER_PUBLIC_ORIGIN` (origem HTTPS exata do endpoint Modal publicado). Não enviar os valores ao chat.

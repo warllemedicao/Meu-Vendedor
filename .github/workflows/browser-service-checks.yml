@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/navegador-proprio-chromium]
-    paths: ['browser-service/**', '.github/workflows/browser-service-checks.yml']
+    paths: ['prod_flow/**', '.github/workflows/prod_flow-checks.yml']
   pull_request:
-    paths: ['browser-service/**', '.github/workflows/browser-service-checks.yml']
+    paths: ['prod_flow/**', '.github/workflows/prod_flow-checks.yml']
 permissions:
   contents: read
 jobs:
@@ -17,10 +17,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install pinned Python dependencies
-        run: python -m pip install -r browser-service/requirements.txt
+        run: python -m pip install -r prod_flow/requirements.txt
       - name: Compile Python
-        run: python -m compileall -q browser-service
+        run: python -m compileall -q prod_flow
       - name: Run private API security tests
-        run: python -m unittest discover -s browser-service/tests -v
+        run: python -m unittest discover -s prod_flow/tests -v
       - name: Validate Docker build
-        run: docker build -t mv-private-browser:ci browser-service
+        run: docker build -t mv-private-browser:ci prod_flow
