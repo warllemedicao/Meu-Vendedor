@@ -2,6 +2,7 @@ name: Deploy isolated Histórias Flow (trained clone)
 on:
   push:
     branches:
+      - main
       - feat/historias-flow-copia-fiel-20261123
       - fix/historias-viewer-diagnostics-20261123
       - fix/hist-flow-409-click-trace-20261123
@@ -10,6 +11,7 @@ on:
       - feat/historias-treino-b-download-existente-20261124
     paths:
       - .github/workflows/deploy-historias-flow-modal.yml
+      - executors/historia_flow/modal_app.py
       - executors/historia_flow/compat_control.py
       - executors/historia_flow/story_download_training_b.py
       - executors/historia_flow/tests/test_compat_control.py
