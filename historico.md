@@ -1,3 +1,10 @@
+## 26/11/2026 — Produtos: filtros de exploração recolhidos
+
+- Pedido: a caixa de exploração/filtros de Produtos permanecia fixa durante a rolagem e atrapalhava a navegação. Alteração limitada a `src/components/marketplace/PublicProductCatalog.tsx`: substituído o contêiner `sticky top-0 z-20` por `<details>` recolhido por padrão, com resumo **Filtros de produtos**. Filtros de loja, pesquisa, ordenação e desconto preservados; a tela de resultados não fica coberta pelo painel.
+- Contrato revisado em `tests/products-explore-sticky-contract.test.mjs` para exigir estado inicial recolhido, ausência de `sticky` e preservação da estrutura de filtros.
+- Commits em `main`: implementação `d45a701042a38d8de8c07d34555c92c6a36dca73`, teste `427f3a8e58647cc344551e9e3a31783bc668c636`. Inspeção de código confirmou os requisitos; CI, build e publicação Cloudflare devem ser verificados separadamente antes de declarar produção atualizada.
+- Nenhum executor Modal, treinamento Flow, módulo Histórias, Supabase, backup ou dados de usuário foi modificado. A leitura documental integral prescrita por AGENTS.md ainda não foi concluída nesta tarefa.
+
 ## 25/11/2026 — Botão Trocar perfil explícito em Redes / Flow Produtos
 
 - Relato real: a interface anterior mostrava apenas Consulta de perfis, não uma ação de troca claramente visível.
