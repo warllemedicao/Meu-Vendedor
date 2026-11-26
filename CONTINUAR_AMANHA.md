@@ -1,3 +1,11 @@
+## 26/11/2026 — Continuar Histórias: revisor e regras de YouTube Create (branch em desenvolvimento)
+
+- Branch: `feat/historias-revisor-youtube-regras-20261126`, criada de `main`; **não publicada**.
+- Código preparado: agente editorial na chamada existente do Gemini (`script_block`), revisor local gratuito `reviewStoryScriptContinuity` visível no editor, prompts locais YouTube Create sem menção a imagens ou aparência e com falas exatas `Nome says: "..."` (até 900 caracteres, alvo 550).
+- Regras de papel fixo e 3º personagem até cena 8 foram incorporadas. Revisor não reescreve a história nem detecta toda incoerência semântica; prompts sem IA não traduzem automaticamente ação/ambiente em português.
+- Próximo trabalho antes de produção: validar testes, lint, TypeScript Edge e frontend, build; revisar testes sobre YouTube; conferir CI, criar integração segura e publicar `story-studio` e frontend só após validação. Nenhum backend ou robô Flow foi alterado em produção.
+- Leitura integral dos 64 Markdown do projeto **ainda não concluída**; requer retomada antes de novos commits que dependam desse procedimento.
+
 ## 26/11/2026 — Produtos: filtros de exploração recolhidos
 
 - Pedido: a caixa de exploração/filtros de Produtos permanecia fixa durante a rolagem e atrapalhava a navegação. Alteração limitada a `src/components/marketplace/PublicProductCatalog.tsx`: substituído o contêiner `sticky top-0 z-20` por `<details>` recolhido por padrão, com resumo **Filtros de produtos**. Filtros de loja, pesquisa, ordenação e desconto preservados; a tela de resultados não fica coberta pelo painel.
