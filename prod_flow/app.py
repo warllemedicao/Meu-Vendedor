@@ -35,12 +35,63 @@ ACCOUNT_INDEX = PROFILE_ROOT / "flow-account-profiles.json"
 MAX_FLOW_ACCOUNTS = 6
 
 
-def read_flow_accounts():
-    """Merge registered accounts with existing, valid Chrome profiles on the Modal volume.
+def _chrome_inner_profiles():
+    """Read Chrome's profile picker metadata, never authentication data."""
+    import hashlib
+    import json
 
-    Only profile-directory names are inspected. Never read Local State contents,
-    cookies, credentials or other Chrome profile files.
-    """
+    profiles = {}
+    root = PROFILE_ROOT / "flow-accounts"
+    try:
+        containers = list(root.iterdir())
+    except (OSError, ValueError):
+        return profiles
+    for container in containers:
+        account_id = container.name
+        if (not re.fullmatch(r"account-[a-f0-9]{16}", account_id)
+                or container.is_symlink() or not container.is_dir()):
+            continue
+        local_state = container / "Local State"
+        try:
+            if local_state.is_symlink() or not local_state.is_file():
+                continue
+            # Local State includes private Chrome state. Read only to extract the
+            # profile.info_cache names, never return or log its other fields.
+            if local_state.stat().st_size > 4 * 1024 * 1024:
+                continue
+            with local_state.open(encoding="utf-8") as source:
+                cache = json.load(source).get("profile", {}).get("info_cache", {})
+            if not isinstance(cache, dict):
+                continue
+        except (OSError, UnicodeError, ValueError, TypeError, AttributeError):
+            continue
+        for directory, entry in cache.items():
+            if (not isinstance(directory, str)
+                    or not re.fullmatch(r"(?:Default|Profile [1-9][0-9]*)", directory)
+                    or not isinstance(entry, dict)):
+                continue
+            folder = container / directory
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            raw_name = entry.get("name")
+            label = raw_name.strip() if isinstance(raw_name, str) else ""
+            if not label:
+                label = directory
+            # Existing bridge accepts account-{16 hex}; hash maps it back
+            # server-side without exposing any storage paths to the frontend.
+            identifier = "account-" + hashlib.sha256(
+                (account_id + "\\0" + directory).encode("utf-8")
+            ).hexdigest()[:16]
+            profiles[identifier] = {
+                "root": str(container),
+                "directory": directory,
+                "label": (label[:56] + " (" + directory + ")")[:80],
+            }
+    return profiles
+
+
+def read_flow_accounts():
+    """List outer account containers and all Chrome picker profiles inside them."""
     import json
     default = {"accounts": [{"id": "primary", "label": "Conta principal"}], "selected": "primary"}
     registered = default
@@ -48,21 +99,16 @@ def read_flow_accounts():
         try:
             data = json.loads(ACCOUNT_INDEX.read_text(encoding="utf-8"))
             accounts = data.get("accounts", [])
-            if isinstance(accounts, list) and accounts:
+            if isinstance(accounts, list) and 1 <= len(accounts) <= 128:
                 valid = [item for item in accounts
                          if isinstance(item, dict) and isinstance(item.get("id"), str)
                          and (item["id"] == "primary" or re.fullmatch(r"account-[a-f0-9]{16}", item["id"]))
                          and isinstance(item.get("label"), str) and 1 <= len(item["label"]) <= 80]
                 if len(valid) == len(accounts) and valid[0]["id"] == "primary":
-                    selected = data.get("selected")
-                    registered = {"accounts": valid, "selected": selected if selected in
-                                  {item["id"] for item in valid} else "primary"}
+                    registered = {"accounts": valid, "selected": data.get("selected", "primary")}
         except (OSError, ValueError, TypeError, AttributeError):
             pass
 
-    # Profiles may exist in the persistent volume even when the index was
-    # created later or is stale. A directory alone is not proof of a Chrome
-    # profile: only accept an isolated account directory containing Local State.
     discovered = {item["id"]: item for item in registered["accounts"]}
     root = PROFILE_ROOT / "flow-accounts"
     try:
@@ -76,14 +122,25 @@ def read_flow_accounts():
                 continue
             if identifier not in discovered:
                 discovered[identifier] = {
-                    "id": identifier, "label": "Perfil " + identifier.removeprefix("account-")
+                    "id": identifier, "label": "Conta " + identifier.removeprefix("account-")
                 }
-    except (FileNotFoundError, NotADirectoryError, PermissionError, OSError):
+    except (OSError, ValueError):
         pass
 
-    accounts = list(discovered.values())
+    inner = _chrome_inner_profiles()
+    for identifier, details in inner.items():
+        discovered[identifier] = {"id": identifier, "label": details["label"]}
     selected = registered["selected"]
-    return {"accounts": accounts, "selected": selected if selected in discovered else "primary"}
+    return {"accounts": list(discovered.values()),
+            "selected": selected if selected in discovered else "primary"}
+
+
+def selected_chrome_directory():
+    """The directory shown by Chrome's picker; None for a legacy outer account."""
+    selected = read_flow_accounts()["selected"]
+    record = _chrome_inner_profiles().get(selected)
+    return record["directory"] if record else None
+
 
 
 def save_flow_accounts(data):
@@ -102,7 +159,9 @@ def selected_chrome_profile():
     selected = read_flow_accounts()["selected"]
     if selected == "primary":
         return PROFILE
-    # IDs are generated by the service and validated on read.
+    inner = _chrome_inner_profiles().get(selected)
+    if inner:
+        return inner["root"]
     return str(PROFILE_ROOT / "flow-accounts" / selected)
 
 
@@ -375,29 +434,8 @@ async def flow_visible_account_email(page):
 @app.get("/session/accounts")
 async def list_flow_accounts(request: Request):
     authorize(request)
-    data = read_flow_accounts()
-    if chrome_running():
-        async with lock:
-            try:
-                async with async_playwright() as pw:
-                    browser = await pw.chromium.connect_over_cdp(
-                        "http://127.0.0.1:9222", timeout=4000)
-                    try:
-                        pages = [p for ctx in browser.contexts for p in ctx.pages
-                                 if not p.is_closed() and urlsplit(p.url).hostname == "flow.google.com"]
-                        if pages:
-                            email = await flow_visible_account_email(pages[0])
-                            if email:
-                                for account in data["accounts"]:
-                                    if account["id"] == data["selected"]:
-                                        account["label"] = email
-                                save_flow_accounts(data)
-                    finally:
-                        await browser.close()
-            except Exception:
-                pass
-    return {**data, "browserRunning": chrome_running()}
-
+    # Read persistent Chrome metadata, not the currently logged-in Flow tab.
+    return {**read_flow_accounts(), "browserRunning": chrome_running()}
 
 @app.post("/session/accounts/create")
 async def create_flow_account(request: Request):
@@ -412,7 +450,8 @@ async def create_flow_account(request: Request):
         if chrome_running():
             raise HTTPException(409, "browser_must_be_stopped")
         config = read_flow_accounts()
-        if len(config["accounts"]) >= MAX_FLOW_ACCOUNTS:
+        if len([account for account in config["accounts"]
+                if account["id"] not in _chrome_inner_profiles()]) >= MAX_FLOW_ACCOUNTS:
             raise HTTPException(409, "account_limit_reached")
         identifier = "account-" + secrets.token_hex(8)
         label = f"Conta Google {len(config['accounts']) + 1}"
@@ -536,6 +575,10 @@ async def delete_flow_account(request: Request):
             raise HTTPException(400, "invalid_account")
         if identifier not in {a["id"] for a in config["accounts"]}:
             raise HTTPException(400, "invalid_account")
+        if identifier in _chrome_inner_profiles():
+            # Never delete an entire Chrome user-data directory when the
+            # selected ID represents one nested profile within that directory.
+            raise HTTPException(409, "profile_path_invalid")
         directory = PROFILE_ROOT / "flow-accounts" / identifier
         # Directory is built from a strictly validated ID, never from user input paths.
         if directory.is_symlink():
@@ -639,15 +682,23 @@ async def start(request: Request):
             os.makedirs(DOWNLOAD_DIR, mode=0o700, exist_ok=True)
             # Open a regular Chrome GUI independently of Playwright.
             # Never enable an unauthenticated remote-debugging port.
-            chrome_process = subprocess.Popen([
+            inner_directory = selected_chrome_directory()
+            chrome_args = [
                 "/opt/google/chrome/chrome", "--no-sandbox",
                 "--user-data-dir=" + selected_chrome_profile(),
                 "--no-first-run", "--no-default-browser-check",
                 "--window-size=1280,800",
                 "--download-default-directory=" + DOWNLOAD_DIR,
                 "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9222",
+            ]
+            if inner_directory:
+                chrome_args.append("--profile-directory=" + inner_directory)
+            chrome_args.append(
                 "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F" if login_only else "https://flow.google.com/"
-            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            )
+            chrome_process = subprocess.Popen(
+                chrome_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
             await asyncio.sleep(2)
             if chrome_running():
                 # Chrome's first Ctrl+Plus step changes 100% to 110%.
