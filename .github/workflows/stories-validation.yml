@@ -5,6 +5,7 @@ on:
       - feat/historias-gemini-studio
       - feat/historias-editorial-completo
       - feat/historias-wizard-interface
+      - feat/historias-revisor-youtube-regras-20261126
       - main
     paths:
       - "src/components/stories/**"
