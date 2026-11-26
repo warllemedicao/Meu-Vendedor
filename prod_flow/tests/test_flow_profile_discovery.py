@@ -1,4 +1,4 @@
-"""Read-only tests for account discovery in the persistent Modal profile volume."""
+"""Read-only tests for Chrome profile discovery in the persistent Modal volume."""
 import ast
 import json
 import re
@@ -7,56 +7,97 @@ import unittest
 from pathlib import Path
 
 
-def load_reader(profile_root):
+def load_readers(profile_root):
     source = Path(__file__).resolve().parents[1] / "app.py"
     tree = ast.parse(source.read_text(encoding="utf-8"))
-    node = next(item for item in tree.body if isinstance(item, ast.FunctionDef)
-                and item.name == "read_flow_accounts")
-    module = ast.fix_missing_locations(ast.Module(body=[node], type_ignores=[]))
+    names = {"_chrome_inner_profiles", "read_flow_accounts",
+             "selected_chrome_directory", "selected_chrome_profile"}
+    nodes = [item for item in tree.body
+             if isinstance(item, ast.FunctionDef) and item.name in names]
+    module = ast.fix_missing_locations(ast.Module(body=nodes, type_ignores=[]))
     namespace = {"ACCOUNT_INDEX": profile_root / "flow-account-profiles.json",
-                 "PROFILE_ROOT": profile_root, "Path": Path, "re": re}
+                 "PROFILE_ROOT": profile_root,
+                 "PROFILE": str(profile_root / "chrome-official"),
+                 "Path": Path, "re": re}
     exec(compile(module, str(source), "exec"), namespace)
-    return namespace["read_flow_accounts"]
+    return namespace
+
+
+def add_inner_profile(root, outer, directory, label):
+    folder = root / "flow-accounts" / outer
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / directory).mkdir(exist_ok=True)
+    state = folder / "Local State"
+    metadata = json.loads(state.read_text()) if state.exists() else {"profile": {"info_cache": {}}}
+    metadata["profile"]["info_cache"][directory] = {"name": label}
+    state.write_text(json.dumps(metadata), encoding="utf-8")
+    return folder
 
 
 class FlowProfileDiscoveryTests(unittest.TestCase):
-    def test_scans_existing_local_state_without_index(self):
+    def test_lists_all_chrome_picker_profiles_from_one_container(self):
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
-            key = "account-9b8a143aef9639f4"
-            profile = base / "flow-accounts" / key
-            profile.mkdir(parents=True)
-            (profile / "Local State").write_text("do not parse me", encoding="utf-8")
-            data = load_reader(base)()
-            self.assertEqual([a["id"] for a in data["accounts"]], ["primary", key])
-            self.assertEqual(data["selected"], "primary")
+            outer = "account-9b8a143aef9639f4"
+            for directory, name in [("Default", "Your Chrome"),
+                                    ("Profile 1", "warllem"),
+                                    ("Profile 7", "warllem leitor voz")]:
+                add_inner_profile(base, outer, directory, name)
+            api = load_readers(base)
+            data = api["read_flow_accounts"]()
+            labels = [a["label"] for a in data["accounts"]]
+            self.assertTrue(any("Your Chrome" in x for x in labels))
+            self.assertTrue(any("warllem leitor voz" in x for x in labels))
+            self.assertEqual(len(api["_chrome_inner_profiles"]()), 3)
             self.assertFalse((base / "flow-account-profiles.json").exists())
 
-    def test_keeps_registered_accounts_and_selected_profile(self):
+    def test_selected_inner_profile_uses_parent_user_data_dir_and_profile_directory(self):
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
-            key = "account-9b8a143aef9639f4"
-            other = "account-0123456789abcdef"
-            (base / "flow-accounts" / other).mkdir(parents=True)
-            (base / "flow-accounts" / other / "Local State").write_text("{}")
+            outer = "account-9b8a143aef9639f4"
+            folder = add_inner_profile(base, outer, "Profile 7", "warllem leitor voz")
+            api = load_readers(base)
+            selected = next(a["id"] for a in api["read_flow_accounts"]()["accounts"]
+                            if "warllem leitor voz" in a["label"])
             (base / "flow-account-profiles.json").write_text(json.dumps({
                 "accounts": [{"id": "primary", "label": "Conta principal"},
-                             {"id": key, "label": "Conta registrada"}],
-                "selected": key}), encoding="utf-8")
-            data = load_reader(base)()
-            self.assertEqual(data["selected"], key)
-            self.assertEqual([a["id"] for a in data["accounts"]],
-                             ["primary", key, other])
-            self.assertEqual(data["accounts"][1]["label"], "Conta registrada")
+                             {"id": selected, "label": "warllem leitor voz"}],
+                "selected": selected}), encoding="utf-8")
+            self.assertEqual(api["selected_chrome_profile"](), str(folder))
+            self.assertEqual(api["selected_chrome_directory"](), "Profile 7")
+            self.assertEqual(api["read_flow_accounts"]()["selected"], selected)
 
-    def test_ignores_incomplete_and_malformed_directories(self):
+    def test_ignores_unknown_missing_or_malformed_profile_entries(self):
         with tempfile.TemporaryDirectory() as root:
-            base = Path(root) / "flow-accounts"
-            (base / "account-0123456789abcdef").mkdir(parents=True)
-            bad = base / "account-evil"
-            bad.mkdir()
-            (bad / "Local State").write_text("{}")
-            self.assertEqual(len(load_reader(base.parent)()["accounts"]), 1)
+            base = Path(root)
+            outer = "account-0123456789abcdef"
+            folder = add_inner_profile(base, outer, "Default", "Correct")
+            state = folder / "Local State"
+            state.write_text(json.dumps({"profile": {"info_cache": {
+                "Default": {"name": "Correct"},
+                "Profile 8": {"name": "Missing directory"},
+                "../escape": {"name": "Bad key"},
+            }}}))
+            api = load_readers(base)
+            self.assertEqual(len(api["_chrome_inner_profiles"]()), 1)
+            state.write_text("{malformed")
+            self.assertEqual(api["_chrome_inner_profiles"](), {})
+            self.assertEqual(api["read_flow_accounts"]()["selected"], "primary")
+
+    def test_preserves_registered_selection_and_labels(self):
+        with tempfile.TemporaryDirectory() as root:
+            base = Path(root)
+            outer = "account-9b8a143aef9639f4"
+            add_inner_profile(base, outer, "Profile 1", "One")
+            old = "account-0123456789abcdef"
+            (base / "flow-account-profiles.json").write_text(json.dumps({
+                "accounts": [{"id": "primary", "label": "Conta principal"},
+                             {"id": old, "label": "Conta registrada"}],
+                "selected": old}), encoding="utf-8")
+            data = load_readers(base)["read_flow_accounts"]()
+            self.assertEqual(data["selected"], old)
+            self.assertEqual(data["accounts"][1]["label"], "Conta registrada")
+            self.assertTrue(any("One" in a["label"] for a in data["accounts"]))
 
 
 if __name__ == "__main__":
