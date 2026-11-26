@@ -1,3 +1,10 @@
+## 26/11/2026 — Validação de Histórias na PR #37 (sem publicação)
+
+- CI `Validate Histórias (no deployment)` run `45907023497`: **425 testes aprovados**, `npm run typecheck:edge` aprovado, ESLint limitado aos três arquivos de código de Histórias alterados aprovado.
+- A verificação `npm run typecheck` global falhou em `src/components/marketplace/PublicProductCatalog.tsx:65`, erro TS17008 (elemento `div` sem tag de fechamento). **SHA do arquivo em `main` e na branch de Histórias é idêntico** (`06cf083dbadcaa16ecf6ab105ed3ee10b5aba1ba`): erro preexistente à PR, sem relação com os arquivos alterados aqui.
+- Etapas globais lint/build posteriores não executadas porque o workflow interrompe ao falhar no TypeScript frontend. **Não declarar CI totalmente verde nem publicação em produção.** O escopo permanece limitado a Histórias; corrigir Produtos exige uma tarefa separada/autorização específica.
+- PR em revisão: https://github.com/warllemedicao/Meu-Vendedor/pull/37. Nenhum merge, deploy Supabase, Cloudflare ou Modal executado.
+
 ## 26/11/2026 — Continuar Histórias: revisor e regras de YouTube Create (branch em desenvolvimento)
 
 - Branch: `feat/historias-revisor-youtube-regras-20261126`, criada de `main`; **não publicada**.
