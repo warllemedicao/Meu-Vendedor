@@ -227,8 +227,8 @@ export function makeLocalYouTubeClipDrafts(
     throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
 
   const names = cast.map(ch => ch!.name);
-  const setting = cleanStoryText(scene.setting).replace(/\\.{3,}|…/g, "").replace(/[.!?]+$/, "");
-  const action = cleanStoryText(scene.action).replace(/\\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const action = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
   const turns = voiceover ? "" : scene.dialogue
     .filter(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador")
@@ -244,7 +244,7 @@ export function makeLocalYouTubeClipDrafts(
     "Single shot. " + participants + ". Setting: " + setting +
       ". Action and positions: " + action + "." + speaking,
     participants + ". " + setting + ". Action and positions: " + action + "." + speaking,
-  ].map(text => text.trim().replace(/\\.{3,}|…/g, "").replace(/\\s+/g, " "));
+  ].map(text => text.trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "));
   const preferred = variants.find(text => countStoryPromptCharacters(text) <= 550);
   const text = preferred || pickStoryCandidate("youtube-create", scene, variants);
   return [{
