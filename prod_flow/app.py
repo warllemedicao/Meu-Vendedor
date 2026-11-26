@@ -36,26 +36,54 @@ MAX_FLOW_ACCOUNTS = 6
 
 
 def read_flow_accounts():
+    """Merge registered accounts with existing, valid Chrome profiles on the Modal volume.
+
+    Only profile-directory names are inspected. Never read Local State contents,
+    cookies, credentials or other Chrome profile files.
+    """
     import json
     default = {"accounts": [{"id": "primary", "label": "Conta principal"}], "selected": "primary"}
-    if not ACCOUNT_INDEX.exists():
-        return default
+    registered = default
+    if ACCOUNT_INDEX.exists():
+        try:
+            data = json.loads(ACCOUNT_INDEX.read_text(encoding="utf-8"))
+            accounts = data.get("accounts", [])
+            if isinstance(accounts, list) and accounts:
+                valid = [item for item in accounts
+                         if isinstance(item, dict) and isinstance(item.get("id"), str)
+                         and (item["id"] == "primary" or re.fullmatch(r"account-[a-f0-9]{16}", item["id"]))
+                         and isinstance(item.get("label"), str) and 1 <= len(item["label"]) <= 80]
+                if len(valid) == len(accounts) and valid[0]["id"] == "primary":
+                    selected = data.get("selected")
+                    registered = {"accounts": valid, "selected": selected if selected in
+                                  {item["id"] for item in valid} else "primary"}
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+    # Profiles may exist in the persistent volume even when the index was
+    # created later or is stale. A directory alone is not proof of a Chrome
+    # profile: only accept an isolated account directory containing Local State.
+    discovered = {item["id"]: item for item in registered["accounts"]}
+    root = PROFILE_ROOT / "flow-accounts"
     try:
-        data = json.loads(ACCOUNT_INDEX.read_text(encoding="utf-8"))
-        accounts = data.get("accounts", [])
-        if not isinstance(accounts, list) or not accounts or len(accounts) > MAX_FLOW_ACCOUNTS:
-            return default
-        valid = [item for item in accounts
-                 if isinstance(item, dict) and isinstance(item.get("id"), str)
-                 and (item["id"] == "primary" or re.fullmatch(r"account-[a-f0-9]{16}", item["id"]))
-                 and isinstance(item.get("label"), str) and 1 <= len(item["label"]) <= 80]
-        if len(valid) != len(accounts) or valid[0]["id"] != "primary":
-            return default
-        selected = data.get("selected")
-        return {"accounts": valid, "selected": selected if selected in
-                {item["id"] for item in valid} else "primary"}
-    except (OSError, ValueError, TypeError):
-        return default
+        for directory in sorted(root.iterdir(), key=lambda item: item.name):
+            identifier = directory.name
+            if (not re.fullmatch(r"account-[a-f0-9]{16}", identifier)
+                    or directory.is_symlink() or not directory.is_dir()):
+                continue
+            state = directory / "Local State"
+            if state.is_symlink() or not state.is_file():
+                continue
+            if identifier not in discovered:
+                discovered[identifier] = {
+                    "id": identifier, "label": "Perfil " + identifier.removeprefix("account-")
+                }
+    except (FileNotFoundError, NotADirectoryError, PermissionError, OSError):
+        pass
+
+    accounts = list(discovered.values())
+    selected = registered["selected"]
+    return {"accounts": accounts, "selected": selected if selected in discovered else "primary"}
 
 
 def save_flow_accounts(data):
