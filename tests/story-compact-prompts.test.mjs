@@ -119,7 +119,7 @@ test("local YouTube prompt separates setting, complete action and Portuguese dia
   assert.match(prompt.text, /Setting:/);
   assert.doesNotMatch(prompt.text, /Image 1|References:|attached image/i);
   assert.match(prompt.text, /Morcegão/);
-  assert.match(prompt.text, /Action:/);
+  assert.match(prompt.text, /Action and positions:/);
   assert.match(prompt.text, /Limonada says: "/);
   assert.match(prompt.text, /Speaking in Brazilian Portuguese/);
   assert.match(prompt.text, /Ambos se assustam quando/);
