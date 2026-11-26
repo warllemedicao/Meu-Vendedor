@@ -1,3 +1,10 @@
+## 26/11/2026 — Próximo teste: perfis reais do Chrome de Produtos
+
+- Código do executor Modal alterado na branch `feat/navegador-proprio-chromium`: `prod_flow/app.py` passa a consultar também pastas reais `flow-accounts/account-*/Local State`, usando apenas existência do arquivo, sem inspecionar dados privados e sem perder cadastro/seleção de contas.
+- Commit de implementação `84ecd5146e1069bac7963a0d22d90a247129c59c`; testes novos `126de2a6601c5d494afa48b78187b6418daed032`. Validar resultado do workflow de deploy Modal (push em `prod_flow/**`) antes de afirmar publicação. Três verificações equivalentes executadas localmente passaram; suíte CI completa e teste real no Modal ainda não confirmados.
+- Após deploy confirmado, em Redes → Flow Produtos clicar **Consultar perfis** e conferir se `account-9b8a143aef9639f4` aparece mesmo quando ausente do `flow-account-profiles.json`; encerrar o Chrome antes de trocar perfil; reabrir e verificar o perfil escolhido. Não alterar os treinamentos ou História Flow.
+- Leitura de todos os Markdown ainda pendente para satisfazer integralmente `AGENTS.md`.
+
 ## 2026-11-16 — Comparação de 1, 2 e 3 imagens; seleção e timeout
 
 Relatórios do executor antigo `66d3f43a9f87`: com 1 imagem, primeira detecção +14,099s, espera estável +17,288s, Incluir acionado; com 2 imagens, primeira detecção +14,035s, espera estável +17,120s, seleção da primeira falhou; com 3 imagens, primeira detecção +10,422s com indicador de processamento presente, indicador ausente +12,443s, espera estável +14,377s, três seleções e Incluir acionado. Nenhum relatório comprovou anexos no editor. Os três registraram bloqueio de Gerar porque o executor antigo ainda estava publicado; a branch main já havia removido a trava por referências no commit `9b8f1536`.
