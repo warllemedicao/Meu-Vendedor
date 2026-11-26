@@ -77,7 +77,7 @@ export const PLATFORM_GUIDES: Record<StoryPlatform, {
   workflow: string; reminder: string;
 }> = {
   "youtube-create": {
-    name: "YouTube Create", targetChars: 850, absoluteChars: 900,
+    name: "YouTube Create", targetChars: 550, absoluteChars: 900,
     duration: "Até 10 segundos, conforme disponibilidade no aplicativo",
     workflow: "Gere uma microação por clipe. Configure proporção e iluminação no YouTube Create e anexe referências manualmente.",
     reminder: "900 caracteres confirmados pelo YouTube; contamos unidades UTF-16 sem presumir normalização. Vídeos aceitam vários idiomas; imagens Nano Banana exigem inglês ou hindi.",
@@ -168,55 +168,92 @@ export function storyReferenceFileName(name: string, storagePath: string): strin
   return stem + "." + (["png", "jpg", "jpeg", "webp"].includes(extension || "") ? extension : "png");
 }
 
-/** One YouTube Create clip per dialogue turn. Source language is kept when no translation AI is used. */
+/**
+ * Revisão local, sem custo de API: verifica problemas objetivos de continuidade.
+ * Não reescreve fatos, ações ou falas aprovadas; coerência semântica requer revisão humana.
+ */
+export type StoryContinuityIssue = { scene: number; message: string };
+export function reviewStoryScriptContinuity(characters: StoryCharacter[], scenes: StoryScene[]): StoryContinuityIssue[] {
+  const issues: StoryContinuityIssue[] = [];
+  const knownNames = new Set(characters.map(ch => ch.name.trim().toLocaleLowerCase("pt-BR")));
+  const firstAppearance = new Map<string, number>();
+  const completed = [...scenes].filter(s => s.action.trim() && s.setting.trim()).sort((a, b) => a.number - b.number);
+  for (const scene of completed) {
+    for (const name of scene.characters) {
+      const key = name.trim().toLocaleLowerCase("pt-BR");
+      if (!knownNames.has(key)) issues.push({ scene: scene.number, message: "Personagem " + name + " não pertence ao elenco aprovado." });
+      if (!firstAppearance.has(key)) firstAppearance.set(key, scene.number);
+    }
+    for (const line of scene.dialogue) {
+      if (line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
+          !scene.characters.some(name => name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR")))
+        issues.push({ scene: scene.number, message: "A fala de " + line.speaker + " não pertence aos personagens desta cena." });
+    }
+    if (countStoryWords(scene) > 22)
+      issues.push({ scene: scene.number, message: "As falas ultrapassam 22 palavras para um clipe de 10 segundos; encurte sem perder o sentido." });
+    if (scene.dialogue.length > 2)
+      issues.push({ scene: scene.number, message: "A cena tem mais de duas falas e pode ultrapassar o tempo disponível." });
+    for (const warning of reviewStoryScene(scene)) issues.push({ scene: scene.number, message: warning });
+  }
+  // O elenco já foi selecionado pelo usuário; a estreia efetiva de participantes adicionais
+  // deve ocorrer até a cena 8, não como surpresa nas cenas finais.
+  for (const character of characters.slice(2)) {
+    const first = firstAppearance.get(character.name.trim().toLocaleLowerCase("pt-BR"));
+    if (first && first > 8)
+      issues.push({ scene: first, message: "O personagem " + character.name +
+        " aparece pela primeira vez na cena " + first + ". Introduza-o até a cena 8 ou retire sua participação tardia." });
+  }
+  return issues;
+}
+
+/**
+ * YouTube Create sem IA: uma cena inteira por prompt, elenco fechado, fala literal pt-BR.
+ * Ações/ambientes de origem não são traduzidos automaticamente nem substituídos por invenções.
+ * Nenhuma instrução sobre imagem ou aparência é enviada no prompt.
+ */
 export function makeLocalYouTubeClipDrafts(
   characters: StoryCharacter[], scene: StoryScene,
   _characterStyle: StoryCharacterStyle = "nao_definido",
   options: { youtubeAudio?: "dialogue" | "voiceover" } = {},
 ): LocalStoryPrompt[] {
-  const cast = characters.filter(ch => scene.characters.some(name =>
+  const cast = scene.characters.map(name => characters.find(ch =>
     name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
-  const missing = scene.characters.filter(name => !cast.some(ch =>
-    name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
-  if (!cast.length || missing.length)
+  if (!cast.length || cast.some(ch => !ch))
     throw new Error("A cena " + scene.number + " contém personagens que não correspondem à ficha salva.");
   if (!scene.setting.trim() || !scene.action.trim())
     throw new Error("A cena " + scene.number + " precisa de ambiente e ação.");
   if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
-    !cast.some(ch => ch.name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
+    !scene.characters.some(name => name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
     throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
 
-  // YouTube Create uses attached images as the ONLY character appearance reference.
-  // Do not read visual, role, voice, or image-generation descriptions here.
-  const orderedCast = scene.characters.map(name => cast.find(ch =>
-    ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
-  const imageReferences = "References: " + orderedCast.map((character, index) =>
-    "Image " + (index + 1) + " = " + character.name
-  ).join("; ") + ".";
-  // Preserve the full approved action. Cutting at the first sentence can change the story.
-  const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
-  const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const names = cast.map(ch => ch!.name);
+  const setting = cleanStoryText(scene.setting).replace(/\\.{3,}|…/g, "").replace(/[.!?]+$/, "");
+  const action = cleanStoryText(scene.action).replace(/\\.{3,}|…/g, "").replace(/[.!?]+$/, "");
   const voiceover = options.youtubeAudio === "voiceover";
-  const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
-    !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const frame = "3D animation. Steady medium shot. Setting: " + setting + ". ";
-  const dialogue = voiceover ? "" : scene.dialogue.map(line =>
-    line.speaker + ' (' + "Brazilian Portuguese" + '): "' + line.text + '"').join(" ");
-  // A single prompt always includes every dialogue turn, in the exact source order.
-  // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
+  const turns = voiceover ? "" : scene.dialogue
+    .filter(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador")
+    .map(line => line.speaker + ' says: "' + line.text + '"').join(" ");
+  if (!voiceover && scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") === "narrador"))
+    throw new Error("A cena " + scene.number + " possui narrador. Para YouTube Create, selecione locução ou remova a narração do roteiro.");
+  const speaking = turns ? " Speaking in Brazilian Portuguese, " + turns : "";
+  const participants = names.join(" and ");
+  // Preserve every approved action and dialogue turn. Remove only optional boilerplate.
   const variants = [
-    (frame + imageReferences + " Keep each character\u0027s appearance consistent with their attached image. " +
-      "Action: " + actions + "." +
-      (dialogue ? " " + "Dialogue: " + dialogue : ""))
-      .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
-  ];
-  const text = pickStoryCandidate("youtube-create", scene, variants);
+    "One continuous shot, 3D animation. " + participants + ". Setting: " + setting +
+      ". Action and positions: " + action + "." + speaking,
+    "Single shot. " + participants + ". Setting: " + setting +
+      ". Action and positions: " + action + "." + speaking,
+    participants + ". " + setting + ". Action and positions: " + action + "." + speaking,
+  ].map(text => text.trim().replace(/\\.{3,}|…/g, "").replace(/\\s+/g, " "));
+  const preferred = variants.find(text => countStoryPromptCharacters(text) <= 550);
+  const text = preferred || pickStoryCandidate("youtube-create", scene, variants);
   return [{
     scene: scene.number, platform: "youtube-create", text,
-    notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
-      "Anexe as imagens no YouTube Create. " +
-      (voiceover ? "Modo de locução: as falas continuam salvas no roteiro para gravar no editor." :
-        "As falas dos personagens estão juntas neste prompt."),
+    notice: "Prompt local: uma cena por comando, máximo de 900 caracteres e meta de 550. " +
+      "Ação e ambiente foram mantidos no idioma do roteiro; o gerador sem IA não traduz automaticamente. " +
+      (voiceover ? "Modo de locução: grave as falas separadamente no editor." :
+        "As falas originais em português foram preservadas na ordem, sem narrador extra.") +
+      " Confira se a ação informa a posição de cada personagem antes de copiar.",
   }];
 }
 
