@@ -6,7 +6,7 @@ import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame
 import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
-import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
+import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, reviewStoryScriptContinuity, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
 type Platform = "youtube-create" | "google-flow" | "dreamina";
@@ -1906,6 +1906,22 @@ export function StoriesStudio() {
         </div>}
       {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-border p-2 text-xs">{message}</p>}
+      {sceneWorkbenchStep !== "prompt" && <details className="rounded-xl border border-border p-3" open={false}>
+        <summary className="cursor-pointer text-sm font-semibold">
+          Revisão local do roteiro (sem consumir créditos Gemini) · {reviewStoryScriptContinuity(project.characters, project.scenes).length} aviso(s)
+        </summary>
+        <div className="space-y-2 pt-2 text-xs">
+          {reviewStoryScriptContinuity(project.characters, project.scenes).length === 0 ?
+            <p role="status">Nenhuma inconsistência objetiva detectada nas cenas preenchidas. Confira também coerência do enredo, funções e posições: essa revisão não substitui avaliação editorial.</p> :
+            <ul className="list-disc space-y-1 pl-5" aria-label="Avisos de continuidade">
+              {reviewStoryScriptContinuity(project.characters, project.scenes).map((issue, index) =>
+                <li key={issue.scene + "-" + index}>
+                  <button type="button" className="underline" onClick={() => selectWorkbenchScene(issue.scene)}>Cena {issue.scene}</button>: {issue.message}
+                </li>)}
+            </ul>}
+          <p className="text-muted">O revisor confere elenco, estreia tardia de personagens, falas e continuidade estrutural. Ele não altera nem apaga cenas e não faz nova chamada à API.</p>
+        </div>
+      </details>}
       {sceneWorkbenchStep !== "prompt" && <div className="h-1.5 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso das cenas geradas">
         <div className="h-full rounded-full bg-primary" style={{ width: project.scenes.filter(s => s.action.trim() && s.setting.trim()).length / 12 * 100 + "%" }}/>
       </div>}
