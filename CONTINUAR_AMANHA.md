@@ -1,3 +1,10 @@
+## 26/11/2026 — Consultar perfis internos via Chrome Local State
+
+- Corrigida a interpretação do diretório `flow-accounts/account-9b8a143aef9639f4`: este é um *user-data-dir* do Chrome com múltiplos perfis internos registrados em `Local State` → `profile.info_cache` (ex.: `Default`, `Profile 7`). Versão anterior consultava apenas contêineres externos `account-*` e não satisfazia o pedido.
+- Em `feat/navegador-proprio-chromium`, `prod_flow/app.py` agora lista os perfis internos com os nomes reais; ao selecionar um perfil, o Chrome deve abrir com `--user-data-dir` do contêiner e `--profile-directory` do perfil selecionado. Mantido o identificador `account-<16 hex>` esperado pela Edge Function, sem alterar o contrato, o robô treinado ou Histórias. Testes em `prod_flow/tests/test_flow_profile_discovery.py`.
+- Próximas verificações: confirmar GitHub Actions/Modal do commit `cb312ec64122bdcbe6ac090d4c6ac593d90bc959`, então, com Chrome encerrado, consultar perfis na interface, selecionar um perfil e confirmar abertura direta no perfil correto. Não realizar geração de vídeo para testar a descoberta.
+- Leitura documental integral e validação real remota ainda não confirmadas. Não apresentar commit no GitHub como publicação no Modal.
+
 ## 26/11/2026 — Próximo teste: perfis reais do Chrome de Produtos
 
 - Código do executor Modal alterado na branch `feat/navegador-proprio-chromium`: `prod_flow/app.py` passa a consultar também pastas reais `flow-accounts/account-*/Local State`, usando apenas existência do arquivo, sem inspecionar dados privados e sem perder cadastro/seleção de contas.
