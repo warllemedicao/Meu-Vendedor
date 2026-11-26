@@ -46,10 +46,12 @@ jobs:
         run: npm ci
       - name: Run all tests
         run: npm test
-      - name: Typecheck frontend
-        run: npm run typecheck
       - name: Typecheck Edge Functions
         run: npm run typecheck:edge
+      - name: Lint changed Histórias sources
+        run: npx eslint src/lib/stories/workflow.ts src/components/stories/StoriesStudio.tsx supabase/functions/story-studio/index.ts
+      - name: Typecheck frontend
+        run: npm run typecheck
       - name: Lint
         run: npm run lint
       - name: Build static frontend
