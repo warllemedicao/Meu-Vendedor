@@ -1,3 +1,11 @@
+## 26/11/2026 — Produtos/Redes: consulta de perfis físicos do Chrome no Modal
+
+- Alteração isolada em `prod_flow/app.py` (commit `84ecd5146e1069bac7963a0d22d90a247129c59c`): `read_flow_accounts()` agora agrega as contas do índice `flow-account-profiles.json` e diretórios válidos `/data/browser/flow-accounts/account-*/Local State` no volume Modal `mv-private-browser-profile`. Perfis encontrados no volume passam a constar de `accounts_list` e podem ser selecionados pelo contrato existente `accounts_select`.
+- A verificação usa somente nome de diretório e presença de `Local State` regular, sem ler seu conteúdo, cookies, senhas ou tokens; ignora links simbólicos e perfis incompletos. Perfis registrados, rótulos e seleção existente permanecem preservados. Sem mudanças nos robôs treinados, História Flow, Chrome principal ou autenticação.
+- Testes específicos novos em `prod_flow/tests/test_flow_profile_discovery.py` (commit `126de2a6601c5d494afa48b78187b6418daed032`): descoberta sem índice, união sem perder seleção e exclusão de diretórios incompletos. Três verificações equivalentes passaram localmente; a aprovação da suíte do repositório e o deploy Modal precisam de confirmação no GitHub Actions.
+- O workflow `deploy-private-browser-modal.yml` é acionado por alterações em `prod_flow/**` na branch `feat/navegador-proprio-chromium`; a existência do commit não comprova que o deploy concluiu. Teste real de consulta dos perfis no volume pelo responsável ainda pendente.
+- A leitura documental integral dos 64 Markdown não foi concluída nesta sessão; não declarar conformidade com essa etapa de `AGENTS.md`.
+
 ## 2026-11-16 — Testes reais do robô: envio de imagens ao Google Flow
 
 **Avanço confirmado pelo usuário:** "conseguimos fazer o robo enviar as 3 imagens". A operação **ainda é intermitente**; não considerar a etapa de seleção e envio de referências concluída.
