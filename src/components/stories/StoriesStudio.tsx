@@ -1906,7 +1906,7 @@ export function StoriesStudio() {
         </div>}
       {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-border p-2 text-xs">{message}</p>}
-      {sceneWorkbenchStep !== "prompt" && <details className="rounded-xl border border-border p-3" open={false}>
+      {sceneWorkbenchStep !== "prompt" && <details className="rounded-xl border border-border p-3">
         <summary className="cursor-pointer text-sm font-semibold">
           Revisão local do roteiro (sem consumir créditos Gemini) · {reviewStoryScriptContinuity(project.characters, project.scenes).length} aviso(s)
         </summary>
