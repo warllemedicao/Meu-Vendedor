@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
+import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, reviewStoryScriptContinuity, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
 
 const scene = {
   number: 2, durationSeconds: 10, title: "Máquina estranha",
@@ -37,7 +37,7 @@ test("YouTube Create returns one prompt containing both scene dialogues in origi
   }
   const prompts = makeLocalYouTubeClipDrafts(characters, scene);
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0].notice || "", /Prompt local sem tradução automática/);
+  assert.match(prompts[0].notice || "", /gerador sem IA não traduz automaticamente/);
 });
 
 test("YouTube Create preserves the complete approved scene action and leaves transition out", () => {
@@ -45,7 +45,7 @@ test("YouTube Create preserves the complete approved scene action and leaves tra
   assert.match(prompt.text, /O limão observa um ruído metálico/);
   assert.match(prompt.text, /Ambos se assustam quando/);
   assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
-  assert.match(prompt.notice || "", /Prompt local sem tradução automática/);
+  assert.match(prompt.notice || "", /gerador sem IA não traduz automaticamente/);
   for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
   assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
@@ -134,4 +134,24 @@ test("YouTube references use accent-free downloaded filenames, not conflicting p
   assert.match(prompt.text, /Morcegão/);
   assert.doesNotMatch(prompt.text, /Limão antropomórfico verde vivo|Personagem original escuro/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
+});
+
+test("continuity reviewer flags late third-character debut and preserves approved scenes", () => {
+  const roster = [...characters, { name: "Fiscal", role: "gerente", visual: "Ficha aprovada", voice: "PT-BR" }];
+  const scenes = [
+    { ...scene, number: 1 },
+    { ...scene, number: 9, characters: ["Limonada", "Fiscal"], dialogue: [{ speaker: "Fiscal", text: "Cheguei!" }] },
+  ];
+  const original = JSON.stringify(scenes);
+  const warnings = reviewStoryScriptContinuity(roster, scenes);
+  assert.ok(warnings.some(w => w.scene === 9 && /primeira vez/.test(w.message)));
+  assert.equal(JSON.stringify(scenes), original);
+});
+
+test("YouTube local prompts omit image references and preserve speaker-specific dialogue", () => {
+  const [result] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
+  assert.doesNotMatch(result.text, /References:|Image [123]|attached image|visual appearance/i);
+  assert.match(result.text, /Limonada says:/);
+  assert.match(result.text, /Morcegão says:/);
+  assert.ok(result.text.length <= 900);
 });
