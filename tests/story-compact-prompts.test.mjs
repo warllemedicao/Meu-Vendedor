@@ -49,7 +49,7 @@ test("YouTube Create preserves the complete approved scene action and leaves tra
   for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
   assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-  assert.match(prompt.text, /Steady medium shot/);
+  assert.match(prompt.text, /One continuous shot|Single shot/);
 });
 
 test("YouTube counts whitespace and emoji conservatively", () => {
@@ -117,11 +117,11 @@ test("platform speech remains in order and YouTube includes every scene speaker 
 test("local YouTube prompt separates setting, complete action and Portuguese dialogue", () => {
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
   assert.match(prompt.text, /Setting:/);
-  assert.match(prompt.text, /Image 1 = Limonada/);
-  assert.match(prompt.text, /Image 2 = Morcegão/);
+  assert.doesNotMatch(prompt.text, /Image 1|References:|attached image/i);
+  assert.match(prompt.text, /Morcegão/);
   assert.match(prompt.text, /Action:/);
-  assert.match(prompt.text, /Dialogue:/);
-  assert.match(prompt.text, /Brazilian Portuguese/);
+  assert.match(prompt.text, /Limonada says: "/);
+  assert.match(prompt.text, /Speaking in Brazilian Portuguese/);
   assert.match(prompt.text, /Ambos se assustam quando/);
   assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
@@ -130,8 +130,8 @@ test("local YouTube prompt separates setting, complete action and Portuguese dia
 test("YouTube references use accent-free downloaded filenames, not conflicting physical descriptions", () => {
   assert.equal(storyReferenceFileName("Tião", "private/123.png"), "Tiao.png");
   const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /Image 1 = Limonada/);
-  assert.match(prompt.text, /Image 2 = Morcegão/);
+  assert.doesNotMatch(prompt.text, /Image 1|References:|attached image/i);
+  assert.match(prompt.text, /Morcegão/);
   assert.doesNotMatch(prompt.text, /Limão antropomórfico verde vivo|Personagem original escuro/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
 });
