@@ -29,6 +29,6 @@ test("Controle de custo e segurança não disponibiliza credenciais do Android",
   assert.ok(bridge.includes("github_status_failed"));
   assert.ok(bridge.includes("ready: false"));
   assert.ok(ui.includes("Consultar sessão"));
-  assert.ok(ui.includes("Abrir sessão do Android no GitHub"));
+  assert.ok(ui.includes("Abrir Android"));
   assert.ok(!bridge.includes("LAB_TOKEN="));
 });

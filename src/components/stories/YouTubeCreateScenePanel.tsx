@@ -18,7 +18,7 @@ type Props = {
 
 function protectedUrl(raw: string) {
   const url = new URL(raw.trim());
-  if (url.protocol !== "https:" || !/^[a-z0-9-]+\\.trycloudflare\\.com$/.test(url.hostname) ||
+  if (url.protocol !== "https:" || !/^[a-z0-9-]+\.trycloudflare\.com$/.test(url.hostname) ||
       (url.pathname !== "/" && url.pathname !== "") || url.port || url.search || url.hash ||
       url.username || url.password) throw Error("Endereço Android inválido.");
   return url.origin;
@@ -144,7 +144,7 @@ export function YouTubeCreateScenePanel({
         const response = await labRequest(base, token, "/api/exports");
         const data = await response.json() as { files?: ExportFile[] };
         const candidate = (data.files ?? []).find(file => !baselineRef.current.has(file.path) &&
-          /\\.mp4$/i.test(file.name));
+          /\.mp4$/i.test(file.name));
         if (!candidate) return;
         claimRef.current = true;
         setPhase("saving"); setPercent(96);
