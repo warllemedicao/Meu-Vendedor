@@ -8,7 +8,7 @@ const bridge = readFileSync(new URL("../supabase/functions/youtube-create-remote
 test("Histórias apresenta ações de iniciar, consultar e gerar (geração bloqueada)", () => {
   assert.ok(ui.includes('requestYouTubeRemote("start"'));
   assert.ok(ui.includes('requestYouTubeRemote("status"'));
-  assert.ok(ui.includes('requestYouTubeRemote("generate"'));
+  assert.ok(ui.includes("<YouTubeCreateScenePanel"));
   assert.ok(ui.includes("!youtubeRemoteReady || !youtubeRemoteSession"));
   assert.ok(ui.includes("data?.ready === true"));
   assert.ok(bridge.includes("youtube_create_not_ready"));

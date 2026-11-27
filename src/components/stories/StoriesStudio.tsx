@@ -5,6 +5,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
+import { YouTubeCreateScenePanel } from "@/components/stories/YouTubeCreateScenePanel";
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
@@ -2148,6 +2149,19 @@ export function StoriesStudio() {
               {flowOpening ? "Iniciando..." : "Iniciar navegador do Flow"}
             </button>
             {flowReady && <span role="status" className="text-xs text-green-700">Flow conectado</span>}
+            {(selectedPlatformByScene[expandedScene] || platform) === "youtube-create" && <button
+              type="button" className={button} disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
+              onClick={() => void requestYouTubeRemote("start", expandedScene, "", [])}>
+              {youtubeRemoteStarting ? "Iniciando..." : "Iniciar YouTube Create"}
+            </button>}
+            {(selectedPlatformByScene[expandedScene] || platform) === "youtube-create" && <button
+              type="button" className={button} disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
+              onClick={() => void requestYouTubeRemote("status", expandedScene, "", [])}>
+              Consultar sessão
+            </button>}
+            {(youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl) &&
+              <a className="text-xs underline" rel="noopener noreferrer" target="_blank"
+                href={youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl || "#"}>Abrir Android</a>}
           </div>
           <button className={button + " !bg-primary !text-primary-foreground !border-primary"}
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
@@ -2348,11 +2362,6 @@ export function StoriesStudio() {
                 </div>
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
                   <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" className={button}
-                      disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
-                      onClick={() => void requestYouTubeRemote("status", s.number, "", [])}>
-                      Consultar sessão
-                    </button>
                     <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
                       disabled={!scenePromptText.trim() || busy || flowSubmitting ||
                         Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) ||
@@ -2411,38 +2420,19 @@ export function StoriesStudio() {
                     </div>
                   </div>}
                 </div>}
-                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="YouTube Create remoto">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" className={button}
-                      disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
-                      onClick={() => void requestYouTubeRemote("start", s.number, "", [])}>
-                      {youtubeRemoteStarting ? "Iniciando interface..." : "Iniciar interface"}
-                    </button>
-                    <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
-                      disabled={!youtubeRemoteReady || !youtubeRemoteSession || youtubeRemoteStarting ||
-                        youtubeRemoteSubmitting || !scenePromptText.trim() ||
-                        countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES["youtube-create"].absoluteChars}
-                      onClick={() => void requestYouTubeRemote("generate", s.number, scenePromptText,
-                        s.characters.map(name => project.characters.find(char => char.name === name)?.referenceImagePath)
-                          .filter((path): path is string => Boolean(path)).slice(0, 3))}>
-                      {youtubeRemoteSubmitting ? "Enviando..." : "Gerar vídeo"}
-                    </button>
-                  </div>
-                  {youtubeRemoteStatus && <p role="status" className="text-xs text-muted">{youtubeRemoteStatus}</p>}
-                  {(youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl) && <a
-                    href={youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl || "#"}
-                    target="_blank" rel="noopener noreferrer" className="inline-block text-xs underline">
-                    Abrir sessão do Android no GitHub
-                  </a>}
-                  {!youtubeRemoteReady && <p className="text-xs text-muted">
-                    Esta etapa inicia o Android pelo Meu Vendedor; o login e a geração ainda são manuais no painel privado do GitHub.
-                    A inicialização isolada do Android não é suficiente.
-                  </p>}
-                  <a href={youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent).href}
-                    className="text-xs underline" onClick={() => {
-                      if (scenePromptText.trim()) void navigator.clipboard.writeText(scenePromptText).catch(() => {});
-                    }}>Abrir no celular (alternativa manual)</a>
-                </div>}
+                {chosenPlatform === "youtube-create" &&
+                  <YouTubeCreateScenePanel key={project.id + ":" + s.number}
+                    ownerId={user?.id || ""}
+                    projectId={project.id}
+                    sceneNumber={s.number}
+                    prompt={scenePromptText}
+                    imagePaths={s.characters.map(name => project.characters.find(char => char.name === name)?.referenceImagePath)
+                      .filter((path): path is string => Boolean(path)).slice(0, 3)}
+                    clipUrl={storyClipUrls[s.number]}
+                    onSaved={() => refreshStoryClips(project.id)}
+                    onDownload={() => downloadStoryClip(s.number)}
+                    onDelete={() => deleteStoryClip(s.number)}
+                  />}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
