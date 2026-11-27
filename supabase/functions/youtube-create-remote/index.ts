@@ -61,7 +61,7 @@ Deno.serve(async req => {
     });
     if (!list.ok) return reply({ ready: false, workflowUrl: workflowPage,
       error: "github_status_failed", message: "Não foi possível consultar as sessões do Android (" + list.status + "). Nenhuma nova sessão foi iniciada." }, 502);
-    const data = await list.json();
+    const data = await list.json() as { workflow_runs?: Array<{ status?: string; html_url?: string }> };
     const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
     const active = runs.find((run: { status?: string }) => run.status === "queued" ||
       run.status === "in_progress" || run.status === "waiting" || run.status === "pending");
