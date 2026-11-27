@@ -167,6 +167,13 @@ export function StoriesStudio() {
   const [sceneWorkbenchStep, setSceneWorkbenchStep] = useState<"roteiro"|"personagens"|"prompt">("roteiro");
   const [copiedScenePrompt, setCopiedScenePrompt] = useState<string | null>(null);
   const [youtubeReadyScene, setYoutubeReadyScene] = useState<number | null>(null);
+  // Remote YouTube Create: never infer readiness from an Android boot alone.
+  const [youtubeRemoteStarting, setYoutubeRemoteStarting] = useState(false);
+  const [youtubeRemoteSubmitting, setYoutubeRemoteSubmitting] = useState(false);
+  const [youtubeRemoteReady, setYoutubeRemoteReady] = useState(false);
+  const [youtubeRemoteStatus, setYoutubeRemoteStatus] = useState("");
+  const [youtubeRemoteSession, setYoutubeRemoteSession] = useState<string | null>(null);
+
   const stopSceneQueue = useRef(false);
   const startingScriptRef = useRef(false);
   const [error, setError] = useState("");
@@ -446,6 +453,53 @@ export function StoriesStudio() {
     setYoutubeReadyScene(sceneNumber);
     setMessage("Cena " + sceneNumber + " preparada. Anexe as imagens no YouTube Create e cole o prompt.");
   }
+  async function requestYouTubeRemote(action: "start" | "generate", sceneNumber: number, prompt: string, images: string[]) {
+    if (action === "start") {
+      setYoutubeRemoteStarting(true);
+      setYoutubeRemoteReady(false);
+      setYoutubeRemoteSession(null);
+      setYoutubeRemoteStatus("Verificando o Android remoto e a disponibilidade do YouTube Create...");
+    } else {
+      setYoutubeRemoteSubmitting(true);
+      setYoutubeRemoteStatus("Solicitando geração ao executor remoto...");
+    }
+    try {
+      if (action === "generate" && (!youtubeRemoteReady || !youtubeRemoteSession))
+        throw new Error("O YouTube Create remoto ainda não confirmou que está pronto.");
+      if (action === "generate" && (!prompt.trim() || countStoryPromptCharacters(prompt) > 900))
+        throw new Error("Prepare um prompt válido de até 900 caracteres.");
+      if (images.length > 3) throw new Error("Envie no máximo três imagens.");
+      const client = getSupabase();
+      if (!client) throw new Error("A conexão com o Supabase está indisponível.");
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) throw new Error("Faça login antes de iniciar o YouTube Create.");
+      const { data, error: invokeError } = await client.functions.invoke("youtube-create-remote", {
+        body: { action, projectId: project?.id, sceneNumber,
+          ...(action === "generate" ? { prompt, images, sessionId: youtubeRemoteSession } : {}) },
+      });
+      if (invokeError) {
+        const response = (invokeError as { context?: Response }).context;
+        const payload = response && typeof response.json === "function" ?
+          await response.json().catch(() => null) : null;
+        throw new Error(payload?.message || payload?.error || invokeError.message);
+      }
+      setYoutubeRemoteStatus(data?.message || "O executor ainda não confirmou disponibilidade.");
+      if (action === "start") {
+        // A valid session is issued only after a backend readiness check.
+        const ready = data?.ready === true && typeof data?.sessionId === "string";
+        setYoutubeRemoteReady(ready);
+        setYoutubeRemoteSession(ready ? data.sessionId : null);
+      }
+    } catch (cause) {
+      setYoutubeRemoteReady(false);
+      setYoutubeRemoteSession(null);
+      setYoutubeRemoteStatus(plainError(cause));
+    } finally {
+      setYoutubeRemoteStarting(false);
+      setYoutubeRemoteSubmitting(false);
+    }
+  }
+
   function selectWorkbenchScene(sceneNumber: number) {
     setExpandedScene(sceneNumber);
     setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
@@ -2347,20 +2401,32 @@ export function StoriesStudio() {
                     </div>
                   </div>}
                 </div>}
-                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Abrir YouTube Create">
-                  {scenePromptText.trim() && countStoryPromptCharacters(scenePromptText) <= PLATFORM_GUIDES["youtube-create"].absoluteChars
-                    ? <a href={youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent).href}
-                        className={button + " block w-full text-center !bg-primary !text-primary-foreground !border-primary"}
-                        onClick={() => {
-                          void navigator.clipboard.writeText(scenePromptText).then(() => {
-                            setCopiedScenePrompt(promptKey(s.number, "youtube-create"));
-                            setMessage("Prompt copiado. Cole no YouTube Create e anexe as imagens da cena.");
-                          }).catch(() => setError("Não foi possível copiar o prompt. Use Copiar prompt antes de abrir o aplicativo."));
-                        }}>
-                        Abrir YouTube Create — copiar prompt
-                      </a>
-                    : <p className="text-xs text-muted">Gere um prompt de até 900 caracteres para habilitar a abertura do YouTube Create.</p>}
-                  <p className="text-xs text-muted">No Android, tenta abrir o aplicativo instalado diretamente. Baixe as imagens da cena pelos botões acima e anexe-as no editor. A geração permanece manual.</p>
+                {chosenPlatform === "youtube-create" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="YouTube Create remoto">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className={button}
+                      disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
+                      onClick={() => void requestYouTubeRemote("start", s.number, "", [])}>
+                      {youtubeRemoteStarting ? "Iniciando interface..." : "Iniciar interface"}
+                    </button>
+                    <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+                      disabled={!youtubeRemoteReady || !youtubeRemoteSession || youtubeRemoteStarting ||
+                        youtubeRemoteSubmitting || !scenePromptText.trim() ||
+                        countStoryPromptCharacters(scenePromptText) > PLATFORM_GUIDES["youtube-create"].absoluteChars}
+                      onClick={() => void requestYouTubeRemote("generate", s.number, scenePromptText,
+                        s.characters.map(name => project.characters.find(char => char.name === name)?.referenceImagePath)
+                          .filter((path): path is string => Boolean(path)).slice(0, 3))}>
+                      {youtubeRemoteSubmitting ? "Enviando..." : "Gerar vídeo"}
+                    </button>
+                  </div>
+                  {youtubeRemoteStatus && <p role="status" className="text-xs text-muted">{youtubeRemoteStatus}</p>}
+                  {!youtubeRemoteReady && <p className="text-xs text-muted">
+                    Gerar vídeo só será liberado após o servidor confirmar o YouTube Create instalado, autenticado e pronto.
+                    A inicialização isolada do Android não é suficiente.
+                  </p>}
+                  <a href={youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent).href}
+                    className="text-xs underline" onClick={() => {
+                      if (scenePromptText.trim()) void navigator.clipboard.writeText(scenePromptText).catch(() => {});
+                    }}>Abrir no celular (alternativa manual)</a>
                 </div>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
                 {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
