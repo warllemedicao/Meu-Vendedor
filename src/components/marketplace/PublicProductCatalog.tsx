@@ -69,8 +69,10 @@ export function PublicProductCatalog({ view = "offers", platformFilter, excludeS
       <label className="text-sm">Ordenar<select value={sort} onChange={event => setSort(event.target.value)} className="mt-1 block rounded-lg border border-border bg-background px-3 py-2"><option value="default">Seleção de cada loja</option><option value="sales">Vendas informadas nesta seleção</option><option value="discount">Maior desconto informado</option></select></label>
       <label className="flex items-center gap-2 py-2 text-sm"><input type="checkbox" checked={discounts} onChange={event => setDiscounts(event.target.checked)} />Com desconto</label>
     </div>
+      </div>
     </details>
-    {connectedShopeeCatalog && (selectedPlatform === "shopee" || selectedPlatform === "all") && <section aria-label="Produtos Shopee da conta conectada" className="space-y-3"><h2 className="text-lg font-semibold">Produtos Shopee da minha conta</h2>{connectedShopeeCatalog}</section>}\n    {loading && <p role="status" className="text-sm text-muted">Carregando produtos das três lojas…</p>}
+    {connectedShopeeCatalog && (selectedPlatform === "shopee" || selectedPlatform === "all") && <section aria-label="Produtos Shopee da conta conectada" className="space-y-3"><h2 className="text-lg font-semibold">Produtos Shopee da minha conta</h2>{connectedShopeeCatalog}</section>}
+    {loading && <p role="status" className="text-sm text-muted">Carregando produtos das três lojas…</p>}
     {products.length > 0 && <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{displayed.map(product => <li key={`${product.platform}:${product.id}`} className="overflow-hidden rounded-xl border border-border bg-surface">
       <div className="flex h-52 items-center justify-center bg-white p-4">{product.imageUrl ? <Image unoptimized src={product.imageUrl} alt={product.title} width={300} height={210} className="h-full w-full object-contain" /> : <span className="text-sm text-slate-500">Imagem não fornecida</span>}</div>
       <div className="p-4"><p className="text-xs font-semibold text-primary">{label(product.platform)}</p><h2 className="mt-2 line-clamp-3 text-sm font-semibold">{product.title}</h2>
