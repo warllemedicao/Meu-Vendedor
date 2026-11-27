@@ -1,6 +1,6 @@
 // YouTube Create remote: authenticated readiness gate and isolated GitHub Actions preflight.
 // IMPORTANT: Android boot / Google Play sign-in != YouTube Create ready.
-import { createClient } from "npm:@supabase/supabase-js@2.95.0";
+import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
