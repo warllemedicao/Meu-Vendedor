@@ -173,6 +173,8 @@ export function StoriesStudio() {
   const [youtubeRemoteReady, setYoutubeRemoteReady] = useState(false);
   const [youtubeRemoteStatus, setYoutubeRemoteStatus] = useState("");
   const [youtubeRemoteSession, setYoutubeRemoteSession] = useState<string | null>(null);
+  const [youtubeRemoteRunUrl, setYoutubeRemoteRunUrl] = useState<string | null>(null);
+  const [youtubeRemoteWorkflowUrl, setYoutubeRemoteWorkflowUrl] = useState<string | null>(null);
 
   const stopSceneQueue = useRef(false);
   const startingScriptRef = useRef(false);
@@ -453,12 +455,12 @@ export function StoriesStudio() {
     setYoutubeReadyScene(sceneNumber);
     setMessage("Cena " + sceneNumber + " preparada. Anexe as imagens no YouTube Create e cole o prompt.");
   }
-  async function requestYouTubeRemote(action: "start" | "generate", sceneNumber: number, prompt: string, images: string[]) {
-    if (action === "start") {
+  async function requestYouTubeRemote(action: "start" | "generate" | "status", sceneNumber: number, prompt: string, images: string[]) {
+    if (action === "start" || action === "status") {
       setYoutubeRemoteStarting(true);
       setYoutubeRemoteReady(false);
       setYoutubeRemoteSession(null);
-      setYoutubeRemoteStatus("Verificando o Android remoto e a disponibilidade do YouTube Create...");
+      setYoutubeRemoteStatus(action === "start" ? "Solicitando sessão Android de até 30 minutos..." : "Consultando execução Android sem iniciar uma nova...");
     } else {
       setYoutubeRemoteSubmitting(true);
       setYoutubeRemoteStatus("Solicitando geração ao executor remoto...");
@@ -481,9 +483,12 @@ export function StoriesStudio() {
         const response = (invokeError as { context?: Response }).context;
         const payload = response && typeof response.json === "function" ?
           await response.json().catch(() => null) : null;
+        if (typeof payload?.workflowUrl === "string" && payload.workflowUrl === "https://github.com/warllemleitorvoz/Android-Create-Lab/actions/workflows/android-interactive-playstore.yml") setYoutubeRemoteWorkflowUrl(payload.workflowUrl);
         throw new Error(payload?.message || payload?.error || invokeError.message);
       }
       setYoutubeRemoteStatus(data?.message || "O executor ainda não confirmou disponibilidade.");
+      if (typeof data?.runUrl === "string" && data.runUrl.startsWith("https://github.com/warllemleitorvoz/Android-Create-Lab/actions/runs/")) setYoutubeRemoteRunUrl(data.runUrl);
+      if (typeof data?.workflowUrl === "string" && data.workflowUrl === "https://github.com/warllemleitorvoz/Android-Create-Lab/actions/workflows/android-interactive-playstore.yml") setYoutubeRemoteWorkflowUrl(data.workflowUrl);
       if (action === "start") {
         // A valid session is issued only after a backend readiness check.
         const ready = data?.ready === true && typeof data?.sessionId === "string";
@@ -2343,6 +2348,11 @@ export function StoriesStudio() {
                 </div>
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
                   <div className="flex flex-wrap items-center gap-3">
+                    <button type="button" className={button}
+                      disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
+                      onClick={() => void requestYouTubeRemote("status", s.number, "", [])}>
+                      Consultar sessão
+                    </button>
                     <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
                       disabled={!scenePromptText.trim() || busy || flowSubmitting ||
                         Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) ||
@@ -2419,8 +2429,13 @@ export function StoriesStudio() {
                     </button>
                   </div>
                   {youtubeRemoteStatus && <p role="status" className="text-xs text-muted">{youtubeRemoteStatus}</p>}
+                  {(youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl) && <a
+                    href={youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl || "#"}
+                    target="_blank" rel="noopener noreferrer" className="inline-block text-xs underline">
+                    Abrir sessão do Android no GitHub
+                  </a>}
                   {!youtubeRemoteReady && <p className="text-xs text-muted">
-                    Gerar vídeo só será liberado após o servidor confirmar o YouTube Create instalado, autenticado e pronto.
+                    Esta etapa inicia o Android pelo Meu Vendedor; o login e a geração ainda são manuais no painel privado do GitHub.
                     A inicialização isolada do Android não é suficiente.
                   </p>}
                   <a href={youtubeCreateLaunch(typeof navigator === "undefined" ? "" : navigator.userAgent).href}

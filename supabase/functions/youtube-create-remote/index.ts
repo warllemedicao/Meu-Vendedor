@@ -39,28 +39,56 @@ Deno.serve(async req => {
   if (action === "generate")
     return reply({ ready: false, error: "youtube_create_not_ready",
       message: "Geração bloqueada: o YouTube Create oficial ainda não foi validado no Android do GitHub. Nenhum vídeo foi enviado." }, 409);
-  if (action !== "start")
+  if (action !== "start" && action !== "status")
     return reply({ error: "invalid_action" }, 400);
 
   const githubToken = Deno.env.get("YT_CREATE_GITHUB_DISPATCH_TOKEN");
+  const workflowPage = "https://github.com/warllemleitorvoz/Android-Create-Lab/actions/workflows/android-interactive-playstore.yml";
   if (!githubToken)
-    return reply({ ready: false, error: "github_dispatch_not_configured",
-      message: "GitHub não configurado para iniciar o emulador: falta o segredo YT_CREATE_GITHUB_DISPATCH_TOKEN no Supabase. A geração permanece bloqueada." }, 503);
+    return reply({ ready: false, configured: false, workflowUrl: workflowPage,
+      error: "github_dispatch_not_configured",
+      message: "A conexão segura do GitHub ainda precisa ser configurada no Supabase. Abra o workflow da nova conta para iniciar manualmente, sem expor credenciais." }, 503);
+
+  const workflowApi = "https://api.github.com/repos/warllemleitorvoz/Android-Create-Lab/actions/workflows/android-interactive-playstore.yml";
+  const headers = {
+    Authorization: "Bearer " + githubToken, "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json",
+  };
   try {
-    const response = await fetch(
-      "https://api.github.com/repos/warllemedicao/Android-Create-Lab/actions/workflows/android-playstore-preflight.yml/dispatches",
-      { method: "POST", headers: {
-        Authorization: "Bearer " + githubToken, "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json",
-      }, body: JSON.stringify({ ref: "main" }), signal: AbortSignal.timeout(12000) }
-    );
+    // Observe the newest runs first. This is a cost safety gate, not a readiness claim.
+    const list = await fetch(workflowApi + "/runs?per_page=12", {
+      headers, signal: AbortSignal.timeout(12000),
+    });
+    if (!list.ok) return reply({ ready: false, workflowUrl: workflowPage,
+      error: "github_status_failed", message: "Não foi possível consultar as sessões do Android (" + list.status + "). Nenhuma nova sessão foi iniciada." }, 502);
+    const data = await list.json();
+    const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
+    const active = runs.find((run: { status?: string }) => run.status === "queued" ||
+      run.status === "in_progress" || run.status === "waiting" || run.status === "pending");
+    if (active) return reply({
+      ready: false, status: "android_session_active",
+      runUrl: typeof active.html_url === "string" ? active.html_url : workflowPage,
+      workflowUrl: workflowPage,
+      message: "Já existe uma sessão Android em execução. Abra o GitHub Actions para obter o endereço privado e token do painel; não iniciarei outra para economizar minutos.",
+    });
+    if (action === "status") return reply({
+      ready: false, status: "no_active_session", workflowUrl: workflowPage,
+      message: "Não há sessão Android ativa. A autenticação Google e a geração automática ainda não estão confirmadas.",
+    });
+    if (action !== "start") return reply({ error: "invalid_action" }, 400);
+    const response = await fetch(workflowApi + "/dispatches", {
+      method: "POST", headers,
+      body: JSON.stringify({ ref: "main", inputs: { session_minutes: "30" } }),
+      signal: AbortSignal.timeout(12000),
+    });
     if (response.status !== 204)
-      return reply({ ready: false, error: "github_dispatch_failed",
-        message: "GitHub recusou a inicialização do diagnóstico (" + response.status + "). Verifique a permissão Actions:write." }, 502);
-    return reply({ ready: false, status: "preflight_dispatched",
-      message: "Diagnóstico do Android iniciado no GitHub Actions. O YouTube Create ainda não foi instalado ou autenticado; Gerar vídeo permanece bloqueado." });
+      return reply({ ready: false, workflowUrl: workflowPage, error: "github_dispatch_failed",
+        message: "GitHub recusou o início da sessão (" + response.status + "). Verifique permissões Actions:write." }, 502);
+    return reply({ ready: false, status: "android_session_requested",
+      workflowUrl: workflowPage,
+      message: "Sessão Android de até 30 minutos solicitada na nova conta. Abra a execução para pegar o link e token privados do painel. O YouTube Create ainda exigeoperação manual para vídeo e login." });
   } catch {
-    return reply({ ready: false, error: "github_unreachable",
-      message: "Não foi possível contatar o GitHub. Nenhum vídeo foi gerado." }, 502);
+    return reply({ ready: false, workflowUrl: workflowPage, error: "github_unreachable",
+      message: "Falha ao contatar o GitHub. Confira as execuções antes de tentar novamente, pois a solicitação pode ter sido recebida." }, 502);
   }
 });
