@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
+import { StoryAutomateBridge } from "@/components/stories/StoryAutomateBridge";
 
 type ExportFile = { path: string; name: string };
 type Props = {
@@ -189,9 +190,12 @@ export function YouTubeCreateScenePanel({
   }, [phase, connected, ownerId, projectId, sceneNumber, onSaved]);
 
   return <div className="space-y-2" aria-label="Vídeo YouTube Create">
+    <StoryAutomateBridge projectId={projectId} sceneNumber={sceneNumber} prompt={prompt} imagePaths={imagePaths}/>
+    <details className="rounded-lg border border-border p-2 text-xs">
+      <summary className="cursor-pointer">Emulador antigo (opcional)</summary>
     <div className="flex items-start gap-3">
       <button type="button" className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-40"
-        disabled={!ready} onClick={() => void submitScene()}>GERAR</button>
+        disabled={!ready} onClick={() => void submitScene()}>GERAR (emulador antigo)</button>
       {waiting && <div className="relative h-40 w-[90px] shrink-0 overflow-hidden rounded-xl border-2 border-primary/60 bg-slate-950 shadow-lg"
         role="progressbar" aria-label="Vídeo YouTube Create em preparação" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div className="absolute inset-[-15%] animate-pulse bg-gradient-to-br from-violet-700 via-sky-600 to-fuchsia-800 blur-xl"/>
@@ -234,5 +238,6 @@ export function YouTubeCreateScenePanel({
         </div>
       </div>
     </div>}
+    </details>
   </div>;
 }
