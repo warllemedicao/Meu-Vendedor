@@ -5,7 +5,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/auth/AuthProvider";
 
 type Ticket = { job_id: string; upload_token: string; expires_at: string };
-type Imported = { id: string; status: string; video_path: string | null; created_at: string };
+type Imported = { id: string; status: string; video_path: string | null; created_at: string; completed_at: string | null };
 const URL = "https://jzchlrvxdaffnrgbvabv.supabase.co/functions/v1/ytc-automate-pair";
 
 export default function YouTubeCreateAndroidTransferPage() {
@@ -24,7 +24,7 @@ export default function YouTubeCreateAndroidTransferPage() {
     const supabase = getSupabase();
     if (!supabase || !user) return;
     const { data } = await supabase.from("mv_ytc_imports")
-      .select("id,status,video_path,created_at").eq("user_id", user.id)
+      .select("id,status,video_path,created_at,completed_at").eq("user_id", user.id)
       .order("created_at", { ascending: false }).limit(15);
     const rows = (data || []) as Imported[];
     setJobs(rows);
@@ -117,7 +117,7 @@ export default function YouTubeCreateAndroidTransferPage() {
         <div className="flex items-center justify-between"><h2 className="font-semibold">Vídeos recebidos</h2><button className="rounded border px-3 py-1" onClick={() => void refresh()}>Atualizar</button></div>
         {jobs.length === 0 && <p>Nenhuma importação registrada.</p>}
         {jobs.map(job => <div key={job.id} className="rounded-lg border p-3">
-          <p className="text-sm">{new Date(job.created_at).toLocaleString("pt-BR")} — {job.status === "completed" ? "Vídeo recebido" : "Aguardando envio"}</p>
+          <p className="text-sm">{new Date(job.completed_at || job.created_at).toLocaleString("pt-BR")} — {job.status === "completed" ? "Vídeo recebido" : "Aguardando envio"}</p>
           {videoUrls[job.id] && <div className="mt-2 space-y-2">
             <video className="max-h-72 w-40 rounded" controls playsInline src={videoUrls[job.id]} />
             <a className="block underline" href={videoUrls[job.id]} download>Visualizar ou baixar MP4</a>
