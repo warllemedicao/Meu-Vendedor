@@ -8,6 +8,21 @@ const json = (status: number, body: Record<string, unknown>) => new Response(JSO
 const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, "0")).join("");
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x => x.toString(16).padStart(2, "0")).join("");
 
+const resolveImages = async (admin: ReturnType<typeof createClient>, userId: string, images: unknown): Promise<string[]> => {
+  if (!Array.isArray(images)) return [];
+  const output: string[] = [];
+  for (const value of images) {
+    if (typeof value !== "string") continue;
+    if (!value.startsWith("storage:mv-ytc/")) { output.push(value); continue; }
+    const path = value.slice("storage:mv-ytc/".length);
+    if (!path.startsWith(userId + "/youtube-create/references/")) throw new Error("invalid_image_owner");
+    const {data,error} = await admin.storage.from("mv-ytc").createSignedUrl(path,3600);
+    if (error || !data?.signedUrl) throw new Error("image_signing_failed");
+    output.push(data.signedUrl);
+  }
+  return output;
+};
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (req.method !== "POST" && req.method !== "GET") return json(405, { error: "method_not_allowed" });
@@ -27,7 +42,7 @@ Deno.serve(async (req) => {
       const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:true}).limit(20);
       if (pendingError) return json(500,{error:"pending_query_failed"});
       const pending = pendingRows?.find(row => typeof row.prompt === "string" && row.prompt.trim().length > 0);
-      return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending?.images??[]});
+      try { return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending ? await resolveImages(admin,device.user_id,pending.images) : []}); } catch { return json(500,{error:"image_link_generation_failed"}); }
     }
     const jobId = target.searchParams.get("job_id");
     const secret = req.headers.get("x-ytc-upload-token");
@@ -36,7 +51,7 @@ Deno.serve(async (req) => {
     if (!ticket || ticket.consumed_at || Date.parse(ticket.expires_at) <= Date.now()) return json(401,{error:"ticket_expired_or_invalid"});
     const { data: job } = await admin.from("mv_ytc_imports").select("prompt,images,status").eq("id",jobId).eq("user_id",ticket.user_id).maybeSingle();
     if (!job) return json(404,{error:"import_not_found"});
-    return json(200,{ok:true,job_id:jobId,prompt:job.prompt || "",images:job.images || [],status:job.status});
+    try { return json(200,{ok:true,job_id:jobId,prompt:job.prompt || "",images:await resolveImages(admin,ticket.user_id,job.images),status:job.status}); } catch { return json(500,{error:"image_link_generation_failed"}); }
   }
   if (type === "application/json") {
     const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -61,7 +76,7 @@ Deno.serve(async (req) => {
     const payload = body as { prompt?: unknown; images?: unknown };
     const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
     const images = payload.images === undefined ? [] : payload.images;
-    if (prompt.length > 9000 || !Array.isArray(images) || images.length > 3 || !images.every(x => typeof x === "string" && /^https:\/\//.test(x) && x.length <= 2000)) return json(400,{error:"invalid_prompt_or_images"});
+    if (prompt.length > 9000 || !Array.isArray(images) || images.length > 3 || !images.every(x => typeof x === "string" && x.length <= 2000 && (/^https:\/\//.test(x) || (x.startsWith(`storage:mv-ytc/${user.id}/youtube-create/references/`) && !x.includes(".."))))) return json(400,{error:"invalid_prompt_or_images"});
     // Separate import job; optional prompt/image URLs prepare future Automate delivery.
     const { data: job, error: jobError } = await admin.from("mv_ytc_imports")
       .insert({ user_id: user.id, status: "awaiting_upload", prompt, images })
