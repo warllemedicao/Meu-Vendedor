@@ -26,8 +26,8 @@ Deno.serve(async (req) => {
     const body: unknown = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || !("action" in body) || body.action !== "issue") return json(400, { error: "invalid_action" });
     // Create a dedicated import job; never claim a preexisting generation job.
-    const { data: job, error: jobError } = await admin.from("mv_ytc_jobs")
-      .insert({ user_id: user.id, prompt: "Importação Android YouTube Create", images: [], status: "preparing" })
+    const { data: job, error: jobError } = await admin.from("mv_ytc_imports")
+      .insert({ user_id: user.id, status: "awaiting_upload", prompt: null, images: [] })
       .select("id").single();
     if (jobError || !job) return json(500, { error: "job_creation_failed" });
     const secret = token();
@@ -36,7 +36,7 @@ Deno.serve(async (req) => {
       job_id: job.id, user_id: user.id, token_hash: await hash(secret), expires_at: expiresAt,
     });
     if (ticketError) {
-      await admin.from("mv_ytc_jobs").delete().eq("id", job.id).eq("user_id", user.id);
+      await admin.from("mv_ytc_imports").delete().eq("id", job.id).eq("user_id", user.id);
       return json(500, { error: "ticket_creation_failed" });
     }
     return json(200, { ok: true, job_id: job.id, upload_token: secret, expires_at: expiresAt });
@@ -50,9 +50,9 @@ Deno.serve(async (req) => {
     .eq("job_id", jobId).eq("token_hash", await hash(secret)).maybeSingle();
   if (ticketError || !ticket || ticket.consumed_at || Date.parse(ticket.expires_at) <= Date.now())
     return json(401, { error: "ticket_expired_or_invalid" });
-  const { data: job } = await admin.from("mv_ytc_jobs")
-    .select("id,user_id,status,video_path,cancel_requested").eq("id", jobId).eq("user_id", ticket.user_id).maybeSingle();
-  if (!job || job.video_path || job.cancel_requested || job.status !== "preparing")
+  const { data: job } = await admin.from("mv_ytc_imports")
+    .select("id,user_id,status,video_path").eq("id", jobId).eq("user_id", ticket.user_id).maybeSingle();
+  if (!job || job.video_path || job.status !== "awaiting_upload")
     return json(409, { error: "job_not_ready_for_upload" });
   if (Number(req.headers.get("content-length") || 0) > MAX_BYTES) return json(413, { error: "file_too_large" });
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -67,11 +67,9 @@ Deno.serve(async (req) => {
   const { error: uploadError } = await admin.storage.from("mv-story-clips")
     .upload(path, bytes, { contentType: "video/mp4", upsert: false });
   if (uploadError) return json(502, { error: "storage_upload_failed_issue_new_ticket" });
-  const { data: updated, error: updateError } = await admin.from("mv_ytc_jobs")
-    .update({ video_path: path, video_size: bytes.length, status: "completed", progress: 100,
-      progress_is_estimate: false, completed_at: new Date().toISOString() })
-    .eq("id", jobId).eq("user_id", ticket.user_id).eq("status", "preparing").is("video_path", null)
-    .eq("cancel_requested", false).select("id").maybeSingle();
+  const { data: updated, error: updateError } = await admin.from("mv_ytc_imports")
+    .update({ video_path: path, video_size: bytes.length, status: "completed", completed_at: new Date().toISOString() })
+    .eq("id", jobId).eq("user_id", ticket.user_id).eq("status", "awaiting_upload").is("video_path", null).select("id").maybeSingle();
   if (updateError || !updated) {
     await admin.storage.from("mv-story-clips").remove([path]);
     return json(409, { error: "job_update_conflict_issue_new_ticket" });
