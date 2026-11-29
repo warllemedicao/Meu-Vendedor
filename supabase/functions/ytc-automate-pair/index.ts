@@ -23,8 +23,8 @@ Deno.serve(async (req) => {
     const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: { user }, error: authError } = await auth.auth.getUser(bearer);
     if (authError || !user || user.is_anonymous) return json(401, { error: "invalid_user_token" });
-    const body = await req.json().catch(() => null);
-    if (body?.action !== "issue") return json(400, { error: "invalid_action" });
+    const body: unknown = await req.json().catch(() => null);
+    if (!body || typeof body !== "object" || !("action" in body) || body.action !== "issue") return json(400, { error: "invalid_action" });
     // Create a dedicated import job; never claim a preexisting generation job.
     const { data: job, error: jobError } = await admin.from("mv_ytc_jobs")
       .insert({ user_id: user.id, prompt: "Importação Android YouTube Create", images: [], status: "preparing" })
