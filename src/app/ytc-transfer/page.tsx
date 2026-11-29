@@ -33,7 +33,7 @@ export default function YouTubeCreateAndroidTransferPage() {
     setVideoUrls(urls);
   }, [user]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { const timeout = setTimeout(() => { void refresh(); }, 0); return () => clearTimeout(timeout); }, [refresh]);
 
   async function issue() {
     const supabase = getSupabase();
