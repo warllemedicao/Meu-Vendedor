@@ -3,7 +3,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-ytc-job-id, x-ytc-upload-token", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-ytc-job-id, x-ytc-upload-token, x-ytc-device-key", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, "0")).join("");
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x => x.toString(16).padStart(2, "0")).join("");
@@ -19,6 +19,14 @@ Deno.serve(async (req) => {
   const type = req.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (req.method === "GET") {
     const target = new URL(req.url);
+    const deviceKey = req.headers.get("x-ytc-device-key")?.trim();
+    if (deviceKey) {
+      if (!/^[0-9a-f]{64}$/i.test(deviceKey)) return json(401,{error:"invalid_device_key"});
+      const {data:device}=await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
+      if (!device) return json(401,{error:"device_not_authorized"});
+      const {data:pending}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).neq("prompt","").order("created_at",{ascending:true}).limit(1).maybeSingle();
+      return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending?.images??[]});
+    }
     const jobId = target.searchParams.get("job_id");
     const secret = req.headers.get("x-ytc-upload-token");
     if (!jobId || !UUID.test(jobId) || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return json(401, { error: "invalid_credentials" });
@@ -47,7 +55,7 @@ Deno.serve(async (req) => {
       const { data: revoked } = await admin.from("mv_ytc_devices").update({revoked_at:new Date().toISOString()}).eq("id",id).eq("user_id",user.id).is("revoked_at",null).select("id").maybeSingle();
       return revoked ? json(200,{ok:true}) : json(404,{error:"device_not_found"});
     }
-    if (body.action !== "issue") return json(400,{error:"invalid_action"});
+    if (body.action !== "issue" && body.action !== "prepare") return json(400,{error:"invalid_action"});
     const payload = body as { prompt?: unknown; images?: unknown };
     const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
     const images = payload.images === undefined ? [] : payload.images;
@@ -57,6 +65,7 @@ Deno.serve(async (req) => {
       .insert({ user_id: user.id, status: "awaiting_upload", prompt, images })
       .select("id").single();
     if (jobError || !job) return json(500, { error: "job_creation_failed" });
+    if (body.action === "prepare") return json(200,{ok:true,job_id:job.id});
     const secret = token();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const { error: ticketError } = await admin.from("mv_ytc_upload_tickets").insert({
@@ -80,9 +89,8 @@ Deno.serve(async (req) => {
     if (!device) return json(401,{error:"device_not_authorized"});
     deviceMode = true;
     // A pending import may contain the prompt/images prepared by Meu Vendedor.
-    const {data: pending} = await admin.from("mv_ytc_imports").select("id").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:true}).limit(1).maybeSingle();
-    if (pending) jobId = pending.id;
-    else {
+    if (jobId && !UUID.test(jobId)) return json(400,{error:"invalid_job_id"});
+    if (!jobId) {
       const {data: created,error} = await admin.from("mv_ytc_imports").insert({user_id:device.user_id,status:"awaiting_upload"}).select("id").single();
       if (error || !created) return json(500,{error:"import_creation_failed"});
       jobId = created.id;
