@@ -1,0 +1,1 @@
+alter table public.mv_ytc_upload_tickets drop constraint if exists mv_ytc_upload_tickets_job_id_fkey; alter table public.mv_ytc_upload_tickets add constraint mv_ytc_upload_tickets_job_id_fkey foreign key (job_id) references public.mv_ytc_imports(id) on delete cascade;
