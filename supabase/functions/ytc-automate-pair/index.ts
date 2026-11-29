@@ -24,7 +24,9 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f]{64}$/i.test(deviceKey)) return json(401,{error:"invalid_device_key"});
       const {data:device}=await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
       if (!device) return json(401,{error:"device_not_authorized"});
-      const {data:pending}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).neq("prompt","").order("created_at",{ascending:true}).limit(1).maybeSingle();
+      const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:true}).limit(20);
+      if (pendingError) return json(500,{error:"pending_query_failed"});
+      const pending = pendingRows?.find(row => typeof row.prompt === "string" && row.prompt.trim().length > 0);
       return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending?.images??[]});
     }
     const jobId = target.searchParams.get("job_id");
