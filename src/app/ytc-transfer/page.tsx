@@ -10,7 +10,7 @@ const URL = "https://jzchlrvxdaffnrgbvabv.supabase.co/functions/v1/ytc-automate-
 
 export default function YouTubeCreateAndroidTransferPage() {
   const { user, loading } = useAuth();
-  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [deviceKey, setDeviceKey] = useState("");\n  const [deviceId, setDeviceId] = useState("");\n  const [ticket, setTicket] = useState<Ticket | null>(null);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [imageLinks, setImageLinks] = useState(["", "", ""]);
@@ -37,6 +37,28 @@ export default function YouTubeCreateAndroidTransferPage() {
 
   useEffect(() => { const timeout = setTimeout(() => { void refresh(); }, 0); return () => clearTimeout(timeout); }, [refresh]);
 
+  async function registerDevice() {
+    const supabase = getSupabase();
+    if (!supabase || !user) return;
+    setBusy(true); setError("");
+    try {
+      const {data,error: invokeError} = await supabase.functions.invoke("ytc-automate-pair",{body:{action:"device_create"}});
+      if (invokeError || !data?.device_key || !data?.device_id) throw new Error(data?.error || invokeError?.message || "Falha no cadastro do dispositivo");
+      setDeviceKey(data.device_key); setDeviceId(data.device_id);
+    } catch (e) { setError(e instanceof Error ? e.message : "Erro ao cadastrar dispositivo"); }
+    finally {setBusy(false);}
+  }
+  async function revokeDevice() {
+    const supabase = getSupabase();
+    if (!supabase || !deviceId) return;
+    setBusy(true); setError("");
+    try {
+      const {data,error: invokeError} = await supabase.functions.invoke("ytc-automate-pair",{body:{action:"device_revoke",device_id:deviceId}});
+      if (invokeError || !data?.ok) throw new Error(data?.error || invokeError?.message || "Falha ao revogar");
+      setDeviceKey("");setDeviceId("");
+    } catch (e) {setError(e instanceof Error ? e.message : "Erro ao revogar");}
+    finally {setBusy(false);}
+  }
   async function issue() {
     const supabase = getSupabase();
     if (!supabase || !user) return;
@@ -59,6 +81,19 @@ export default function YouTubeCreateAndroidTransferPage() {
     <main className="mx-auto max-w-2xl space-y-5 p-5">
       <h1 className="text-xl font-semibold">YouTube Create — Teste</h1>
       <p>Use a automação que já encontra o vídeo mais recente em Download. Esta autorização dura 30 minutos e serve para um único envio.</p>
+      <section className="space-y-3 rounded-lg border p-4">
+        <h2 className="font-semibold">Automate — configuração permanente</h2>
+        <p className="text-sm">Cadastre este Android uma única vez. A credencial ficará fixa no bloco HTTP; o servidor cria e associa cada importação automaticamente. Guarde a chave com segurança: ela aparece somente neste cadastro.</p>
+        <button disabled={busy} className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50" onClick={() => void registerDevice()}>Cadastrar dispositivo Automate</button>
+        {deviceKey && <div className="space-y-2">
+          <p className="text-sm font-semibold">Request URL (fixa):</p><pre className="break-all rounded bg-gray-100 p-2 text-xs text-black">{URL}</pre>
+          <p className="text-sm font-semibold">Request headers (fx):</p>
+          <pre className="break-all whitespace-pre-wrap rounded bg-gray-100 p-2 text-xs text-black">{JSON.stringify({"x-ytc-device-key":deviceKey})}</pre>
+          <button className="rounded border px-3 py-1" onClick={() => void copy(JSON.stringify({"x-ytc-device-key":deviceKey}))}>Copiar headers permanentes</button>
+          <p className="text-sm">Mantenha POST, video/mp4 e Request content path (fx): videoSelecionado. Não use os headers temporários anteriores.</p>
+          <button disabled={busy} className="rounded border border-red-500 px-3 py-1 text-red-600" onClick={() => void revokeDevice()}>Revogar este dispositivo</button>
+        </div>}
+      </section>
       <section className="space-y-2 rounded-lg border p-3"><h2 className="font-semibold">Próxima etapa: prompt e imagens para o Automate</h2><p className="text-sm">Campos opcionais para preparar o próximo teste. Por enquanto, o envio automático do prompt e das imagens ao Android ainda não está ativado.</p><textarea className="w-full rounded border p-2 text-black" rows={3} placeholder="Prompt (opcional)" value={prompt} onChange={e => setPrompt(e.target.value)} />{imageLinks.map((value,i) => <input key={i} className="w-full rounded border p-2 text-black" placeholder={`URL HTTPS da imagem ${i+1} (opcional)`} value={value} onChange={e => setImageLinks(prev => prev.map((v,j) => j === i ? e.target.value : v))} />)}</section>
       <button className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void issue()}>
         {busy ? "Preparando…" : "Criar autorização de envio"}
