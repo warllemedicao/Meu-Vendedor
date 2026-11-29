@@ -39,7 +39,7 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f]{64}$/i.test(deviceKey)) return json(401,{error:"invalid_device_key"});
       const {data:device}=await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
       if (!device) return json(401,{error:"device_not_authorized"});
-      const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:true}).limit(20);
+      const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:false}).limit(20);
       if (pendingError) return json(500,{error:"pending_query_failed"});
       const pending = pendingRows?.find(row => typeof row.prompt === "string" && row.prompt.trim().length > 0);
       try { return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending ? await resolveImages(admin,device.user_id,pending.images) : []}); } catch { return json(500,{error:"image_link_generation_failed"}); }
