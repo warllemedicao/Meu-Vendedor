@@ -35,7 +35,19 @@ Deno.serve(async (req) => {
     const { data: { user }, error: authError } = await auth.auth.getUser(bearer);
     if (authError || !user || user.is_anonymous) return json(401, { error: "invalid_user_token" });
     const body: unknown = await req.json().catch(() => null);
-    if (!body || typeof body !== "object" || !("action" in body) || body.action !== "issue") return json(400, { error: "invalid_action" });
+    if (!body || typeof body !== "object" || !("action" in body)) return json(400, { error: "invalid_action" });
+    if (body.action === "device_create") {
+      const secret = token();
+      const { data: device, error } = await admin.from("mv_ytc_devices").insert({ user_id: user.id, key_hash: await hash(secret) }).select("id").single();
+      return error || !device ? json(500,{error:"device_creation_failed"}) : json(200,{ok:true,device_id:device.id,device_key:secret});
+    }
+    if (body.action === "device_revoke") {
+      const id = "device_id" in body ? body.device_id : null;
+      if (typeof id !== "string" || !UUID.test(id)) return json(400,{error:"invalid_device_id"});
+      const { data: revoked } = await admin.from("mv_ytc_devices").update({revoked_at:new Date().toISOString()}).eq("id",id).eq("user_id",user.id).is("revoked_at",null).select("id").maybeSingle();
+      return revoked ? json(200,{ok:true}) : json(404,{error:"device_not_found"});
+    }
+    if (body.action !== "issue") return json(400,{error:"invalid_action"});
     const payload = body as { prompt?: unknown; images?: unknown };
     const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
     const images = payload.images === undefined ? [] : payload.images;
@@ -57,16 +69,36 @@ Deno.serve(async (req) => {
     return json(200, { ok: true, job_id: job.id, upload_token: secret, expires_at: expiresAt });
   }
   if (type !== "video/mp4") return json(415, { error: "mp4_required" });
-  const jobId = req.headers.get("x-ytc-job-id")?.trim();
+  const deviceKey = req.headers.get("x-ytc-device-key")?.trim();
+  let jobId = req.headers.get("x-ytc-job-id")?.trim();
   const secret = req.headers.get("x-ytc-upload-token")?.trim();
-  if (!jobId || !UUID.test(jobId) || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return json(401, { error: "invalid_upload_credentials" });
-  const { data: ticket, error: ticketError } = await admin.from("mv_ytc_upload_tickets")
-    .select("id,user_id,job_id,expires_at,consumed_at")
-    .eq("job_id", jobId).eq("token_hash", await hash(secret)).maybeSingle();
-  if (ticketError || !ticket || ticket.consumed_at || Date.parse(ticket.expires_at) <= Date.now())
-    return json(401, { error: "ticket_expired_or_invalid" });
+  let ticket: {id:string;user_id:string;job_id:string;expires_at:string;consumed_at:string|null} | null = null;
+  let deviceMode = false;
+  if (deviceKey) {
+    if (!/^[0-9a-f]{64}$/i.test(deviceKey)) return json(401,{error:"invalid_device_key"});
+    const {data: device} = await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
+    if (!device) return json(401,{error:"device_not_authorized"});
+    deviceMode = true;
+    // A pending import may contain the prompt/images prepared by Meu Vendedor.
+    const {data: pending} = await admin.from("mv_ytc_imports").select("id").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:true}).limit(1).maybeSingle();
+    if (pending) jobId = pending.id;
+    else {
+      const {data: created,error} = await admin.from("mv_ytc_imports").insert({user_id:device.user_id,status:"awaiting_upload"}).select("id").single();
+      if (error || !created) return json(500,{error:"import_creation_failed"});
+      jobId = created.id;
+    }
+    ticket = {id:"",user_id:device.user_id,job_id:jobId!,expires_at:new Date(Date.now()+60000).toISOString(),consumed_at:null};
+  } else {
+    if (!jobId || !UUID.test(jobId) || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return json(401, { error: "invalid_upload_credentials" });
+    const { data: found, error: ticketError } = await admin.from("mv_ytc_upload_tickets")
+      .select("id,user_id,job_id,expires_at,consumed_at")
+      .eq("job_id", jobId).eq("token_hash", await hash(secret)).maybeSingle();
+    if (ticketError || !found || found.consumed_at || Date.parse(found.expires_at) <= Date.now())
+      return json(401, { error: "ticket_expired_or_invalid" });
+    ticket = found;
+  }
   const { data: job } = await admin.from("mv_ytc_imports")
-    .select("id,user_id,status,video_path").eq("id", jobId).eq("user_id", ticket.user_id).maybeSingle();
+    .select("id,user_id,status,video_path").eq("id", jobId).eq("user_id", ticket!.user_id).maybeSingle();
   if (!job || job.video_path || job.status !== "awaiting_upload")
     return json(409, { error: "job_not_ready_for_upload" });
   if (Number(req.headers.get("content-length") || 0) > MAX_BYTES) return json(413, { error: "file_too_large" });
@@ -74,17 +106,17 @@ Deno.serve(async (req) => {
   if (bytes.length < 12 || bytes.length > MAX_BYTES) return json(413, { error: "invalid_file_size" });
   if (String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp") return json(415, { error: "invalid_mp4_signature" });
   // Atomic claim prevents concurrent replay of a one-time ticket.
-  const { data: claimed } = await admin.from("mv_ytc_upload_tickets")
+  const { data: claimed } = deviceMode ? { data: {id:"device"} } : await admin.from("mv_ytc_upload_tickets")
     .update({ consumed_at: new Date().toISOString() }).eq("id", ticket.id).is("consumed_at", null)
     .gt("expires_at", new Date().toISOString()).select("id").maybeSingle();
   if (!claimed) return json(409, { error: "ticket_already_used" });
-  const path = `${ticket.user_id}/youtube-create/${jobId}/${crypto.randomUUID()}.mp4`;
+  const path = `${ticket!.user_id}/youtube-create/${jobId}/${crypto.randomUUID()}.mp4`;
   const { error: uploadError } = await admin.storage.from("mv-story-clips")
     .upload(path, bytes, { contentType: "video/mp4", upsert: false });
   if (uploadError) return json(502, { error: "storage_upload_failed_issue_new_ticket" });
   const { data: updated, error: updateError } = await admin.from("mv_ytc_imports")
     .update({ video_path: path, video_size: bytes.length, status: "completed", completed_at: new Date().toISOString() })
-    .eq("id", jobId).eq("user_id", ticket.user_id).eq("status", "awaiting_upload").is("video_path", null).select("id").maybeSingle();
+    .eq("id", jobId).eq("user_id", ticket!.user_id).eq("status", "awaiting_upload").is("video_path", null).select("id").maybeSingle();
   if (updateError || !updated) {
     await admin.storage.from("mv-story-clips").remove([path]);
     return json(409, { error: "job_update_conflict_issue_new_ticket" });
