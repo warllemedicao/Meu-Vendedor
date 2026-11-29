@@ -19,7 +19,7 @@ export function YouTubeCreateAutomateSettings() {
     if (error) setError("Não foi possível consultar os dispositivos cadastrados.");
     else setDevices((data||[]) as Device[]);
   },[user]);
-  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{const timer=setTimeout(()=>{void refresh();},0);return ()=>clearTimeout(timer);},[refresh]);
   async function action(kind:"device_create"|"device_revoke",id?:string) {
     const client=getSupabase();
     if (!client || !user) return;
