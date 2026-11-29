@@ -10,7 +10,9 @@ const URL = "https://jzchlrvxdaffnrgbvabv.supabase.co/functions/v1/ytc-automate-
 
 export default function YouTubeCreateAndroidTransferPage() {
   const { user, loading } = useAuth();
-  const [deviceKey, setDeviceKey] = useState("");\n  const [deviceId, setDeviceId] = useState("");\n  const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [deviceKey, setDeviceKey] = useState("");
+  const [deviceId, setDeviceId] = useState("");
+  const [ticket, setTicket] = useState<Ticket | null>(null);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [imageLinks, setImageLinks] = useState(["", "", ""]);
