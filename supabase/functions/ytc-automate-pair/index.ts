@@ -3,20 +3,31 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-ytc-job-id, x-ytc-upload-token", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-ytc-job-id, x-ytc-upload-token", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" };
 const json = (status: number, body: Record<string, unknown>) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, "0")).join("");
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x => x.toString(16).padStart(2, "0")).join("");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
+  if (req.method !== "POST" && req.method !== "GET") return json(405, { error: "method_not_allowed" });
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
   const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anon || !service) return json(503, { error: "server_not_configured" });
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
   const type = req.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (req.method === "GET") {
+    const target = new URL(req.url);
+    const jobId = target.searchParams.get("job_id");
+    const secret = req.headers.get("x-ytc-upload-token");
+    if (!jobId || !UUID.test(jobId) || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return json(401, { error: "invalid_credentials" });
+    const { data: ticket } = await admin.from("mv_ytc_upload_tickets").select("user_id,expires_at,consumed_at").eq("job_id",jobId).eq("token_hash",await hash(secret)).maybeSingle();
+    if (!ticket || ticket.consumed_at || Date.parse(ticket.expires_at) <= Date.now()) return json(401,{error:"ticket_expired_or_invalid"});
+    const { data: job } = await admin.from("mv_ytc_imports").select("prompt,images,status").eq("id",jobId).eq("user_id",ticket.user_id).maybeSingle();
+    if (!job) return json(404,{error:"import_not_found"});
+    return json(200,{ok:true,job_id:jobId,prompt:job.prompt || "",images:job.images || [],status:job.status});
+  }
   if (type === "application/json") {
     const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!bearer) return json(401, { error: "missing_user_token" });
@@ -25,9 +36,13 @@ Deno.serve(async (req) => {
     if (authError || !user || user.is_anonymous) return json(401, { error: "invalid_user_token" });
     const body: unknown = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || !("action" in body) || body.action !== "issue") return json(400, { error: "invalid_action" });
-    // Create a dedicated import job; never claim a preexisting generation job.
+    const payload = body as { prompt?: unknown; images?: unknown };
+    const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
+    const images = payload.images === undefined ? [] : payload.images;
+    if (prompt.length > 9000 || !Array.isArray(images) || images.length > 3 || !images.every(x => typeof x === "string" && /^https:\/\//.test(x) && x.length <= 2000)) return json(400,{error:"invalid_prompt_or_images"});
+    // Separate import job; optional prompt/image URLs prepare future Automate delivery.
     const { data: job, error: jobError } = await admin.from("mv_ytc_imports")
-      .insert({ user_id: user.id, status: "awaiting_upload", prompt: null, images: [] })
+      .insert({ user_id: user.id, status: "awaiting_upload", prompt, images })
       .select("id").single();
     if (jobError || !job) return json(500, { error: "job_creation_failed" });
     const secret = token();
