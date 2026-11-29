@@ -61,6 +61,17 @@ export default function YouTubeCreateAndroidTransferPage() {
     } catch (e) {setError(e instanceof Error ? e.message : "Erro ao revogar");}
     finally {setBusy(false);}
   }
+  async function prepareForAutomate() {
+    const supabase = getSupabase();
+    if (!supabase || !user) return;
+    setBusy(true); setError("");
+    try {
+      const {data,error:invokeError} = await supabase.functions.invoke("ytc-automate-pair",{body:{action:"prepare",prompt,images:imageLinks.map(x=>x.trim()).filter(Boolean)}});
+      if (invokeError || !data?.job_id) throw new Error(data?.error || invokeError?.message || "Falha ao preparar");
+      await refresh();
+    } catch(e) {setError(e instanceof Error?e.message:"Falha ao preparar envio");}
+    finally {setBusy(false);}
+  }
   async function issue() {
     const supabase = getSupabase();
     if (!supabase || !user) return;
@@ -96,7 +107,7 @@ export default function YouTubeCreateAndroidTransferPage() {
           <button disabled={busy} className="rounded border border-red-500 px-3 py-1 text-red-600" onClick={() => void revokeDevice()}>Revogar este dispositivo</button>
         </div>}
       </section>
-      <section className="space-y-2 rounded-lg border p-3"><h2 className="font-semibold">Próxima etapa: prompt e imagens para o Automate</h2><p className="text-sm">Campos opcionais para preparar o próximo teste. Por enquanto, o envio automático do prompt e das imagens ao Android ainda não está ativado.</p><textarea className="w-full rounded border p-2 text-black" rows={3} placeholder="Prompt (opcional)" value={prompt} onChange={e => setPrompt(e.target.value)} />{imageLinks.map((value,i) => <input key={i} className="w-full rounded border p-2 text-black" placeholder={`URL HTTPS da imagem ${i+1} (opcional)`} value={value} onChange={e => setImageLinks(prev => prev.map((v,j) => j === i ? e.target.value : v))} />)}</section>
+      <section className="space-y-2 rounded-lg border p-3"><h2 className="font-semibold">Próxima etapa: prompt e imagens para o Automate</h2><p className="text-sm">Prepare um prompt e até três URLs HTTPS de imagens. O Android poderá consultar a próxima tarefa com a chave permanente.</p><textarea className="w-full rounded border p-2 text-black" rows={3} placeholder="Prompt (opcional)" value={prompt} onChange={e => setPrompt(e.target.value)} />{imageLinks.map((value,i) => <input key={i} className="w-full rounded border p-2 text-black" placeholder={`URL HTTPS da imagem ${i+1} (opcional)`} value={value} onChange={e => setImageLinks(prev => prev.map((v,j) => j === i ? e.target.value : v))} />)}<button className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50" disabled={busy || !prompt.trim()} onClick={() => void prepareForAutomate()}>Enviar tarefa ao Automate</button></section>
       <button className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void issue()}>
         {busy ? "Preparando…" : "Criar autorização de envio"}
       </button>
