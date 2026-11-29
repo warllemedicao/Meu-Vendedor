@@ -53,6 +53,14 @@ export function YouTubeCreateAutomateSettings() {
         <button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>void navigator.clipboard.writeText(headers).catch(()=>setError("Não foi possível copiar. Copie os headers manualmente."))}>Copiar headers permanentes</button>
         <p className="text-xs text-muted">Automate: POST · video/mp4 · Request content path (fx): videoSelecionado. Não compartilhe esta chave.</p>
       </div>}
+      <div className="space-y-2 rounded border p-3 text-sm">
+        <h3 className="font-semibold">Receber prompt e imagens no Android</h3>
+        <p>Na página YouTube Create — Teste, prepare o prompt e até três URLs HTTPS de imagens e clique em Enviar tarefa ao Automate.</p>
+        <p>Adicione ao fluxo Android um bloco HTTP request com método GET, URL fixa abaixo e o mesmo header x-ytc-device-key já cadastrado:</p>
+        <pre className="break-all whitespace-pre-wrap rounded bg-gray-100 p-2 text-xs text-black">{URL}</pre>
+        <p>A resposta JSON contém available, job_id, prompt e images. Quando available for true, use prompt e images no YouTube Create. No POST do MP4, envie também x-ytc-job-id com o job_id recebido para associar corretamente o vídeo.</p>
+        <p>O Automate precisa ser configurado para consultar e interpretar esses campos; apenas cadastrar a chave não inicia o fluxo automaticamente.</p>
+      </div>
       <h3 className="text-sm font-semibold">Dispositivos cadastrados</h3>
       {devices.length===0&&<p className="text-sm text-muted">Nenhum dispositivo cadastrado.</p>}
       {devices.map(d=><div key={d.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-sm">
