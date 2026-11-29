@@ -16,6 +16,8 @@ export default function YouTubeCreateAndroidTransferPage() {
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [imageLinks, setImageLinks] = useState(["", "", ""]);
+  const [uploadedNames, setUploadedNames] = useState(["", "", ""]);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [jobs, setJobs] = useState<Imported[]>([]);
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
@@ -60,6 +62,29 @@ export default function YouTubeCreateAndroidTransferPage() {
       setDeviceKey("");setDeviceId("");
     } catch (e) {setError(e instanceof Error ? e.message : "Erro ao revogar");}
     finally {setBusy(false);}
+  }
+  async function uploadImages(files: FileList | null) {
+    if (!files?.length || !user) return;
+    if (files.length > 3) { setError("Selecione no máximo três imagens."); return; }
+    const supabase = getSupabase();
+    if (!supabase) return;
+    setUploading(true); setError("");
+    try {
+      const paths: string[] = [];
+      const names: string[] = [];
+      for (const file of Array.from(files)) {
+        if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) throw new Error("Use imagens JPG, PNG ou WebP de até 10 MB.");
+        const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+        const path = `${user.id}/youtube-create/references/${crypto.randomUUID()}.${ext}`;
+        const {error:uploadError} = await supabase.storage.from("mv-ytc").upload(path,file,{contentType:file.type,upsert:false});
+        if (uploadError) throw new Error(uploadError.message);
+        paths.push(`storage:mv-ytc/${path}`);
+        names.push(file.name);
+      }
+      setImageLinks([...paths,...Array(3-paths.length).fill("")]);
+      setUploadedNames([...names,...Array(3-names.length).fill("")]);
+    } catch(e) {setError(e instanceof Error?e.message:"Falha no upload das imagens");}
+    finally {setUploading(false);}
   }
   async function prepareForAutomate() {
     const supabase = getSupabase();
@@ -107,7 +132,7 @@ export default function YouTubeCreateAndroidTransferPage() {
           <button disabled={busy} className="rounded border border-red-500 px-3 py-1 text-red-600" onClick={() => void revokeDevice()}>Revogar este dispositivo</button>
         </div>}
       </section>
-      <section className="space-y-2 rounded-lg border p-3"><h2 className="font-semibold">Próxima etapa: prompt e imagens para o Automate</h2><p className="text-sm">Prepare um prompt e até três URLs HTTPS de imagens. O Android poderá consultar a próxima tarefa com a chave permanente.</p><textarea className="w-full rounded border p-2 text-black" rows={3} placeholder="Prompt (opcional)" value={prompt} onChange={e => setPrompt(e.target.value)} />{imageLinks.map((value,i) => <input key={i} className="w-full rounded border p-2 text-black" placeholder={`URL HTTPS da imagem ${i+1} (opcional)`} value={value} onChange={e => setImageLinks(prev => prev.map((v,j) => j === i ? e.target.value : v))} />)}<button className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50" disabled={busy || !prompt.trim()} onClick={() => void prepareForAutomate()}>Enviar tarefa ao Automate</button></section>
+      <section className="space-y-2 rounded-lg border p-3"><h2 className="font-semibold">Próxima etapa: prompt e imagens para o Automate</h2><p className="text-sm">Selecione até três imagens JPG, PNG ou WebP (até 10 MB cada). Elas serão guardadas privadamente no Supabase e receberão links temporários quando o Android consultar a tarefa. Também é possível colar URLs HTTPS.</p><textarea className="w-full rounded border p-2 text-black" rows={3} placeholder="Prompt (opcional)" value={prompt} onChange={e => setPrompt(e.target.value)} /><label className="block text-sm font-semibold" htmlFor="ytc-image-upload">Selecionar imagens (até 3)</label><input id="ytc-image-upload" type="file" accept="image/jpeg,image/png,image/webp" multiple disabled={uploading || busy} onChange={e => {void uploadImages(e.target.files); e.target.value="";}} className="block w-full text-sm" />{uploading && <p role="status">Enviando imagens ao Supabase…</p>}{uploadedNames.some(Boolean) && <p className="text-sm">Imagens enviadas: {uploadedNames.filter(Boolean).join(", ")}</p>}{imageLinks.map((value,i) => <input key={i} className="w-full rounded border p-2 text-black" placeholder={`URL HTTPS da imagem ${i+1} (opcional)`} value={value} onChange={e => setImageLinks(prev => prev.map((v,j) => j === i ? e.target.value : v))} />)}<button className="rounded bg-blue-600 px-3 py-2 text-white disabled:opacity-50" disabled={busy || uploading || !prompt.trim()} onClick={() => void prepareForAutomate()}>Enviar tarefa ao Automate</button></section>
       <button className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void issue()}>
         {busy ? "Preparando…" : "Criar autorização de envio"}
       </button>
