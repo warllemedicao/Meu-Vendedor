@@ -1,7 +1,8 @@
--- One-time short-lived Android upload credentials; only the service-role Edge Function can access this table.
+-- Android upload tickets: isolated from optional YouTube Create jobs schema during test bootstrap.
+-- The Edge Function validates job ownership and existence before accepting an upload.
 create table if not exists public.mv_ytc_upload_tickets (
  id uuid primary key default gen_random_uuid(),
- job_id uuid not null references public.mv_ytc_jobs(id) on delete cascade,
+ job_id uuid not null,
  user_id uuid not null references auth.users(id) on delete cascade,
  token_hash text not null unique,
  expires_at timestamptz not null,
