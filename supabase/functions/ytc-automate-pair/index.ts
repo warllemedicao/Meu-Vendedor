@@ -41,6 +41,12 @@ Deno.serve(async (req) => {
       if (!device) return json(401,{error:"device_not_authorized"});
       const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:false}).limit(20);
       if (pendingError) return json(500,{error:"pending_query_failed"});
+      // A listener may check for work without taking it away from the trained robot.
+      // Only the original robot uses the default GET, which atomically claims the task.
+      if (target.searchParams.get("peek") === "1") {
+        const available = (pendingRows || []).some(row => typeof row.prompt === "string" && row.prompt.trim().length > 0);
+        return json(200,{ok:true,available});
+      }
       // Claim the task atomically before telling the listener to start the trained flow.
       // A second poll must never start the same job again.
       for (const pending of pendingRows || []) {
