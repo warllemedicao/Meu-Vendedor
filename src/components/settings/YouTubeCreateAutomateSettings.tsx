@@ -42,6 +42,7 @@ export function YouTubeCreateAutomateSettings() {
   const headers=credential?JSON.stringify({"x-ytc-device-key":credential.key}):"";
   return <section className="mt-6 max-w-lg space-y-3 rounded-xl border border-border bg-surface p-5">
     <h2 className="font-semibold">YouTube Create · Android Automate</h2>
+    <a href="/ytc-transfer/" className="inline-flex rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white">Abrir teste: prompt e imagens</a>
     <p className="text-sm text-muted">Configure o envio permanente de vídeos MP4. Cadastre o Android uma vez e substitua os headers temporários do bloco HTTP request. O identificador do vídeo é definido automaticamente pelo servidor.</p>
     {!user?<p className="text-sm">Entre na sua conta para cadastrar um dispositivo.</p>:<>
       <button type="button" disabled={busy} onClick={()=>void action("device_create")} className="rounded-lg bg-blue-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Cadastrar dispositivo Android</button>
