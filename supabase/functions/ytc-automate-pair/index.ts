@@ -41,8 +41,20 @@ Deno.serve(async (req) => {
       if (!device) return json(401,{error:"device_not_authorized"});
       const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:false}).limit(20);
       if (pendingError) return json(500,{error:"pending_query_failed"});
-      const pending = pendingRows?.find(row => typeof row.prompt === "string" && row.prompt.trim().length > 0);
-      try { return json(200,{ok:true,available:!!pending,job_id:pending?.id??null,prompt:pending?.prompt??"",images:pending ? await resolveImages(admin,device.user_id,pending.images) : []}); } catch { return json(500,{error:"image_link_generation_failed"}); }
+      // Claim the task atomically before telling the listener to start the trained flow.
+      // A second poll must never start the same job again.
+      for (const pending of pendingRows || []) {
+        if (typeof pending.prompt !== "string" || !pending.prompt.trim()) continue;
+        let images: string[];
+        try { images = await resolveImages(admin, device.user_id, pending.images); }
+        catch { return json(500,{error:"image_link_generation_failed"}); }
+        const {data: claimed,error:claimError} = await admin.from("mv_ytc_imports")
+          .update({status:"processing"}).eq("id",pending.id).eq("user_id",device.user_id)
+          .eq("status","awaiting_upload").is("video_path",null).select("id").maybeSingle();
+        if (claimError) return json(500,{error:"task_claim_failed"});
+        if (claimed) return json(200,{ok:true,available:true,job_id:pending.id,prompt:pending.prompt,images});
+      }
+      return json(200,{ok:true,available:false,job_id:null,prompt:"",images:[]});
     }
     const jobId = target.searchParams.get("job_id");
     const secret = req.headers.get("x-ytc-upload-token");
@@ -124,7 +136,7 @@ Deno.serve(async (req) => {
   }
   const { data: job } = await admin.from("mv_ytc_imports")
     .select("id,user_id,status,video_path").eq("id", jobId).eq("user_id", ticket!.user_id).maybeSingle();
-  if (!job || job.video_path || job.status !== "awaiting_upload")
+  if (!job || job.video_path || !(deviceMode ? ["awaiting_upload","processing"].includes(job.status) : job.status === "awaiting_upload"))
     return json(409, { error: "job_not_ready_for_upload" });
   if (Number(req.headers.get("content-length") || 0) > MAX_BYTES) return json(413, { error: "file_too_large" });
   const bytes = new Uint8Array(await req.arrayBuffer());
@@ -141,7 +153,7 @@ Deno.serve(async (req) => {
   if (uploadError) return json(502, { error: "storage_upload_failed_issue_new_ticket" });
   const { data: updated, error: updateError } = await admin.from("mv_ytc_imports")
     .update({ video_path: path, video_size: bytes.length, status: "completed", completed_at: new Date().toISOString() })
-    .eq("id", jobId).eq("user_id", ticket!.user_id).eq("status", "awaiting_upload").is("video_path", null).select("id").maybeSingle();
+    .eq("id", jobId).eq("user_id", ticket!.user_id).eq("status", job.status).is("video_path", null).select("id").maybeSingle();
   if (updateError || !updated) {
     await admin.storage.from("mv-story-clips").remove([path]);
     return json(409, { error: "job_update_conflict_issue_new_ticket" });
