@@ -3,7 +3,6 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { catalogProducts } from "./catalog";
-import { MercadoLivreConnection } from "./MercadoLivreConnection";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pageSize = 24;
@@ -36,12 +35,7 @@ export function MercadoLivreWorkspace() {
       <Image src="/mercado-livre/logo.png" alt="Mercado Livre" width={134} height={34} />
     </div>
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <h2 className="text-lg font-semibold">Central de Afiliados</h2>
-      <MercadoLivreConnection />
-    </section>
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
-      <p className="text-sm text-muted">A atualização automática está desativada. Pesquise ofertas e gere seus links na Central de Afiliados.</p>
       {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
         : products.length === 0 ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
