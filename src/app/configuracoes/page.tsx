@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { YouTubeCreateAutomateSettings } from "@/components/settings/YouTubeCreateAutomateSettings";
 import { ProfileForm } from "@/components/auth/ProfileForm";
 import { PageHeader } from "@/components/ui/PageHeader";
 
@@ -11,7 +10,6 @@ export default function Page() {
     <>
       <PageHeader titulo="Configurações" descricao="Gerencie seu perfil e consulte informações sobre privacidade no Meu Vendedor." />
       <ProfileForm />
-      <YouTubeCreateAutomateSettings />
       <section className="mt-6 max-w-lg rounded-xl border border-border bg-surface p-5">
         <h2 className="font-semibold">AliExpress · Integração preparada</h2>
         <p className="mt-2 text-sm text-muted">Cadastro de afiliados em análise. A consulta será habilitada após aprovação e configuração segura do Secret ALIEXPRESS_API no Supabase.</p>
