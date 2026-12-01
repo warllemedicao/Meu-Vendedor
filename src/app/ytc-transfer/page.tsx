@@ -19,6 +19,7 @@ export default function YouTubeCreateAndroidTransferPage() {
   const [uploadedNames, setUploadedNames] = useState(["", "", ""]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const [dispatchResult, setDispatchResult] = useState("");
   const [jobs, setJobs] = useState<Imported[]>([]);
   const [videoUrls, setVideoUrls] = useState<Record<string, string>>({});
 
@@ -89,10 +90,13 @@ export default function YouTubeCreateAndroidTransferPage() {
   async function prepareForAutomate() {
     const supabase = getSupabase();
     if (!supabase || !user) return;
-    setBusy(true); setError("");
+    setBusy(true); setError(""); setDispatchResult("");
     try {
       const {data,error:invokeError} = await supabase.functions.invoke("ytc-automate-pair",{body:{action:"prepare",prompt,images:imageLinks.map(x=>x.trim()).filter(Boolean)}});
       if (invokeError || !data?.job_id) throw new Error(data?.error || invokeError?.message || "Falha ao preparar");
+      setDispatchResult(data.cloud_sent
+        ? "Tarefa salva e sinal remoto enviado ao Redmi. Aguardando execução do robô."
+        : "Tarefa salva no Supabase, mas o sinal remoto não foi enviado (" + (data.cloud_error || "retorno indisponível") + "). O robô ainda pode consultar a tarefa.");
       await refresh();
     } catch(e) {setError(e instanceof Error?e.message:"Falha ao preparar envio");}
     finally {setBusy(false);}
@@ -136,6 +140,7 @@ export default function YouTubeCreateAndroidTransferPage() {
       <button className="rounded-lg bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={busy} onClick={() => void issue()}>
         {busy ? "Preparando…" : "Criar autorização de envio"}
       </button>
+      {dispatchResult && <p role="status" className="rounded border p-3 text-sm">{dispatchResult}</p>}
       {error && <p role="alert" className="text-red-600">{error}</p>}
       {ticket && <section className="space-y-3 rounded-lg border p-4">
         <p className="font-semibold">Configure o bloco HTTP request do Automate</p>
