@@ -22,3 +22,15 @@ export function catalogProducts(payload: unknown) {
     }];
   });
 }
+
+export function privateAffiliateLinks(rows: { source_id: string; affiliate_url: string }[]) {
+  const links = new Map<string, string>();
+  for (const row of rows) {
+    const url = URL.parse(row.affiliate_url);
+    if (url?.origin === "https://meli.la" && !url.username && !url.password &&
+        /^\/[A-Za-z0-9_-]+\/?$/.test(url.pathname) && !url.search && !url.hash) {
+      links.set(row.source_id, url.href);
+    }
+  }
+  return links;
+}

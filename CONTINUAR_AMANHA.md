@@ -943,3 +943,5 @@ Validação restante: confirmar publicação do frontend no Worker e validar log
 **CP-64.** Valide o login no cartão Mercado Livre de Lojas e redes. Após entrar no Chrome, escolha Concluir login para fechar o navegador e preservar o perfil. Em Produtos, valide apenas o catálogo.
 
 **CP-65.** Abra uma nova sessão de login remoto para validar a entrada direta no Mercado Livre e o enquadramento da janela. Se houver uma sessão antiga aberta, use Cancelar antes de reabrir.
+
+**CP-66.** Compartilhar está implementado com leitura de links do titular. Faltam a fonte autorizada para alimentar o catálogo e os links pessoais e um sinal confiável de conclusão de login. O fechamento continua manual enquanto esse sinal estiver indisponível.

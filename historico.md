@@ -2686,3 +2686,7 @@ O cartão Mercado Livre abriu o Chrome remoto só para login. A ação Concluir 
 ### CP-65 — Login oficial no Chrome remoto
 
 O navegador passa a abrir diretamente o fluxo de login oficial do Mercado Livre, com um novo desafio emitido pelo provedor. A janela maximizada usa uma tela de 1440 × 900 e a área incorporada usa a proporção correspondente. O Chrome remoto pula a tela inicial de configuração e desativa o login no próprio navegador por política local. O perfil e a autenticação no site continuam sob controle do titular.
+
+### CP-66 — Compartilhamento por vínculo no catálogo Mercado Livre
+
+Os cards exibem Compartilhar quando há link válido do titular na tabela privada protegida por RLS. A tela nunca usa o link do catálogo público como substituto. O compartilhamento usa o painel nativo ou copia o link em navegadores sem essa função. O CP-33 ainda suspende a verificação automatizada e a alimentação do catálogo.

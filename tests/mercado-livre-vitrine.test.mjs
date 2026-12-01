@@ -25,3 +25,14 @@ test("catalog deduplicates rows and keeps absent commercial data absent", () => 
     [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "" }]);
   assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
 });
+
+test("sharing accepts only genuine short links from the private result", async () => {
+  const { privateAffiliateLinks } = await import("../src/components/marketplace/mercado-livre/catalog.ts");
+  const links = privateAffiliateLinks([
+    { source_id: "real", affiliate_url: "https://meli.la/A1-b" },
+    { source_id: "spoof", affiliate_url: "https://meli.la.example.com/A1-b" },
+    { source_id: "credentials", affiliate_url: "https://other@meli.la/A1-b" },
+    { source_id: "listing", affiliate_url: "https://www.mercadolivre.com.br/p/MLB123" },
+  ]);
+  assert.deepEqual([...links], [["real", "https://meli.la/A1-b"]]);
+});
