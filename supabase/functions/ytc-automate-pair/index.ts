@@ -93,6 +93,32 @@ Deno.serve(async (req) => {
     try { return json(200,{ok:true,job_id:jobId,prompt:job.prompt || "",images:await resolveImages(admin,ticket.user_id,job.images),status:job.status}); } catch { return json(500,{error:"image_link_generation_failed"}); }
   }
   if (type === "application/json") {
+    // A receiver flow supervises Robo_yt without modifying the trained robot.
+    // Its device key authenticates ONLY the task owned by the paired device.
+    // Never mark a completed MP4 as interrupted.
+    const receiverKey = req.headers.get("x-ytc-device-key")?.trim();
+    if (receiverKey) {
+      if (!/^[0-9a-f]{64}$/i.test(receiverKey)) return json(401,{error:"invalid_device_key"});
+      const {data: device} = await admin.from("mv_ytc_devices").select("user_id")
+        .eq("key_hash",await hash(receiverKey)).is("revoked_at",null).maybeSingle();
+      if (!device) return json(401,{error:"device_not_authorized"});
+      const body: unknown = await req.json().catch(() => null);
+      if (!body || typeof body !== "object" || !("action" in body) || body.action !== "robot_stopped" ||
+          !("job_id" in body) || typeof body.job_id !== "string" || !UUID.test(body.job_id))
+        return json(400,{error:"invalid_robot_stop"});
+      const jobId = body.job_id;
+      const {data: stopped,error: stopError} = await admin.from("mv_ytc_imports")
+        .update({status:"failed"}).eq("id",jobId).eq("user_id",device.user_id)
+        .in("status",["awaiting_upload","processing"]).is("video_path",null)
+        .select("id").maybeSingle();
+      if (stopError) return json(500,{error:"robot_stop_update_failed"});
+      if (stopped) return json(200,{ok:true,job_id:jobId,status:"failed"});
+      const {data: current,error: lookupError} = await admin.from("mv_ytc_imports")
+        .select("status,video_path").eq("id",jobId).eq("user_id",device.user_id).maybeSingle();
+      if (lookupError) return json(500,{error:"robot_stop_lookup_failed"});
+      if (!current) return json(404,{error:"job_not_found"});
+      return json(200,{ok:true,job_id:jobId,status:current.status});
+    }
     const bearer = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!bearer) return json(401, { error: "missing_user_token" });
     const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
