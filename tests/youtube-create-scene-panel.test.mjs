@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const source = readFileSync(new URL("../src/components/stories/YouTubeCreateScenePanel.tsx", import.meta.url), "utf8");
-test("YouTube Create mostra miniatura animada com porcentagem estimada, sem relatórios de etapas", () => {
+const settings = readFileSync(new URL("../src/app/configuracoes/page.tsx", import.meta.url), "utf8");
+
+test("YouTube Create mantém miniatura 9:16 e progresso identificado como estimado", () => {
   assert.match(source, /role="progressbar"/);
   assert.match(source, /animate-pulse/);
   assert.match(source, /blur-xl/);
@@ -10,21 +12,29 @@ test("YouTube Create mostra miniatura animada com porcentagem estimada, sem rela
   assert.match(source, /estimado/);
   assert.match(source, /GERAR/);
 });
-test("Nunca aceita hosts arbitrários nem armazena o token em localStorage", () => {
-  assert.match(source, /trycloudflare/);
-  assert.match(source, /credentials: "omit"/);
-  assert.match(source, /X-Lab-Token/);
-  assert.doesNotMatch(source, /localStorage|sessionStorage/);
+
+test("GERAR envia o prompt da cena e imagens privadas para a tarefa Automate", () => {
+  assert.match(source, /mv-story-images/);
+  assert.match(source, /imagePaths\[i\]/);
+  assert.match(source, /mv-ytc/);
+  assert.match(source, /ytc-automate-pair/);
+  assert.match(source, /action:"prepare"/);
+  assert.match(source, /prompt:prompt\.trim\(\),images:files/);
+  assert.doesNotMatch(source, /X-Lab-Token|trycloudflare|\/api\/prepare-scene/);
 });
-test("Importa apenas MP4 recém exportado, com assinatura e validações de limite", () => {
-  assert.match(source, /baselineRef/);
-  assert.match(source, /candidate/);
-  assert.match(source, /ftyp/);
-  assert.match(source, /mv-story-clips/);
+
+test("Associa apenas um MP4 concluído à cena correta sem duplicar o upload", () => {
+  assert.match(source, /mv_ytc_imports/);
+  assert.match(source, /result\.status === "failed"/);
+  assert.match(source, /result\.status !== "completed"/);
   assert.match(source, /mv_story_clips/);
-  assert.match(source, /storage_path/);
+  assert.match(source, /scene_number:sceneNumber/);
+  assert.match(source, /storage_path:result\.video_path/);
+  assert.match(source, /await onSaved\(\)/);
+  assert.match(source, /window\.localStorage\.setItem\(jobKey/);
+  assert.doesNotMatch(source, /X-Lab-Token|upload_token|device_key/);
 });
-test("Não finge confirmar cliques de geração ainda não treinados", () => {
-  assert.match(source, /requires_ui_confirmation|Confirme a geração/);
-  assert.doesNotMatch(source, /setPhase\("complete"\).*setPercent\(32\)/);
+
+test("Configurações não mostra mais o painel do Android Automate", () => {
+  assert.doesNotMatch(settings, /YouTubeCreateAutomateSettings/);
 });
