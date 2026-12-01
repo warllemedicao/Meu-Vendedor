@@ -38,3 +38,19 @@ test("Associa apenas um MP4 concluído à cena correta sem duplicar o upload", (
 test("Configurações não mostra mais o painel do Android Automate", () => {
   assert.doesNotMatch(settings, /YouTubeCreateAutomateSettings/);
 });
+
+test("Interrupção do Automate libera a geração sem painéis adicionais", () => {
+  assert.match(source, /result\.status === "failed"/);
+  assert.match(source, /setNote\("Processo interrompido"\)/);
+  assert.match(source, /window\.localStorage\.removeItem\(jobKey\)/);
+  assert.match(source, /setJobId\(" "\)|setJobId\(""\)/);
+  assert.match(source, /setPhase\("idle"\)/);
+});
+test("Servidor aceita interrupção somente do dispositivo pareado e preserva vídeo concluído", () => {
+  const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts", import.meta.url),"utf8");
+  assert.match(endpoint, /robot_stopped/);
+  assert.match(endpoint, /x-ytc-device-key/);
+  assert.match(endpoint, /\.eq\("user_id",device\.user_id\)/);
+  assert.match(endpoint, /\.in\("status",\["awaiting_upload","processing"\]\)\.is\("video_path",null\)/);
+  assert.match(endpoint, /status:"failed"/);
+});
