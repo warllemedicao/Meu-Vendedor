@@ -941,3 +941,5 @@ Validação restante: confirmar publicação do frontend no Worker e validar log
 **Frontend publicado.** [Run 46726945815](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46726945815) aprovado e smoke público confirmado. No CP-63, iniciar pelo [cartão Mercado Livre](https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev/entrar#lojas). Se o navegador aguardar autorização, identificar o vínculo exibido para liberação específica. Fazer o login do titular na Central e verificar reabertura. O catálogo continua vazio e a automação continua suspensa.
 
 **CP-64.** Valide o login no cartão Mercado Livre de Lojas e redes. Após entrar no Chrome, escolha Concluir login para fechar o navegador e preservar o perfil. Em Produtos, valide apenas o catálogo.
+
+**CP-65.** Abra uma nova sessão de login remoto para validar a entrada direta no Mercado Livre e o enquadramento da janela. Se houver uma sessão antiga aberta, use Cancelar antes de reabrir.

@@ -2682,3 +2682,7 @@ Implementados a aba de Produtos e o cartão de Lojas e redes na branch `feat/mer
 ### CP-64 — Login em Lojas e redes, catálogo em Produtos
 
 O cartão Mercado Livre abriu o Chrome remoto só para login. A ação Concluir login usa o fechamento persistente do backend e exibe o vínculo como conectado. Sair do Mercado Livre remove o perfil mediante confirmação. Produtos contém somente o catálogo. A execução [46732377020](https://github.com/warllemgil/Pagina-de-produtos/actions/runs/46732377020) verificou a permissão do vínculo informado e ativou o ciclo de vida para contas já autorizadas. O aceite de login com o titular continua pendente. A confirmação é manual porque a checagem automática foi suspensa no CP-33.
+
+### CP-65 — Login oficial no Chrome remoto
+
+O navegador passa a abrir diretamente o fluxo de login oficial do Mercado Livre, com um novo desafio emitido pelo provedor. A janela maximizada usa uma tela de 1440 × 900 e a área incorporada usa a proporção correspondente. O Chrome remoto pula a tela inicial de configuração e desativa o login no próprio navegador por política local. O perfil e a autenticação no site continuam sob controle do titular.

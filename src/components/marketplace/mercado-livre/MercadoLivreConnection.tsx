@@ -71,7 +71,6 @@ function Connection({ userId }: { userId: string }) {
       if (disposed) return;
       display = new Client(target, grant.socket, { shared: false });
       display.scaleViewport = true;
-      display.resizeSession = true;
       display.addEventListener("connect", () => setMessage("Entre na sua conta no Mercado Livre. Depois, clique em Concluir login."));
       display.addEventListener("disconnect", () => {
         if (!disposed) {
@@ -158,7 +157,7 @@ function Connection({ userId }: { userId: string }) {
           void screen.current?.requestFullscreen().catch(() => setMessage("Tela cheia indisponível neste dispositivo."));
         }}>Tela cheia</button>}
       </div>
-      {!external && <div ref={screen} className="h-[55vh] w-full overflow-hidden rounded-lg bg-black sm:h-[65vh]" />}
+      {!external && <div ref={screen} className="mx-auto aspect-[8/5] w-full max-w-[116svh] overflow-hidden rounded-lg border border-border bg-surface-muted fullscreen:h-full fullscreen:max-w-none" />}
     </section>}
   </div>;
 }
