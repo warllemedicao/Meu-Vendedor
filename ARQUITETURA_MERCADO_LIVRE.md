@@ -1,7 +1,13 @@
 # Mercado Livre — integração aditiva no Meu Vendedor
 Data: 2026-12-01. A entrega parcial da Central foi autorizada e implementada na branch `feat/mercado-livre-integracao`. O plano e a arquitetura histórica abaixo permanecem como referência.
 
-## Integração implementada no CP-62
+## Fluxo vigente a partir do CP-64
+
+Em Conta e conexões > Lojas e redes, o cartão Mercado Livre usa o Chrome privado somente para o login. Depois de autenticar diretamente no Mercado Livre, o titular escolhe **Concluir login** para fechar o Chrome e preservar o perfil. O cartão exibe o estado da conexão e oferece **Sair do Mercado Livre** para desvincular. A API vigente informa o estado do vínculo e não retorna o nome da conta no Mercado Livre.
+
+Produtos > Mercado Livre apresenta somente o catálogo. A verificação automática de login e a coleta recorrente permanecem suspensas conforme CP-33. A autorização do navegador continua limitada a vínculos aprovados. [Validação com contas descartáveis](https://github.com/warllemgil/Pagina-de-produtos/actions/runs/46732968331)
+
+## Integração inicialmente publicada no CP-62
 
 - `ProductsWorkspace.tsx` acrescenta a aba Mercado Livre. O catálogo existente permanece montado para conservar estado ao alternar.
 - `AccountHub.tsx` substitui o conteúdo do cartão Mercado Livre. As duas entradas usam `MercadoLivreConnection` e a sessão Supabase existente, com autorização decidida por `vitrine-connections`. O acesso permanece restrito aos vínculos habilitados pelo backend.
