@@ -12,7 +12,7 @@ export type ConnectionState = {
   expires_at?: number;
 };
 
-export async function connectionRequest(userId: string, action?: ConnectionAction): Promise<ConnectionState> {
+export async function connectionRequest(userId: string, action?: ConnectionAction, mode: "login" | "central" = "login"): Promise<ConnectionState> {
   const client = getSupabase();
   const session = await client?.auth.getSession();
   if (session?.error || session?.data.session?.user.id !== userId) {
@@ -25,7 +25,7 @@ export async function connectionRequest(userId: string, action?: ConnectionActio
       Authorization: `Bearer ${session.data.session.access_token}`,
       ...(action ? { "Content-Type": "application/json" } : {}),
     },
-    body: action ? JSON.stringify({ action }) : undefined,
+    body: action ? JSON.stringify(action === "open" ? { action, mode } : { action }) : undefined,
     redirect: "error",
     cache: "no-store",
     signal: AbortSignal.timeout(145_000),

@@ -97,11 +97,12 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   async function run(action?: Exclude<ConnectionAction, "access" | "reset">) {
     if (busy) return;
     if (action === "disconnect" && !window.confirm(disconnectWarning)) return;
+    if (action === "confirm" && !window.confirm("Você confirmou visualmente que está autenticado no Mercado Livre?")) return;
     if (action === "open") clearDisplay();
     setBusy(true);
     setMessage("");
     try {
-      const status = await connectionRequest(userId, action);
+      const status = await connectionRequest(userId, action, central ? "central" : "login");
       if (!active.current) return;
       setState(status);
       if (action === "confirm" || action === "close" || action === "disconnect" || action === "recover") clearDisplay();
@@ -113,7 +114,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
         setGrant(remoteGrant(access.browser_url, access.expires_at));
         setMessage(central ? "Abrindo a Central de Afiliados…" : "Abrindo o navegador de login…");
       }
-      if (action === "confirm") setMessage("Conta conectada. Navegador fechado.");
+      if (action === "confirm") setMessage("Login confirmado pelo titular. Navegador fechado.");
       if (action === "close") setMessage(status.browser_running === false ? "Navegador fechado. Seu perfil permanece salvo." : "O fechamento ainda não foi confirmado. Consulte o estado novamente.");
       if (action === "disconnect") setMessage("Perfil do Mercado Livre desvinculado.");
       if (action === "recover") setMessage("Operação recuperada. Você pode tentar o login novamente.");
@@ -141,7 +142,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   const enabled = Boolean(state?.connection && state.browser_enabled);
   const confirmed = state?.connection?.status === "manual_confirmed";
   return <div className="space-y-3 text-sm">
-    <p>{confirmed ? "Conta do Mercado Livre conectada."
+    <p>{confirmed ? "Login confirmado pelo titular. A sessão pode expirar."
       : state ? "Conta do Mercado Livre desconectada." : busy ? "Consultando conexão…" : "Estado da conexão indisponível."}</p>
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}
     <div className="flex flex-wrap gap-2">
@@ -156,6 +157,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
       {enabled && (message.includes("reserva") || message.includes("andamento")) && <button className={button} disabled={busy}
         onClick={() => void run("recover")}>Recuperar operação expirada</button>}
     </div>
+    {central && <p className="text-muted">Se o navegador já estiver aberto, use a janela existente. Fechar preserva o perfil; reabra a Central para iniciar no destino correto.</p>}
     <p role="status">{busy ? "Aguarde…" : message}</p>
     {grant && <section aria-label={central ? "Central de Afiliados" : "Login do Mercado Livre"} className="space-y-2">
       <div className="flex flex-wrap gap-2">

@@ -1,3 +1,10 @@
+## 01/12/2026 — CP-69: decisão permanente de login e navegação
+
+Referência: [ADR de modos Mercado Livre](https://github.com/warllemgil/Pagina-de-produtos/blob/ae46daa71f2946a339337d451a9715fa0a48d6b0/docs/DECISAO-MODOS-NAVEGADOR-MERCADO-LIVRE.md).
+Legado: app vitrine-mercadolivre-sync, volume vitrine-ml-browser-profile, token administrativo e noVNC. Meu Vendedor: vitrine-ml-private-browser, volume vitrine-ml-user-{UUID hex}, Supabase Auth e grant privado. Não são a mesma sessão. CP-64 removeu Central de Produtos; CP-65 passou a iniciar no login explícito; CP-68 registrou HTTP 403 em diagnóstico automatizado, não prova de falha de login manual.
+Regra permanente: Redes abre mode login; Produtos abre mode central, ambos no mesmo vínculo e perfil privado. O modo altera apenas destino inicial do sandbox novo; janela ativa é reutilizada. Não apagar/migrar perfil legado, compartilhar cookies, retirar Central sem autorização ou confundir catálogo com navegação. Fechar preserva perfil. Login confirmado manualmente não comprova persistência. CP-33 permanece vigente. Preservar Histórias, Shopee, Flow, autenticação e dados.
+Implementação na branch de recuperação: API envia mode somente em open; confirmação explícita; estado sem promessa de sessão válida. Backend CP-69 registrado na Página de Produtos. Deploy obrigatório na ordem Modal, Edge Function, frontend; testes e aceite real pendentes. Nenhum perfil alterado.
+
 # Mercado Livre — integração aditiva no Meu Vendedor
 
 ## 01/12/2026 — Recuperação da Central interativa (CP-62)

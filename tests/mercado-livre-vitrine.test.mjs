@@ -49,3 +49,12 @@ test("workspace restores authenticated Central without removing private catalog 
   assert.match(connection, /Abrir Central/);
   assert.match(connection, /Fechar navegador/);
 });
+
+
+test("opening Central and login use distinct modes on the existing private API", async () => {
+  const { readFileSync } = await import("node:fs");
+  const api = readFileSync(new URL("../src/components/marketplace/mercado-livre/api.ts", import.meta.url), "utf8");
+  const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
+  assert.ok(api.includes('action === "open" ? { action, mode } : { action }'));
+  assert.ok(connection.includes('central ? "central" : "login"'));
+});
