@@ -8,6 +8,27 @@ const json = (status: number, body: Record<string, unknown>) => new Response(JSO
 const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))).map(x => x.toString(16).padStart(2, "0")).join("");
 const token = () => Array.from(crypto.getRandomValues(new Uint8Array(32))).map(x => x.toString(16).padStart(2, "0")).join("");
 
+// Optional server-only wake-up signal. The payload is a job ID, never images or credentials.
+const notifyAutomate = async (jobId: string): Promise<{sent: boolean; reason?: string}> => {
+  const secret = Deno.env.get("YTC_CLOUD_SECRET")?.trim();
+  const to = Deno.env.get("YTC_CLOUD_TO")?.trim();
+  if (!secret || !to) return {sent:false,reason:"cloud_not_configured"};
+  const data = new URLSearchParams({secret,to,priority:"high",payload:jobId});
+  // Deliberately omit "device": the LlamaLab brand filter is case-sensitive.
+  try {
+    const response = await fetch("https://llamalab.com/automate/cloud/message", {
+      method:"POST",
+      headers:{"Content-Type":"application/x-www-form-urlencoded"},
+      body:data.toString(),
+      signal:AbortSignal.timeout(10000),
+    });
+    if (!response.ok) return {sent:false,reason:"cloud_send_failed"};
+    return {sent:true};
+  } catch {
+    return {sent:false,reason:"cloud_unreachable"};
+  }
+};
+
 const resolveImages = async (admin: ReturnType<typeof createClient>, userId: string, images: unknown): Promise<string[]> => {
   if (!Array.isArray(images)) return [];
   const output: string[] = [];
@@ -100,7 +121,10 @@ Deno.serve(async (req) => {
       .insert({ user_id: user.id, status: "awaiting_upload", prompt, images })
       .select("id").single();
     if (jobError || !job) return json(500, { error: "job_creation_failed" });
-    if (body.action === "prepare") return json(200,{ok:true,job_id:job.id});
+    if (body.action === "prepare") {
+      const cloud = await notifyAutomate(job.id);
+      return json(200,{ok:true,job_id:job.id,cloud_sent:cloud.sent,cloud_error:cloud.reason || null});
+    }
     const secret = token();
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
     const { error: ticketError } = await admin.from("mv_ytc_upload_tickets").insert({
