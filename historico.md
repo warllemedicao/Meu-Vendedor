@@ -2671,3 +2671,8 @@ A auditoria confirmou que faltava um destino TikTok no frontend, tipo da Edge Fu
 - **Status:** commit preparado no GitHub, ainda sem testes executados/CI aprovado ou publicação. A cópia não gera MP4, não tem rota Supabase nem gateway Modal próprio implantado.
 - Decisão do responsável: sessão Google independente para Histórias; futuro MP4 abaixo de cada cena, sem biblioteca, montagem ou publicação. Não executar geração real sem confirmação por cena.
 - Próximos passos: CI da branch, correções, deploy separado do Modal e integração autenticada Supabase/UI. Não utilizar workflows ou secrets de Produtos.
+
+
+## 2026-12-01 — CP-62 Mercado Livre no Meu Vendedor
+
+Implementados a aba de Produtos e o cartão de Lojas e redes na branch `feat/mercado-livre-integracao`. Alterações exclusivas em `ProductsWorkspace.tsx`, `AccountHub.tsx`, componentes novos em `src/components/marketplace/mercado-livre/`, logo oficial, dependência noVNC e testes do catálogo/concessão. A suíte local registrou 434 testes aprovados, incluindo regressões Shopee e autenticação. Lint: 0 erros e 26 avisos em arquivos existentes. Typecheck de frontend e Edge Functions aprovado. O build com chave pública de fixture produziu export estático, com aviso do webpack sobre async/await no noVNC. CORS publicado isoladamente e verificado para o Worker e o Modal de testes.

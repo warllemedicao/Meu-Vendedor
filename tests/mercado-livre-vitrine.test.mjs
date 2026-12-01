@@ -1,0 +1,27 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { remoteGrant } from "../src/components/marketplace/mercado-livre/grant.ts";
+import { catalogProducts } from "../src/components/marketplace/mercado-livre/catalog.ts";
+
+test("grants are short-lived HTTPS Modal URLs with an exact token parameter", () => {
+  const valid = "https://sandbox.w.modal.host/?_modal_connect_token=fixture";
+  assert.equal(remoteGrant(valid, 110, 100).socket, "wss://sandbox.w.modal.host/ws?_modal_connect_token=fixture");
+  for (const value of [
+    valid.replace("https:", "http:"),
+    valid.replace(".modal.host", ".modal.host.example"),
+    valid.replace("sandbox.", "user@sandbox."),
+    valid.replace("/?", "/other?"),
+    valid + "&_modal_connect_token=another",
+    valid + "#fragment",
+  ]) assert.throws(() => remoteGrant(value, 110, 100));
+  assert.throws(() => remoteGrant(valid, 100, 100));
+  assert.throws(() => remoteGrant(valid, 1002, 100));
+});
+
+test("catalog deduplicates rows and keeps absent commercial data absent", () => {
+  const item = { marketplace: "mercado_livre", source_id: "fixture", title: "Produto de teste", image_url: "https://mlstatic.com.example/photo", affiliate_url: "https://meli.la/fixture" };
+  assert.deepEqual(catalogProducts({ products: [] }), []);
+  assert.deepEqual(catalogProducts({ products: [null, item, item, { ...item, marketplace: "shopee" }] }),
+    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "" }]);
+  assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
+});

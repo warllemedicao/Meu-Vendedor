@@ -932,3 +932,8 @@ Não implementar essas melhorias futuras nesta etapa. Se não houver API oficial
 - **Status:** commit preparado no GitHub, ainda sem testes executados/CI aprovado ou publicação. A cópia não gera MP4, não tem rota Supabase nem gateway Modal próprio implantado.
 - Decisão do responsável: sessão Google independente para Histórias; futuro MP4 abaixo de cada cena, sem biblioteca, montagem ou publicação. Não executar geração real sem confirmação por cena.
 - Próximos passos: CI da branch, correções, deploy separado do Modal e integração autenticada Supabase/UI. Não utilizar workflows ou secrets de Produtos.
+
+
+## CP-62 — Aceite Mercado Livre
+
+Validação restante: confirmar publicação do frontend no Worker e validar login manual com um vínculo individual autorizado. Com a Central visível, confirmar login, fechar o navegador, reabrir e verificar reutilização da sessão. Testar clipboard e geração de link pelo portal. Mudança de conta e desvinculação removem o perfil privado e devem ser verificadas com uma conta apropriada. P07/P09 permanecem bloqueadas pelo CP-33 e pela ausência de fonte recorrente autorizada. P08 tem catálogo funcional com estado vazio; aguarda lote real autorizado para validar dados de produção.

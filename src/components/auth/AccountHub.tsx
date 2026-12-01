@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { MercadoLivreConnection } from "@/components/marketplace/mercado-livre/MercadoLivreConnection";
 import { AuthForm } from "./AuthForm";
 import { useAuth } from "./AuthProvider";
 import { IntegrationCard } from "@/components/integrations/IntegrationCard";
@@ -119,6 +120,12 @@ export function AccountHub() {
       <div className="mt-5 space-y-3">
         <h2 className="text-sm font-semibold">Marketplaces e afiliados</h2>
       {connectorCatalog.filter((connector) => connector.id !== "tiktok").map((connector) => {
+        if (connector.id === "mercado-livre") {
+          return <details key={connector.id} name="marketplace-connections" className="rounded-xl border border-border bg-surface">
+            <summary className="cursor-pointer p-4 text-sm font-semibold">Mercado Livre</summary>
+            <div className="p-4 pt-0"><MercadoLivreConnection /></div>
+          </details>;
+        }
         const connection = connections.find((item) => item.platform_id === connector.id);
         const statusLabel = connector.id === "shopee"
           ? shopeeLabels[shopeeState]

@@ -1,5 +1,14 @@
 # Mercado Livre — integração aditiva no Meu Vendedor
-Data: 2026-12-01. Estado: planejamento autorizado para documentação, implementação não autorizada nesta etapa.
+Data: 2026-12-01. A entrega parcial da Central foi autorizada e implementada na branch `feat/mercado-livre-integracao`. O plano e a arquitetura histórica abaixo permanecem como referência.
+
+## Integração implementada no CP-62
+
+- `ProductsWorkspace.tsx` acrescenta a aba Mercado Livre. O catálogo existente permanece montado para conservar estado ao alternar.
+- `AccountHub.tsx` substitui o conteúdo do cartão Mercado Livre. As duas entradas usam `MercadoLivreConnection` e a sessão Supabase existente, com autorização decidida por `vitrine-connections`. O acesso permanece restrito aos vínculos habilitados pelo backend.
+- O frontend carrega noVNC 1.7.0 sob demanda e mantém a concessão em memória até expirar. O gateway continua responsável por isolar perfis e revogar acessos. O titular entra no Chrome remoto e usa a Central oficial para pesquisar e gerar links.
+- `MercadoLivreWorkspace` lê `vitrine-catalog` e pagina os resultados recebidos. Os cards omitem frete porque o contrato publicado não oferece esse campo. Links pessoais ficam na Central. A atualização automática permanece desativada.
+- A função de conexões passou a aceitar a origem exata do Worker de produção. As origens configuráveis continuam disponíveis. Deploy isolado: https://github.com/warllemgil/Pagina-de-produtos/actions/runs/46725951736.
+- A origem do app de testes do Modal continua autorizada. Origem não cadastrada recebe HTTP 403 e acesso anônimo ao estado recebe HTTP 401. O catálogo público respondeu HTTP 200 com zero produtos e cache de 21600 segundos.
 
 ## Decisão do responsável
 Trazer a ferramenta nova da Página de Produtos para Produtos > Mercado Livre e Conta e conexões > Lojas e Redes. Substituir somente a conexão antiga Mercado Livre. Não usar dados, tabelas comerciais, RPCs ou conectores do Meu Vendedor para esta integração. Reutilizar recursos vitrine_* definidos no Supabase jzchlrvxdaffnrgbvabv da integração Mercado Livre, sem alterar recursos existentes de outros projetos. Auth existente do Meu Vendedor somente para identificação/autorização; validar a confiança entre serviços antes de implementar. Não presumir que projetos físicos sejam distintos: a referência informa Supabase compartilhado. Não compartilhar perfil ou links entre usuários.
@@ -19,8 +28,8 @@ Produtos: preservar Explorar produtos; adicionar Mercado Livre com Central de Af
 
 ## Segurança e implantação
 Backend novo exclusivo; validar identidade no servidor, vínculo por usuário e marketplace, isolamento de perfis, catálogo e links. Recursos vitrine_* atuais precisam de revisão multiusuário: chave marketplace/source_id e leitura pública não bastam para dados privados. Não modificar dados existentes sem plano aprovado; separar catálogo público de links privados e impedir acesso cruzado entre aplicações. Modal separado dos serviços Flow/Histórias; locks por vínculo, escala zero, persistência após encerramento. Não copiar perfil único atual para todos. Validar autorização do provedor e parar em bloqueios. Não registrar secrets.
-Implementação futura em branch isolada, diff restrito, testes de regressão Shopee, Histórias, Flow e autenticação, testes de dois usuários, persistência, logout, troca, celular e desktop. Nenhum deploy automático sem revisão. Preservar links e campanhas existentes. Não apagar arquivos antigos compartilhados sem auditoria de dependências.
-Leitura preliminar: 68 Markdown identificados, leitura integral do conjunto pendente; AGENTS.md e MARKETPLACES.md lidos integralmente, componentes e migração examinados de forma integral ou parcial. Antes de código cumprir leitura documental e registrar inventário completo. Nenhum teste operacional novo. Login manual Chrome confirmado na origem; persistência após reinício, importação Supabase, sync automático e atribuição ainda não comprovados. Não afirmar que todo o Supabase funcionou ponta a ponta.
+A implementação em branch isolada exige diff restrito, regressão de Shopee, Histórias, Flow e autenticação, testes de dois usuários, persistência, logout, troca, celular e desktop. Nenhum deploy automático sem revisão. Preservar links e campanhas existentes. Não apagar arquivos antigos compartilhados sem auditoria de dependências.
+O CP-61 consolidou a documentação de referência. O login privado pelo Meu Vendedor e a persistência após fechar e reabrir ainda dependem de aceite com a conta real do titular.
 
 ## Referência técnica original (cópia para reprodução)
 Fonte: https://github.com/warllemgil/Pagina-de-produtos/blob/feat/modal-assisted-login/docs/ARQUITETURA-MERCADO-LIVRE-REFERENCIA.md
