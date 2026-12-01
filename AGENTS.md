@@ -4,16 +4,13 @@ Sempre que o assistente for fornecer ao responsável comandos para executar `git
 
 # Instrucoes permanentes do Meu Vendedor
 
-## Leitura documental obrigatoria antes de cada conversa/tarefa
+## Leitura documental direcionada à tarefa
 
-1. Assim que receber a primeira solicitacao de cada nova conversa e antes de iniciar qualquer tarefa, identifique e liste todos os arquivos Markdown versionados pelo Git (`.md`, sem diferenciar maiusculas de minusculas), incluindo subpastas.
-2. Leia efetivamente e integralmente o conteudo de cada arquivo listado. Leia em lotes quando necessario; nao pule arquivos por nome, localizacao ou aparente irrelevancia. Priorize primeiro, quando existirem, `CONTINUAR_AMANHA.md`, `historico.md`, `HISTORICO.md`, `README.md`, `ARQUITETURA.md`, `SUPABASE.md`, `CLOUDFLARE.md`, `PUBLICACAO.md` e `INTEGRACOES.md`; depois leia todos os demais Markdown.
-3. A leitura precisa ocorrer no contexto do agente. Executar um script, listar nomes, contar arquivos, redirecionar conteudo para `/dev/null` ou produzir um resumo nao substitui a leitura integral. Nenhum resumo pode substituir os documentos originais.
-4. Mantenha um registro da leitura com o caminho de cada arquivo e seu estado: integral, parcial ou nao lido. Informe esse registro antes de qualquer alteracao. Se um arquivo estiver inacessivel ou nao puder ser lido integralmente, registre-o sem declarar a etapa concluida.
-5. Se o limite de contexto impedir a leitura ou retencao de todo o conjunto, informe a limitacao e os arquivos afetados. Nao altere codigo antes de concluir a leitura integral inicial. Mantenha o registro de leitura e, antes de cada modificacao, releia integralmente os documentos relacionados, verifique o codigo atual e o Git e atualize o estado informado.
-6. Considere os registros mais recentes para recuperar decisoes arquiteturais, integracoes, funcionalidades concluidas, limitacoes e pendencias; confira o codigo e o Git antes de assumir que algo foi implementado ou publicado.
-7. Antes de qualquer modificacao, apresente um resumo do estado do projeto, das pendencias, do registro de leitura e de contradicoes identificadas. Se houver contradicao entre documentos ou divergencia entre documentacao e implementacao, informe-a antes de prosseguir e nao a resolva por suposicao.
-8. Releia os documentos relacionados e confira o codigo existente antes de cada modificacao, mesmo depois da leitura inicial completa.
+1. Antes de alterar código, consulte os documentos diretamente relacionados à tarefa, a arquitetura aplicável, as pendências e os checkpoints recentes. Consulte trechos relevantes dos históricos extensos, ampliando a leitura quando necessário.
+2. Confira o código atual, a branch, os commits e as evidências de testes e publicação. Não presuma conclusão com base apenas em documentação.
+3. Investigue divergências materiais e dependências antes de alterar os componentes afetados. Registre limitações reais e não declare como lido ou testado o que não foi.
+4. Não é obrigatório listar ou ler integralmente todos os arquivos Markdown do repositório, nem repetir leituras já suficientes. A leitura de documentos não relacionados não deve bloquear a execução autorizada.
+5. Preserve as regras de segurança, escopo, regressão e registro de histórico abaixo.
 
 ## Seguranca e escopo
 
