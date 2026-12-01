@@ -1,5 +1,5 @@
 // Isolated Android upload pairing endpoint. Does not modify the Google Flow robots.
-import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.0";
 
 const MAX_BYTES = 100 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -29,7 +29,7 @@ const notifyAutomate = async (jobId: string): Promise<{sent: boolean; reason?: s
   }
 };
 
-const resolveImages = async (admin: ReturnType<typeof createClient>, userId: string, images: unknown): Promise<string[]> => {
+const resolveImages = async (admin: SupabaseClient, userId: string, images: unknown): Promise<string[]> => {
   if (!Array.isArray(images)) return [];
   const output: string[] = [];
   for (const value of images) {
