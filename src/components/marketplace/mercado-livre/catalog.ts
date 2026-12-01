@@ -1,3 +1,7 @@
+function label(value: unknown): string {
+  return typeof value === "string" ? value.trim().slice(0, 120) : "";
+}
+
 export function catalogProducts(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("products" in payload) || !Array.isArray(payload.products)) {
     throw new Error("Catálogo indisponível.");
@@ -18,7 +22,11 @@ export function catalogProducts(payload: unknown) {
       title: product.title,
       imageUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
-      sold: typeof product.sold_label === "string" ? product.sold_label.trim() : "",
+      sold: label(product.sold_label),
+      originalPrice: typeof product.original_price === "number" && Number.isFinite(product.original_price) && product.original_price > 0 && price !== null && product.original_price > price && product.currency === "BRL" ? product.original_price : null,
+      discount: label(product.discount_label),
+      rating: label(product.rating_label),
+      commission: label(product.commission_label),
     }];
   });
 }
