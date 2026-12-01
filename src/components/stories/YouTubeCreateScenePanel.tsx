@@ -131,7 +131,16 @@ export function YouTubeCreateScenePanel({
           .eq("id",jobId).maybeSingle();
         if (error || !data) throw new Error("Não foi possível consultar a tarefa enviada.");
         const result=data as ImportRow;
-        if (result.status === "failed") throw new Error("O Android não concluiu o vídeo. Confira o Log do Robo_yt.");
+        if (result.status === "failed") {
+          // A stopped robot is terminal: unlock GERAR and keep the UI minimal.
+          // Never reuse its job id for the next attempt.
+          window.localStorage.removeItem(jobKey);
+          setJobId("");
+          setPercent(0);
+          setPhase("idle");
+          setNote("Processo interrompido");
+          return;
+        }
         if (result.status !== "completed" || !result.video_path) {
           const elapsed=Date.now()-startedAt;
           if (elapsed > WAIT_LIMIT_MS) {
