@@ -39,24 +39,32 @@ export function YouTubeCreateScenePanel({
   // Reopening Histórias resumes the same job instead of starting a duplicate video.
   useEffect(() => {
     if (!ownerId || !projectId) return;
-    const saved = window.localStorage.getItem(jobKey);
-    if (!saved) return;
-    try {
-      const parsed = JSON.parse(saved) as { id?: unknown; at?: unknown };
-      if (typeof parsed.id !== "string" || !/^[a-f0-9-]{36}$/i.test(parsed.id)) return;
-      setJobId(parsed.id);
-      setStartedAt(typeof parsed.at === "number" ? parsed.at : Date.now());
-      setPhase("waiting");
-      setPercent(35);
-    } catch { window.localStorage.removeItem(jobKey); }
+    // Resume an existing task after mounting; defer state updates to avoid
+    // synchronous React effect updates and preserve server/client hydration.
+    const timer = window.setTimeout(() => {
+      const saved = window.localStorage.getItem(jobKey);
+      if (!saved) return;
+      try {
+        const parsed = JSON.parse(saved) as { id?: unknown; at?: unknown };
+        if (typeof parsed.id !== "string" || !/^[a-f0-9-]{36}$/i.test(parsed.id)) return;
+        setJobId(parsed.id);
+        setStartedAt(typeof parsed.at === "number" ? parsed.at : Date.now());
+        setPhase("waiting");
+        setPercent(35);
+      } catch { window.localStorage.removeItem(jobKey); }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [jobKey, ownerId, projectId]);
 
   useEffect(() => {
     if (!clipUrl || !jobId) return;
-    window.localStorage.removeItem(jobKey);
-    setJobId("");
-    setPhase("complete");
-    setPercent(100);
+    const timer = window.setTimeout(() => {
+      window.localStorage.removeItem(jobKey);
+      setJobId("");
+      setPhase("complete");
+      setPercent(100);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [clipUrl, jobId, jobKey]);
 
   async function submitScene() {
