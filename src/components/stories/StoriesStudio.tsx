@@ -2149,19 +2149,6 @@ export function StoriesStudio() {
               {flowOpening ? "Iniciando..." : "Iniciar navegador do Flow"}
             </button>
             {flowReady && <span role="status" className="text-xs text-green-700">Flow conectado</span>}
-            {(selectedPlatformByScene[expandedScene] || platform) === "youtube-create" && <button
-              type="button" className={button} disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
-              onClick={() => void requestYouTubeRemote("start", expandedScene, "", [])}>
-              {youtubeRemoteStarting ? "Iniciando..." : "Iniciar YouTube Create"}
-            </button>}
-            {(selectedPlatformByScene[expandedScene] || platform) === "youtube-create" && <button
-              type="button" className={button} disabled={youtubeRemoteStarting || youtubeRemoteSubmitting}
-              onClick={() => void requestYouTubeRemote("status", expandedScene, "", [])}>
-              Consultar sessão
-            </button>}
-            {(youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl) &&
-              <a className="text-xs underline" rel="noopener noreferrer" target="_blank"
-                href={youtubeRemoteRunUrl || youtubeRemoteWorkflowUrl || "#"}>Abrir Android</a>}
           </div>
           <button className={button + " !bg-primary !text-primary-foreground !border-primary"}
             onClick={() => setSceneWorkbenchStep("prompt")}>Continuar: preparar prompt</button>
@@ -2440,7 +2427,7 @@ export function StoriesStudio() {
                   <summary className="cursor-pointer text-xs font-semibold">Dicas da plataforma</summary>
                   <div className="space-y-2 pt-2">
                   {chosenPlatform === "youtube-create" && <p className="text-xs text-muted">
-                    YouTube Create: até 900 caracteres no prompt da cena. Anexe as imagens de referência no editor e configure 9:16 no aplicativo. Todas as falas da cena ficam juntas no mesmo prompt.
+                    YouTube Create: o botão GERAR envia automaticamente o prompt e até três imagens já escolhidas para esta cena ao Android Automate. O MP4 recebido será exibido nesta cena.
                   </p>}
                   {chosenPlatform === "google-flow" && <div className="space-y-2">
                     <p className="text-xs text-muted">Flow: crie Elementos/Ingredientes com os mesmos nomes das menções @.</p>
