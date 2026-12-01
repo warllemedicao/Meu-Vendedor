@@ -9,19 +9,20 @@ import { remoteGrant } from "./grant";
 const button = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
 const disconnectWarning = "Sair removerá o perfil salvo e os links privados desta conexão. Deseja continuar?";
 
-export function MercadoLivreConnection() {
+export function MercadoLivreConnection({ central = false }: { central?: boolean } = {}) {
   const { user, loading } = useAuth();
   if (loading) return <p role="status">Consultando sua sessão…</p>;
   if (!user) return <p><a className="underline" href="/entrar">Entre no Meu Vendedor</a> para conectar sua conta do Mercado Livre.</p>;
-  return <Connection key={user.id} userId={user.id} />;
+  return <Connection key={user.id} userId={user.id} central={central} />;
 }
 
-function Connection({ userId }: { userId: string }) {
+function Connection({ userId, central }: { userId: string; central: boolean }) {
   const [state, setState] = useState<ConnectionState | null>(null);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
   const [grant, setGrant] = useState<ReturnType<typeof remoteGrant> | null>(null);
   const [external, setExternal] = useState(false);
+  const [clipboard, setClipboard] = useState("");
   const screen = useRef<HTMLDivElement>(null);
   const active = useRef(false);
   const tab = useRef<Window | null>(null);
@@ -31,6 +32,7 @@ function Connection({ userId }: { userId: string }) {
     tab.current = null;
     setGrant(null);
     setExternal(false);
+    setClipboard("");
   }
 
   useEffect(() => {
@@ -57,6 +59,7 @@ function Connection({ userId }: { userId: string }) {
       tab.current = null;
       setGrant(null);
       setExternal(false);
+      setClipboard("");
       setMessage("A sessão do navegador temporário expirou. Abra o login novamente.");
     }, Math.max(0, grant.expiresAt * 1000 - Date.now()));
     return () => clearTimeout(timer);
@@ -71,7 +74,11 @@ function Connection({ userId }: { userId: string }) {
       if (disposed) return;
       display = new Client(target, grant.socket, { shared: false });
       display.scaleViewport = true;
-      display.addEventListener("connect", () => setMessage("Entre na sua conta no Mercado Livre. Depois, clique em Concluir login."));
+      if (central) display.resizeSession = true;
+      display.addEventListener("clipboard", (event) => {
+        if (!disposed && central) setClipboard((event as CustomEvent<{ text: string }>).detail.text);
+      });
+      display.addEventListener("connect", () => setMessage(central ? "Use a Central oficial para pesquisar e compartilhar. Se solicitado, entre na sua conta." : "Entre na sua conta no Mercado Livre. Depois, clique em Concluir login."));
       display.addEventListener("disconnect", () => {
         if (!disposed) {
           setMessage("Tela desconectada. Abra o login novamente ou tente em nova aba.");
@@ -85,16 +92,17 @@ function Connection({ userId }: { userId: string }) {
       display?.disconnect();
       target.replaceChildren();
     };
-  }, [grant, external]);
+  }, [grant, external, central]);
 
   async function run(action?: Exclude<ConnectionAction, "access" | "reset">) {
     if (busy) return;
     if (action === "disconnect" && !window.confirm(disconnectWarning)) return;
+    if (action === "confirm" && !window.confirm("Você confirmou visualmente que está autenticado no Mercado Livre?")) return;
     if (action === "open") clearDisplay();
     setBusy(true);
     setMessage("");
     try {
-      const status = await connectionRequest(userId, action);
+      const status = await connectionRequest(userId, action, central ? "central" : "login");
       if (!active.current) return;
       setState(status);
       if (action === "confirm" || action === "close" || action === "disconnect" || action === "recover") clearDisplay();
@@ -104,9 +112,9 @@ function Connection({ userId }: { userId: string }) {
         if (!active.current) return;
         if (!access.browser_available) throw new Error("A tela remota está indisponível.");
         setGrant(remoteGrant(access.browser_url, access.expires_at));
-        setMessage("Abrindo o navegador de login…");
+        setMessage(central ? "Abrindo a Central de Afiliados…" : "Abrindo o navegador de login…");
       }
-      if (action === "confirm") setMessage("Conta conectada. Navegador fechado.");
+      if (action === "confirm") setMessage("Login confirmado pelo titular. Navegador fechado.");
       if (action === "close") setMessage(status.browser_running === false ? "Navegador fechado. Seu perfil permanece salvo." : "O fechamento ainda não foi confirmado. Consulte o estado novamente.");
       if (action === "disconnect") setMessage("Perfil do Mercado Livre desvinculado.");
       if (action === "recover") setMessage("Operação recuperada. Você pode tentar o login novamente.");
@@ -134,23 +142,24 @@ function Connection({ userId }: { userId: string }) {
   const enabled = Boolean(state?.connection && state.browser_enabled);
   const confirmed = state?.connection?.status === "manual_confirmed";
   return <div className="space-y-3 text-sm">
-    <p>{confirmed ? "Conta do Mercado Livre conectada."
+    <p>{confirmed ? "Login confirmado pelo titular. A sessão pode expirar."
       : state ? "Conta do Mercado Livre desconectada." : busy ? "Consultando conexão…" : "Estado da conexão indisponível."}</p>
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}
     <div className="flex flex-wrap gap-2">
       {state && !state.connection && <button className={button} disabled={busy} onClick={() => void run("initialize")}>Preparar login</button>}
-      {enabled && !confirmed && !grant && <button className={button} disabled={busy} onClick={() => void run("open")}>Fazer login</button>}
+      {enabled && (central || !confirmed) && !grant && <button className={button} disabled={busy} onClick={() => void run("open")}>{central ? "Abrir Central" : "Fazer login"}</button>}
       {enabled && grant && <>
-        <button className={button} disabled={busy} onClick={() => void run("confirm")}>Concluir login</button>
-        <button className={button} disabled={busy} onClick={() => void run("close")}>Cancelar</button>
+        {!confirmed && <button className={button} disabled={busy} onClick={() => void run("confirm")}>Concluir login</button>}
+        <button className={button} disabled={busy} onClick={() => void run("close")}>{central ? "Fechar navegador" : "Cancelar"}</button>
       </>}
-      {enabled && confirmed && <button className={button} disabled={busy} onClick={() => void run("disconnect")}>Sair do Mercado Livre</button>}
+      {!central && enabled && confirmed && <button className={button} disabled={busy} onClick={() => void run("disconnect")}>Sair do Mercado Livre</button>}
       {!enabled && <button className={button} disabled={busy} onClick={() => void run()}>Consultar estado</button>}
       {enabled && (message.includes("reserva") || message.includes("andamento")) && <button className={button} disabled={busy}
         onClick={() => void run("recover")}>Recuperar operação expirada</button>}
     </div>
+    {central && <p className="text-muted">Se o navegador já estiver aberto, use a janela existente. Fechar preserva o perfil; reabra a Central para iniciar no destino correto.</p>}
     <p role="status">{busy ? "Aguarde…" : message}</p>
-    {grant && <section aria-label="Login do Mercado Livre" className="space-y-2">
+    {grant && <section aria-label={central ? "Central de Afiliados" : "Login do Mercado Livre"} className="space-y-2">
       <div className="flex flex-wrap gap-2">
         <button className={button} onClick={openExternal}>Abrir em nova aba</button>
         {!external && <button className={button} onClick={() => {
@@ -158,6 +167,12 @@ function Connection({ userId }: { userId: string }) {
         }}>Tela cheia</button>}
       </div>
       {!external && <div ref={screen} className="mx-auto aspect-[8/5] w-full max-w-[116svh] overflow-hidden rounded-lg border border-border bg-surface-muted fullscreen:h-full fullscreen:max-w-none" />}
+      {central && !external && clipboard && <div className="space-y-2">
+        <label className="block">Texto copiado na Central
+          <textarea readOnly value={clipboard} className="block w-full rounded border border-border bg-background p-2" />
+        </label>
+        <button className={button} onClick={() => void navigator.clipboard.writeText(clipboard).then(() => setMessage("Texto copiado.")).catch(() => setMessage("Selecione o texto e copie manualmente."))}>Copiar para o dispositivo</button>
+      </div>}
     </section>}
   </div>;
 }
