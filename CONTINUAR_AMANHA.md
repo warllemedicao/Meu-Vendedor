@@ -1,3 +1,8 @@
+## 01/12/2026 — Recuperação da Central interativa (CP-62)
+
+- Titular autorizou restaurar a Central em Produtos > Mercado Livre. Recuperado acesso interativo via backend privado existente; mantidos catálogo e links privados atuais, autorização individual, grant curto e isolamento. Controles de login em Conta e conexões preservados. Sem alteração de Modal, Supabase, perfis, coleta automática ou demais módulos. CP-33 permanece vigente.
+- Validação: revisão de código realizada; CI, build, publicação e teste autenticado ainda pendentes. O perfil legado da Página de Produtos não foi migrado para o vínculo privado.
+
 ## 26/11/2026 — Produtos: filtros de exploração recolhidos
 
 - Pedido: a caixa de exploração/filtros de Produtos permanecia fixa durante a rolagem e atrapalhava a navegação. Alteração limitada a `src/components/marketplace/PublicProductCatalog.tsx`: substituído o contêiner `sticky top-0 z-20` por `<details>` recolhido por padrão, com resumo **Filtros de produtos**. Filtros de loja, pesquisa, ordenação e desconto preservados; a tela de resultados não fica coberta pelo painel.

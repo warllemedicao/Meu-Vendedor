@@ -1,4 +1,10 @@
 # Mercado Livre — integração aditiva no Meu Vendedor
+
+## 01/12/2026 — Recuperação da Central interativa (CP-62)
+
+- Titular autorizou restaurar a Central em Produtos > Mercado Livre. Recuperado acesso interativo via backend privado existente; mantidos catálogo e links privados atuais, autorização individual, grant curto e isolamento. Controles de login em Conta e conexões preservados. Sem alteração de Modal, Supabase, perfis, coleta automática ou demais módulos. CP-33 permanece vigente.
+- Validação: revisão de código realizada; CI, build, publicação e teste autenticado ainda pendentes. O perfil legado da Página de Produtos não foi migrado para o vínculo privado.
+
 Data: 2026-12-01. A entrega parcial da Central foi autorizada e implementada na branch `feat/mercado-livre-integracao`. O plano e a arquitetura histórica abaixo permanecem como referência.
 
 ## Fluxo vigente a partir do CP-64

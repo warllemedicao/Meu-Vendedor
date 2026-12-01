@@ -36,3 +36,16 @@ test("sharing accepts only genuine short links from the private result", async (
   ]);
   assert.deepEqual([...links], [["real", "https://meli.la/A1-b"]]);
 });
+
+
+test("workspace restores authenticated Central without removing private catalog sharing", async () => {
+  const { readFileSync } = await import("node:fs");
+  const workspace = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreWorkspace.tsx", import.meta.url), "utf8");
+  const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /<MercadoLivreConnection central \/>/);
+  assert.match(workspace, /privateAffiliateLinks/);
+  assert.match(connection, /state\.browser_enabled/);
+  assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at\)/);
+  assert.match(connection, /Abrir Central/);
+  assert.match(connection, /Fechar navegador/);
+});
