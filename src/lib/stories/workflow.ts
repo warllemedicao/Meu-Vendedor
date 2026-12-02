@@ -1,7 +1,7 @@
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [
   { key: "temas", title: "Temas", description: "Escolha uma ideia" },
-  { key: "roteiro", title: "Roteiro", description: "12 cenas e personagens" },
+  { key: "roteiro", title: "Roteiro", description: "6 ou 8 cenas e personagens" },
   { key: "gerador", title: "Ferramenta", description: "Selecione onde criar" },
   { key: "prompts", title: "Prompts", description: "Revise os comandos" },
 ] as const;
@@ -95,8 +95,8 @@ export const PLATFORM_GUIDES: Record<StoryPlatform, {
     reminder: "Teto editorial interno de 1.200 caracteres; prefira 30–100 palavras quando usar Seedance 2.0.",
   },
 };
-export function makeEmptyStoryScenes(): StoryScene[] {
-  return Array.from({ length: 12 }, (_, i) => ({
+export function makeEmptyStoryScenes(count: 6 | 8 | 12 = 8): StoryScene[] {
+  return Array.from({ length: count }, (_, i) => ({
     number: i + 1, durationSeconds: 10,
     title: "Cena " + String(i + 1).padStart(2, "0"),
     setting: "", action: "", characters: ["Personagem 1"], dialogue: [], transition: "",
