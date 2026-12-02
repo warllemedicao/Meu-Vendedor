@@ -2364,6 +2364,7 @@ export function StoriesStudio() {
                         Boolean(storyClips[s.number]) ||
                         countStoryPromptCharacters(scenePromptText) > 1600}
                       onClick={() => void generateFlowScene(s.number)}>
+                      <span aria-hidden="true" className="text-lg leading-none">▶</span>
                       GERAR
                     </button>
                     {flowJob && flowJob.projectId === project.id &&
