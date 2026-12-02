@@ -364,6 +364,82 @@ Deno.serve(async (request) => {
         { subject, genre, characterStyle: body.characterStyle, count, excludedTitles: Array.isArray(body.excludedTitles) ? body.excludedTitles.filter(x => string(x, 220)).slice(0, 80) : [] }, TOPICS_MAX_TOKENS(count), "topics");
       return json({ topics: normalizeTopics(result, count) }, 200, origin);
     }
+    if (body.action === "director_plan") {
+      const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
+      const totalScenes = Number(body.totalScenes);
+      const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
+      if (title.length < 3 || ![6,8,12].includes(totalScenes) ||
+          !rawCharacters.length || rawCharacters.length > 4) return json({ error: "invalid_script_input" }, 400, origin);
+      const characters = rawCharacters.map((ch: unknown) => {
+        if (!record(ch) || !clean(ch.name, 100) || !clean(ch.role, 180)) throw new Error("character_invalid");
+        return { name: clean(ch.name, 100), role: clean(ch.role, 180) };
+      });
+      const planSchema = { type: "object", properties: {
+        conflict: { type: "string" }, objective: { type: "string" }, setting: { type: "string" },
+        cause: { type: "string" }, resolution: { type: "string" },
+        beats: { type: "array", items: { type: "string" }, minItems: totalScenes, maxItems: totalScenes },
+        continuityRules: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
+      }, required: ["conflict","objective","setting","cause","resolution","beats","continuityRules"] };
+      const plan = await gemini(
+        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível: se o ambiente esquenta e o forno foi desligado, explique calor residual ou outra fonte de calor explicitamente; não trate isso como fato resolvido. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
+        { title, synopsis, genre: clean(body.genre,80), totalScenes, characters, durationSeconds: 10,
+          characterStyle: characterStyleRule(body.characterStyle) }, 2300, "script", planSchema);
+      if (!record(plan) || !string(plan.conflict,600) || !string(plan.objective,600) ||
+          !string(plan.setting,600) || !string(plan.cause,600) || !string(plan.resolution,600) ||
+          !Array.isArray(plan.beats) || plan.beats.length !== totalScenes ||
+          plan.beats.some(beat => !string(beat,600)) ||
+          !Array.isArray(plan.continuityRules) || plan.continuityRules.length < 2 ||
+          plan.continuityRules.some(rule => !string(rule,350))) throw new Error("script_invalid");
+      return json({ plan }, 200, origin);
+    }
+    if (body.action === "director_review") {
+      const title = clean(body.title,220);
+      const script = normalizeScript(body.script);
+      const plan = record(body.plan) ? body.plan : null;
+      if (title.length < 3) return json({ error:"invalid_script_input" },400,origin);
+      const count = script.scenes.length;
+      const dialogueSchema = { type:"object", properties: {
+        speaker:{type:"string"}, text:{type:"string"},
+      }, required:["speaker","text"] };
+      const sceneSchema = { type:"object", properties: {
+        title:{type:"string"}, setting:{type:"string"}, action:{type:"string"},
+        characters:{type:"array",items:{type:"string"}},
+        dialogue:{type:"array",items:dialogueSchema,maxItems:2}, transition:{type:"string"},
+      }, required:["title","setting","action","characters","dialogue","transition"] };
+      const auditSchema = { type:"object",properties:{
+        approved:{type:"boolean"},
+        issues:{type:"array",items:{type:"object",properties:{
+          scene:{type:"integer"},description:{type:"string"},severity:{type:"string"},
+        },required:["scene","description","severity"]},maxItems:24},
+        scenes:{type:"array",items:sceneSchema,minItems:count,maxItems:count},
+      },required:["approved","issues","scenes"] };
+      const pass = await gemini(
+        "Você é um Auditor de Continuidade independente e corretor de histórias animadas. Examine todas as cenas de 10 segundos como UMA narrativa. Encontre inconsistências entre ambiente, ação, fala, objetos, temperatura, cenário, posições, tempo, motivação, personalidade e causalidade. Exemplo: se o calor aumenta e o forno desligou, explicite por que o calor persiste; não deixe uma contradição sem explicação. Corrija as cenas necessárias preservando elenco fixo e linha central. Uma ação visual principal e até 22 palavras faladas por cena (sem mínimo). A última cena resolve o conflito. Reporte problemas em issues e devolva TODAS as cenas já corrigidas. approved=true somente se não permanecer nenhuma falha crítica. Não reescreva cenas boas desnecessariamente. Retorne apenas JSON.",
+        { title, plan, script, totalScenes:count, secondsPerScene:10 }, 6500, "script", auditSchema);
+      if (!record(pass) || pass.approved !== true || !Array.isArray(pass.scenes) ||
+          pass.scenes.length !== count) throw new Error("director_review_failed");
+      const candidate = pass.scenes.map((item,i)=>normalizeScene(item,i));
+      const names = new Set(script.characters.map(c=>c.name.toLowerCase()));
+      const valid = candidate.every(scene => scene.setting && scene.action &&
+        scene.characters.every(c=>names.has(c.toLowerCase())) &&
+        scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||names.has(d.speaker.toLowerCase())) &&
+        scene.dialogue.reduce((n,d)=>n+d.text.split(/\\s+/).filter(Boolean).length,0) <= 22);
+      if (!valid) throw new Error("director_review_failed");
+      // Second, independent verification assesses the corrected story, not the
+      // model's self-reported approval. Fail closed when it detects a contradiction.
+      const verification = await gemini(
+        "Você é o Fiscal Final do roteiro. Avalie a história corrigida com rigor e independência. Reprove quando existir incompatibilidade entre falas, cenário, causa e consequência, continuidade física, ritmo de 10 segundos, elenco, ou resolução. Não confunda mistério intencional com contradição: a fonte do fenômeno precisa ser investigada e explicada até o fim. Responda APENAS JSON {approved:boolean, reason:string}. Nunca aceite por cortesia.",
+        { title, plan, characters:script.characters, scenes:candidate }, 650, "script", {
+          type:"object",properties:{approved:{type:"boolean"},reason:{type:"string"}},
+          required:["approved","reason"],
+        });
+      if (!record(verification) || verification.approved !== true)
+        throw new Error("director_review_failed");
+      const issues = Array.isArray(pass.issues) ? pass.issues.filter(record).slice(0,24).map(issue=>({
+        scene:Number(issue.scene),severity:clean(issue.severity,32),description:clean(issue.description,300),
+      })).filter(issue=>Number.isInteger(issue.scene)&&issue.scene>=1&&issue.scene<=count) : [];
+      return json({ approved:true, scenes:candidate, issues },200,origin);
+    }
     if (body.action === "script_block") {
       const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
       const genre = clean(body.genre, 80) || "geral";
@@ -414,12 +490,14 @@ Deno.serve(async (request) => {
         "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas " + totalScenes + " cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
         "Este bloco contém somente cenas " + startScene + " a " + (startScene + blockSize - 1) + " de " + totalScenes + ". " +
           (startScene === 1 ? "Introduza um conflito concreto e defina o objetivo dos personagens." : startScene + blockSize - 1 === totalScenes ? "Resolva o conflito até a última cena sem cortar abruptamente o desfecho." : "Prossiga os acontecimentos anteriores e prepare o clímax."),
+        "Use obrigatoriamente o mapa narrativo integral (beats) recebido e respeite o beat de cada cena. A fala precisa descrever corretamente o ambiente e a situação presente. Toda causa nova precisa ser apresentada ou investigada; não contradiga estados anteriores. O gancho da cena anterior deve se transformar na primeira ação da cena seguinte.",
         "O estilo visual é uma orientação geral, MAS a imagem/ficha individual de cada personagem prevalece em caso de conflito de aparência, roupas, corpo ou acessórios. Nunca adapte a anatomia do personagem salvo só para combinar com o estilo.",
         "Estilo visual de referência: " + styleRule,
       ].join(" ");
       const result = await gemini(instruction, {
         title, synopsis, genre, characterStyle: body.characterStyle, startScene,
         totalScenes, durationSeconds: 10, characters, previousScenes,
+        narrativePlan: record(body.narrativePlan) ? body.narrativePlan : null,
       }, SCRIPT_MAX_TOKENS, "script", responseSchema);
       if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== blockSize ||
           !Array.isArray(result.characters) || result.characters.length < 1 || result.characters.length > 4)
@@ -497,7 +575,7 @@ Deno.serve(async (request) => {
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_error";
-    const acceptable = new Set(["image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
+    const acceptable = new Set(["director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
     return json({ error: acceptable.has(code) ? code : "generation_failed" }, code === "gemini_not_configured" || code === "gemini_service_unavailable" || code === "gemini_timeout" ? 503 : 502, origin);
   }
 });
