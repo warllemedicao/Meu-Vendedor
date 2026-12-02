@@ -350,7 +350,7 @@ test("saved complete scripts are listed below saved topics and open at scene one
   const topicsPosition = code.indexOf("Filtrar e ver temas salvos");
   const savedScriptsPosition = code.indexOf("Roteiros salvos (");
   assert.ok(topicsPosition >= 0 && savedScriptsPosition > topicsPosition);
-  assert.match(code, /\[6,8,12\]\.includes\(p\.scenes\?\.length\)/);
+  assert.match(code, /projects\.filter\(p => p\.user_id === user\?\.id\)\.map\(saved =>/);
   assert.match(code, /openProject\(saved, true\)/);
   assert.match(code, /setExpandedScene\(startAtFirstScene \? 1 :/);
   assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
