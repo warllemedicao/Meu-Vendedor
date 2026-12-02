@@ -127,6 +127,9 @@ export function StoriesStudio() {
   const [newScriptTopicId, setNewScriptTopicId] = useState("");
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [deletingProjects, setDeletingProjects] = useState(false);
+  const [pendingProjectDeletion, setPendingProjectDeletion] = useState<string[]>([]);
+  const [projectDeletionNotice, setProjectDeletionNotice] = useState("");
+  const [projectDeletionError, setProjectDeletionError] = useState("");
   const [deletingTopics, setDeletingTopics] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
@@ -1113,45 +1116,82 @@ export function StoriesStudio() {
     }
   }
 
-  async function deleteSelectedProjects() {
-    if (!user || busy || deletingProjects) return;
+  function prepareProjectDeletion() {
+    setProjectDeletionError("");
+    setProjectDeletionNotice("");
+    if (deletingProjects) return;
+    if (busy) {
+      setProjectDeletionError("Há outra operação em andamento. Conclua ou encerre a geração atual antes de excluir roteiros.");
+      return;
+    }
+    if (!user) {
+      setProjectDeletionError("Faça login para excluir roteiros.");
+      return;
+    }
     const ids = [...new Set(selectedProjectIds)].filter(id =>
-      projects.some(project => project.id === id && project.user_id === user.id));
-    if (!ids.length) return setError("Marque pelo menos um roteiro salvo para excluir.");
+      projects.some(saved => saved.id === id && saved.user_id === user.id));
+    if (!ids.length) {
+      setProjectDeletionError("Marque pelo menos um roteiro salvo na lista.");
+      return;
+    }
+    setPendingProjectDeletion(ids);
+  }
+
+  async function deleteSelectedProjects() {
+    if (deletingProjects) return;
+    if (!user) {
+      setProjectDeletionError("Faça login para excluir roteiros.");
+      return;
+    }
+    if (busy) {
+      setProjectDeletionError("Existe outra operação em andamento. Tente novamente após concluí-la.");
+      return;
+    }
+    const ids = pendingProjectDeletion.filter(id =>
+      projects.some(saved => saved.id === id && saved.user_id === user.id) &&
+      selectedProjectIds.includes(id));
+    if (!ids.length || ids.length !== pendingProjectDeletion.length) {
+      setPendingProjectDeletion([]);
+      setProjectDeletionError("A seleção mudou. Marque os roteiros novamente e confirme a exclusão.");
+      return;
+    }
     const client = getSupabase();
-    if (!client) return setError("Supabase indisponível.");
-    setDeletingProjects(true); setError(""); setMessage("");
+    if (!client) {
+      setProjectDeletionError("Não foi possível conectar ao Supabase.");
+      return;
+    }
+    setDeletingProjects(true);
+    setProjectDeletionError(""); setProjectDeletionNotice("");
     let removed = 0;
     try {
-      // Explicit owner-authorized deletion: cascades prompt/clip/job DATABASE rows.
-      // Stored MP4 objects are not deleted by this handler; clips lose their
-      // association with Histórias. Do not call Storage.remove here.
-      if (!window.confirm(
-        "Excluir definitivamente " + ids.length + " roteiro(s)? " +
-        "Os prompts, registros de vídeos e tarefas vinculadas também serão removidos do Meu Vendedor. " +
-        "Os arquivos MP4 já baixados ou publicados permanecem intactos. " +
-        "Esta ação não pode ser desfeita."
-      )) return;
+      // Postgres cascades prompt, clip and job records; this UI never deletes MP4 objects.
       for (let i = 0; i < ids.length; i += 30) {
         const batch = ids.slice(i, i + 30);
         const { data: deleted, error: deleteError } = await client.from("mv_story_projects")
           .delete().eq("user_id", user.id).in("id", batch).select("id");
-        if (deleteError) throw new Error("Falha ao excluir o lote de roteiros.");
-        const removedIds = (deleted || []).map(project => project.id as string);
+        if (deleteError) throw new Error(deleteError.message || "O Supabase recusou a exclusão.");
+        const removedIds = (deleted || []).map(row => row.id as string);
         removed += removedIds.length;
-        setProjects(current => current.filter(project => !removedIds.includes(project.id)));
+        setProjects(current => current.filter(saved => !removedIds.includes(saved.id)));
         setSelectedProjectIds(current => current.filter(id => !removedIds.includes(id)));
         if (project && removedIds.includes(project.id)) {
           setProject(null); setPrompts([]); setStoryClips({}); setStoryClipUrls({});
           setStage("temas");
         }
-        if (removedIds.length !== batch.length) throw new Error("Nem todos os roteiros selecionados foram excluídos.");
+        if (removedIds.length !== batch.length)
+          throw new Error("O Supabase não confirmou a exclusão de todos os roteiros. Verifique a lista atualizada.");
       }
-      setMessage(removed + " roteiro(s) excluído(s). Os MP4s já baixados/publicados não foram alterados.");
-    } catch (e) {
-      setError(plainError(e) + (removed ? " " + removed + " roteiro(s) já excluído(s)." : ""));
+      const note = removed + " roteiro(s) excluído(s) com sucesso. Os arquivos MP4 já baixados ou publicados não foram alterados.";
+      setProjectDeletionNotice(note);
+      setMessage(note);
+    } catch (cause) {
+      const reason = plainError(cause) +
+        (removed ? " " + removed + " roteiro(s) já excluído(s)." : "");
+      setProjectDeletionError(reason);
     } finally {
-      await loadProjects();
+      setPendingProjectDeletion([]);
+      try { await loadProjects(); }
+      catch { setProjectDeletionError("Falha ao atualizar a lista de roteiros. Atualize a página para conferir os registros."); }
       setDeletingProjects(false);
     }
   }
@@ -2118,24 +2158,47 @@ export function StoriesStudio() {
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" aria-label="Selecionar todos os roteiros salvos"
                 checked={projects.length > 0 && projects.every(p => p.user_id !== user?.id || selectedProjectIds.includes(p.id))}
-                disabled={busy || deletingProjects || !projects.length}
-                onChange={e => setSelectedProjectIds(e.target.checked
-                  ? projects.filter(p => p.user_id === user?.id).map(p => p.id) : [])}/>
+                disabled={deletingProjects || !projects.length}
+                onChange={e => {
+                  setPendingProjectDeletion([]); setProjectDeletionError(""); setProjectDeletionNotice("");
+                  setSelectedProjectIds(e.target.checked
+                    ? projects.filter(p => p.user_id === user?.id).map(p => p.id) : []);
+                }}/>
               Selecionar todos ({projects.filter(p => p.user_id === user?.id).length})
             </label>
-            <button type="button" className={button + " !text-xs"} disabled={busy || deletingProjects || !selectedProjectIds.length}
-              onClick={() => void deleteSelectedProjects()}>
+            <button type="button" className={button + " !text-xs"} disabled={deletingProjects}
+              onClick={prepareProjectDeletion}>
               {deletingProjects ? "Excluindo..." : "Excluir selecionados (" + selectedProjectIds.length + ")"}
             </button>
           </div>
+          {pendingProjectDeletion.length > 0 && <div role="group" aria-label="Confirmar exclusão de roteiros"
+            className="space-y-2 rounded-xl border border-red-400 p-3">
+            <p className="text-sm font-semibold text-red-600">Excluir definitivamente {pendingProjectDeletion.length} roteiro(s)?</p>
+            <p className="text-xs text-muted">Os prompts, registros de vídeo e tarefas vinculadas serão removidos da lista do Meu Vendedor. Os MP4s já baixados ou publicados não serão alterados. Esta ação não pode ser desfeita.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={button + " !border-red-500 !text-red-600"} disabled={deletingProjects}
+                onClick={() => void deleteSelectedProjects()}>
+                {deletingProjects ? "Excluindo..." : "Confirmar exclusão"}
+              </button>
+              <button type="button" className={button} disabled={deletingProjects}
+                onClick={() => { setPendingProjectDeletion([]); setProjectDeletionError(""); }}>
+                Cancelar
+              </button>
+            </div>
+          </div>}
+          {projectDeletionError && <p role="alert" className="rounded-lg border border-red-500 p-2 text-sm text-red-600">{projectDeletionError}</p>}
+          {projectDeletionNotice && <p role="status" className="rounded-lg border border-border p-2 text-sm">{projectDeletionNotice}</p>}
           <div className="max-h-96 space-y-2 overflow-y-auto">
             {projects.filter(p => p.user_id === user?.id).map(saved => (
               <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
                 <input type="checkbox" checked={selectedProjectIds.includes(saved.id)}
                   aria-label={"Selecionar roteiro " + saved.title}
-                  disabled={busy || deletingProjects}
-                  onChange={e => setSelectedProjectIds(current => e.target.checked
-                    ? [...new Set([...current, saved.id])] : current.filter(id => id !== saved.id))}/>
+                  disabled={deletingProjects}
+                  onChange={e => {
+                    setPendingProjectDeletion([]); setProjectDeletionError(""); setProjectDeletionNotice("");
+                    setSelectedProjectIds(current => e.target.checked
+                      ? [...new Set([...current, saved.id])] : current.filter(id => id !== saved.id));
+                  }}/>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold" title={saved.title}>{saved.title}</p>
                   <p className="text-xs text-muted">{saved.scenes.length} cenas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
