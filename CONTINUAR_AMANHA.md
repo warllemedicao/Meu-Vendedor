@@ -1,3 +1,10 @@
+## 02/12/2026 — Histórias 6/8 cenas: backend implantado e regressões corrigidas
+
+- Supabase Edge Function `story-studio` **v61 ACTIVE**, `verify_jwt=true`, com suporte a blocos de 4+2 (6 cenas), 4+4 (8 cenas) e legado de 4+4+4 (12 cenas). Publicação remota confirmada.
+- GitHub Actions CI #1268 no commit `d22ee2f7` teve 440 testes aprovados e **2 falhas antigas de contrato** em `tests/story-editorial.test.mjs`: verificavam texto fixo `const castUnchanged = previousCast...` e indicador `Cena {expandedScene}/12`. As duas expectativas foram ajustadas para respeitar o tamanho da história no commit `bfe8376feb4ef89d8e51dbaa0add30e8054ccd61`.
+- Nova execução CI #1271 (`46884966851`) iniciada para confirmar testes, lint, typecheck, build e publicação automática Cloudflare. Só considerar frontend publicado se workflow de validação e deploy concluírem com sucesso; não confundir `story-studio` v61 com frontend ativo.
+- Sem mudança na persistência de roteiros existentes de 12 cenas, Automate, vídeos MP4 ou robôs Google Flow.
+
 ## 02/12/2026 — Histórias: 6 ou 8 cenas por novo roteiro, sem fragmentação em 12 partes
 
 - Solicitação: reduzir novos roteiros de 12 cenas para **6 ou 8 cenas no máximo**, pois a fragmentação torna a narrativa pouco coerente. Interpretação: quantidade de cenas, e não redução da duração individual; cada cena continua 10s. Padrão na UI: 8 cenas (80s); opção: 6 cenas (60s).
