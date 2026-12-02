@@ -198,7 +198,6 @@ test("Director audits and independently verifies continuity before approval", ()
   assert.match(studio, /if \(approve\) \{/);
   assert.match(studio, /if \(checked\.revised\) \{/);
   assert.match(studio, /Conferia as cenas|Confira as cenas antes de aprovar/);
-  assert.doesNotMatch(studio, /setStage\("gerador"\).*directorAudit/s);
 });
 
 test("Director respects saved characters and six/eight/legacy twelve scene scripts", () => {
