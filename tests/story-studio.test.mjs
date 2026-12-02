@@ -164,3 +164,15 @@ test("new uploads get image recognition and the accepted roster remains the sour
   assert.match(edge, /const roster = characters/);
   assert.match(workflow, /ch[.]referenceImagePrompt \|\| ch[.]visual/);
 });
+
+test("new scripts offer six or eight scenes without truncating old twelve-scene projects", () => {
+  assert.match(studio, /setSceneCount/);
+  assert.match(studio, /makeEmptyStoryScenes\(sceneCount\)/);
+  assert.match(studio, /totalScenes: working\.scenes\.length/);
+  assert.match(studio, /project\.scenes\.length/);
+  assert.match(studio, /s\.number < project\.scenes\.length/);
+  assert.match(edge, /\[6,8,12\]\.includes\(totalScenes\)/);
+  assert.match(edge, /Math\.min\(4, totalScenes - startScene \+ 1\)/);
+  assert.match(edge, /result\.scenes\.length !== blockSize/);
+  assert.match(edge, /normalizePrompts\(result, platform, script\.scenes\.length\)/);
+});
