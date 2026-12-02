@@ -49,7 +49,7 @@ test("Gemini structured schema retains speaker, cast, setting and action", () =>
 
 test("each successful block is saved by owner before generating another", () => {
   assert.match(studio, /async function generateOneBlock/);
-  assert.match(studio, /\.update\(\{ characters, scenes, updated_at:/);
+  assert.match(studio, /\.update\(\{ characters, scenes, director_verified_snapshot: null, updated_at:/);
   assert.match(studio, /\.eq\("id", working[.]id\)[.]eq\("user_id", user[.]id\)/);
   assert.match(studio, /await generateOneBlock\(current/);
   assert.match(studio, /new Promise\(resolve => setTimeout\(resolve, 16_000\)\)/);
