@@ -1847,6 +1847,13 @@ export function StoriesStudio() {
       <details className="rounded-xl border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-semibold">Filtrar e ver temas salvos ({topics.length})</summary>
         <div className="mt-3 space-y-3">
+        <label className="flex items-center justify-between gap-3 text-sm font-medium">Cenas por novo roteiro
+          <select className={field + " !w-auto"} value={sceneCount} disabled={busy}
+            onChange={e => setSceneCount(Number(e.target.value) as 6 | 8)} aria-label="Quantidade de cenas do novo roteiro">
+            <option value={6}>6 cenas · 60 segundos</option>
+            <option value={8}>8 cenas · 80 segundos</option>
+          </select>
+        </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted">{visibleTopics.length} exibidos</span>
           <button className={button + " !text-xs"} disabled={deletingTopics || busy || selectedVisibleCount === 0}
@@ -1921,21 +1928,21 @@ export function StoriesStudio() {
     <section hidden={stage !== "temas"}>
       <details className="rounded-xl border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-semibold">
-          Roteiros salvos com 12 cenas ({projects.filter(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).length})
+          Roteiros salvos ({projects.filter(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).length})
         </summary>
         <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-          {projects.filter(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).map(saved => (
+          {projects.filter(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).map(saved => (
             <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold" title={saved.title}>{saved.title}</p>
-                <p className="text-xs text-muted">12 cenas preenchidas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
+                <p className="text-xs text-muted">{saved.scenes.length} cenas preenchidas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
               </div>
               <button type="button" className={button + " shrink-0 !px-3 !py-2 !text-xs"} disabled={busy}
                 onClick={() => void openProject(saved, true)}>Selecionar roteiro</button>
             </div>
           ))}
-          {!projects.some(p => p.scenes?.length === 12 && p.scenes.every(s => s.setting?.trim() && s.action?.trim())) && (
-            <p className="text-sm text-muted">Nenhum roteiro completo com 12 cenas salvo ainda.</p>
+          {!projects.some(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())) && (
+            <p className="text-sm text-muted">Nenhum roteiro completo salvo ainda.</p>
           )}
         </div>
       </details>
@@ -1943,14 +1950,14 @@ export function StoriesStudio() {
 
     {stage === "roteiro" && !project && <section className={panel}>
       <h2 className="font-semibold">Roteiro ainda não iniciado</h2>
-      <p className="text-sm text-muted">Na etapa Temas, selecione Roteiro ou Roteiro manual para abrir um editor com 12 cenas.</p>
+      <p className="text-sm text-muted">Na etapa Temas, selecione Roteiro ou Roteiro manual para abrir um editor com 6 ou 8 cenas.</p>
       <button className={button} onClick={() => setStage("temas")}>Voltar aos temas</button>
     </section>}
     {stage === "roteiro" && project && user && project.user_id === user.id && <section className={panel}>
       {sceneWorkbenchStep !== "prompt" && <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-lg font-semibold truncate">{activeTopic?.title || project.title}</h2>
-          <p className="text-xs text-muted">Cena {expandedScene}/12 · 10s por cena · {project.scenes.filter(s => s.action.trim() && s.setting.trim()).length} prontas</p>
+          <p className="text-xs text-muted">Cena {expandedScene}/{project.scenes.length} · 10s por cena · {project.scenes.filter(s => s.action.trim() && s.setting.trim()).length} prontas</p>
         </div>
         <button type="button" className={button + " shrink-0 !px-2 !py-1 !text-xs"} onClick={() => setStage("temas")}>Temas</button>
       </div>}
@@ -1960,18 +1967,18 @@ export function StoriesStudio() {
             onClick={() => {
               if (project.scenes.every(s => !s.action.trim() && !s.setting.trim())) {
                 void resumeFullScript();
-              } else if (window.confirm("Este projeto possui cenas parciais. Gerar os blocos restantes com Gemini? Cada bloco de quatro cenas utiliza uma chamada.")) {
+              } else if (window.confirm("Este projeto possui cenas parciais. Gerar os blocos restantes com Gemini? Cada bloco de até quatro cenas utiliza uma chamada.")) {
                 void generateRemainingScenes();
               }
             }}>{project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · Gemini" : "Gerar blocos restantes"}</button>
           {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
             onClick={() => { stopSceneQueue.current = true; }}>Parar após esta cena</button>}
-          <span className="text-xs text-muted">Recuperação de projetos antigos com cenas parciais. O roteiro novo é gerado em até três blocos de quatro cenas; cada bloco é salvo antes do próximo.</span>
+          <span className="text-xs text-muted">Recuperação de projetos antigos com cenas parciais. O roteiro novo é gerado em até dois blocos de quatro cenas, cada bloco salvo antes do próximo. Projetos antigos de 12 cenas mantêm três blocos.</span>
         </div>}
       {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-border p-2 text-xs">{message}</p>}
       {sceneWorkbenchStep !== "prompt" && <div className="h-1.5 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso das cenas geradas">
-        <div className="h-full rounded-full bg-primary" style={{ width: project.scenes.filter(s => s.action.trim() && s.setting.trim()).length / 12 * 100 + "%" }}/>
+        <div className="h-full rounded-full bg-primary" style={{ width: project.scenes.filter(s => s.action.trim() && s.setting.trim()).length / project.scenes.length * 100 + "%" }}/>
       </div>}
       {sceneWorkbenchStep !== "prompt" && <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Cenas prontas para produzir">
         {project.scenes.filter(s => (s.action.trim() && s.setting.trim()) || s.number === expandedScene).map(s =>
@@ -2435,7 +2442,7 @@ export function StoriesStudio() {
                     onDelete={() => deleteStoryClip(s.number)}
                   />}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
-                {s.number === 12 && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
+                {s.number === project.scenes.length && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
                 <details className="rounded-lg border border-border p-3" aria-label="Orientações da plataforma">
                   <summary className="cursor-pointer text-xs font-semibold">Dicas da plataforma</summary>
@@ -2470,7 +2477,7 @@ export function StoriesStudio() {
                     Voltar para roteiro
                   </button>
                 </div>
-                {s.number < 12 && (
+                {s.number < project.scenes.length && (
                   <div className="space-y-2 border-t border-border pt-4" aria-label="Avançar para a próxima cena">
                     <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
                       disabled={busy || copiedScenePrompt !== promptKey(s.number, chosenPlatform)}
@@ -2528,12 +2535,12 @@ export function StoriesStudio() {
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
-        <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void previewLocalPrompts()}>Gerar e salvar 12 prompts sem IA</button>
+        <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void previewLocalPrompts()}>Gerar e salvar {project?.scenes.length || sceneCount} prompts sem IA</button>
         <button className={button} disabled={busy} onClick={() => void loadPlatformPrompts(platform)}>Reabrir prompts salvos</button>
       </div>
       <details className="rounded-xl border border-border p-2">
         <summary className="cursor-pointer text-xs font-semibold">Opção avançada: gerar prompts com IA</summary>
-        <button className={button + " mt-2"} disabled={busy} onClick={() => void generatePrompts()}>{busy && sceneProgress ? sceneProgress : "Gerar os 12 prompts com Gemini (1 chamada)"}</button>
+        <button className={button + " mt-2"} disabled={busy} onClick={() => void generatePrompts()}>{busy && sceneProgress ? sceneProgress : "Gerar os {project?.scenes.length || sceneCount} prompts com Gemini (1 chamada)"}</button>
       </details>
       {!prompts.length && <p className="rounded-xl border border-border p-3 text-sm text-muted">Nenhum prompt gerado nesta ferramenta.</p>}
       {prompts.map(p => <div className="rounded-xl border border-border p-3 space-y-2" key={p.scene}>
