@@ -68,3 +68,25 @@ test("Cena libera GERAR quando uma tarefa antiga já foi limpa", () => {
   assert.match(source, /Tarefa antiga encerrada/);
   assert.match(source, /window\.localStorage\.removeItem\(jobKey\)/);
 });
+
+test("MP4 é normalizado para H264/AAC antes de ser salvo no Supabase", () => {
+  const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts", import.meta.url),"utf8");
+  assert.match(endpoint, /MV_YTC_TRANSCODE_URL/);
+  assert.match(endpoint, /MV_YTC_TRANSCODE_SECRET/);
+  assert.match(endpoint, /video_normalizer_not_configured/);
+  assert.match(endpoint, /response\.headers\.get\("x-video-codecs"\) !== "h264,aac"/);
+  assert.match(endpoint, /\.upload\(path, normalized,/);
+  assert.match(endpoint, /video_size: normalized\.length/);
+  assert.doesNotMatch(endpoint, /\.upload\(path, bytes,/);
+});
+
+test("Normalizador H264 não altera robô Google Flow ou Automate", () => {
+  const python=readFileSync(new URL("../executors/ytc_transcode/modal_app.py", import.meta.url),"utf8");
+  assert.match(python, /meu-vendedor-ytc-transcode/);
+  assert.match(python, /MV_YTC_TRANSCODE_SECRET/);
+  assert.match(python, /"libx264"/);
+  assert.match(python, /"aac"/);
+  assert.match(python, /"yuv420p"/);
+  assert.match(python, /"ffprobe"/);
+  assert.match(python, /"h264"/);
+});
