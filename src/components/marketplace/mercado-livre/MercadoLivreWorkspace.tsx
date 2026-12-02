@@ -20,6 +20,8 @@ function Catalog({ userId }: { userId: string }) {
   const [products, setProducts] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
+  const [remoteResults, setRemoteResults] = useState<ReturnType<typeof catalogProducts> | null>(null);
+  const [searching, setSearching] = useState(false);
   const [limit, setLimit] = useState(pageSize);
   const [visit, setVisit] = useState(0);
 
@@ -88,9 +90,10 @@ function Catalog({ userId }: { userId: string }) {
   const [generating, setGenerating] = useState<string | null>(null);
   const generation = useRef(false);
   const filtered = useMemo(() => {
+    if (remoteResults) return remoteResults;
     const term = query.trim().toLocaleLowerCase("pt-BR");
     return products?.filter((product) => product.title.toLocaleLowerCase("pt-BR").includes(term));
-  }, [products, query]);
+  }, [products, query, remoteResults]);
   const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
 
   useEffect(() => {
@@ -116,6 +119,41 @@ function Catalog({ userId }: { userId: string }) {
     })();
     return () => controller.abort();
   }, [userId, visible]);
+
+  async function searchCentral() {
+    if (generation.current) return;
+    generation.current = true;
+    setSearching(true);
+    setNotice("");
+    try {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const session = await getSupabase()?.auth.getSession();
+      if (!base || session?.error || session?.data.session?.user.id !== userId) {
+        throw new Error("Entre no Meu Vendedor para pesquisar na Central de Afiliados.");
+      }
+      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(100_000),
+        headers: {
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+          Authorization: `Bearer ${session.data.session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({action: "search_catalog", query: query.trim()}),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
+      const found = catalogProducts(payload);
+      setProducts((current) => [...new Map([...(current ?? []), ...found].map((product) => [product.id, product])).values()]);
+      setRemoteResults(found);
+      setFailed(false);
+      setLimit(pageSize);
+    } catch (error) {
+      setNotice(error instanceof Error && error.name === "Error" ? error.message : "A pesquisa da Central está indisponível.");
+    } finally {
+      generation.current = false;
+      setSearching(false);
+    }
+  }
 
   async function generateLink(sourceId: string) {
     if (generation.current) return;
@@ -174,19 +212,24 @@ function Catalog({ userId }: { userId: string }) {
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
       {notice && <p role="status">{notice}</p>}
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void searchCentral(); }}>
+        <label className="block min-w-[10rem] flex-1 text-sm">Pesquisar produtos
+          <input type="search" className="mt-1 block w-full rounded border border-border bg-background p-2"
+            value={query} maxLength={100} disabled={searching}
+            onChange={(event) => { setQuery(event.target.value); setRemoteResults(null); setLimit(pageSize); }} />
+        </label>
+        <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
+          disabled={searching || generating !== null}>{searching ? "Consultando a Central…" : query.trim() ? "Buscar na Central" : "Atualizar da Central"}</button>
+      </form>
       {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
         : products.length === 0 ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
         : <>
-          <label className="block text-sm">Pesquisar no catálogo
-            <input type="search" className="mt-1 block w-full rounded border border-border bg-background p-2" value={query}
-              onChange={(event) => { setQuery(event.target.value); setLimit(pageSize); }} />
-          </label>
           {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
               <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} generating={generating === product.id}
-                generationBusy={generating !== null} onGenerate={generateLink} onShare={share} />
+                generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
           {filtered && filtered.length > limit && <button className="rounded border border-border px-3 py-2 text-sm"

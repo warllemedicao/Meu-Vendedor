@@ -1131,3 +1131,7 @@ O novo coletor lê anúncios únicos da primeira resposta da Central, com teto d
 ## 02/12/2026 — imagem e link de afiliado no card
 
 Corrigida a URL duplicada do cartão PlayStation R$ 300. A imagem foi complementada com a publicação da Hype Games para o mesmo produto, verificada por HTTP 200. O card gera link por ação explícita com a sessão privada já vinculada. A extensão usa a etiqueta ativa somente dentro do Chrome e confirma o identificador do catálogo retornado. O link é gravado em vitrine_private_product_links, restrito à conexão. Em HTTP 401, 403 ou 429 a geração é encerrada. Testes locais da extensão e do catálogo passaram; prova com a sessão real depende da publicação.
+
+## 02/12/2026 — imagem local, busca e diagnóstico da Central
+
+O JPEG equivalente da Hype Games para o cartão de R$ 300 foi incluído como arquivo estático no Meu Vendedor, para o navegador carregar no domínio do app. A busca autenticada envia o termo à extensão na Central, grava os resultados no Supabase e apresenta a primeira resposta, limitada a 24 anúncios. O launcher diferencia ausência da Central e ausência de recibo após a extensão aceitar o pedido. A tentativa só ocorre com o perfil confirmado. A aba conserva o resultado salvo em falhas e permanece independente do navegador para leitura. Teste local da consulta por termo aprovado; validação de dados reais depende da sessão no Modal.
