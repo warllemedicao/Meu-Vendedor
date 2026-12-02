@@ -123,6 +123,9 @@ export function StoriesStudio() {
   const [publishDescription, setPublishDescription] = useState("");
   const [topics, setTopics] = useState<Topic[]>([]);
   const [selectedTopicIds, setSelectedTopicIds] = useState<string[]>([]);
+  const [newScriptTopicId, setNewScriptTopicId] = useState("");
+  const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
+  const [deletingProjects, setDeletingProjects] = useState(false);
   const [deletingTopics, setDeletingTopics] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeTopic, setActiveTopic] = useState<Topic | null>(null);
@@ -1089,6 +1092,56 @@ export function StoriesStudio() {
     }
   }
 
+  async function deleteSelectedProjects() {
+    if (!user || busy || deletingProjects) return;
+    const ids = [...new Set(selectedProjectIds)].filter(id =>
+      projects.some(project => project.id === id && project.user_id === user.id));
+    if (!ids.length) return setError("Marque pelo menos um roteiro salvo para excluir.");
+    const client = getSupabase();
+    if (!client) return setError("Supabase indisponível.");
+    setDeletingProjects(true); setError(""); setMessage("");
+    let removed = 0;
+    try {
+      // Deleting a project cascades into prompts, clips and job metadata.
+      // Never erase video links or a running job through the script manager.
+      const { data: clips, error: clipsError } = await client.from("mv_story_clips")
+        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
+      if (clipsError) throw new Error("Não foi possível verificar os vídeos vinculados. Nenhum roteiro foi excluído.");
+      if (clips?.length) throw new Error("Há roteiros selecionados com vídeos vinculados. Desmarque-os para preservar os MP4s.");
+      const { data: automateJobs, error: automateError } = await client.from("mv_story_automate_jobs")
+        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
+      if (automateError) throw new Error("Não foi possível verificar as tarefas do Automate. Nenhum roteiro foi excluído.");
+      if (automateJobs?.length) throw new Error("Há roteiros com tarefas do Automate vinculadas. Desmarque-os antes de excluir.");
+      const { data: flowJobs, error: flowError } = await client.from("mv_story_flow_jobs")
+        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
+      if (flowError) throw new Error("Não foi possível verificar as tarefas do Flow. Nenhum roteiro foi excluído.");
+      if (flowJobs?.length) throw new Error("Há roteiros com tarefas do Flow vinculadas. Desmarque-os antes de excluir.");
+      if (!window.confirm("Excluir definitivamente " + ids.length +
+        " roteiro(s) selecionado(s) e seus prompts? Temas e personagens salvos serão preservados. Esta ação não pode ser desfeita.")) return;
+      for (let i = 0; i < ids.length; i += 30) {
+        const batch = ids.slice(i, i + 30);
+        const { data: deleted, error: deleteError } = await client.from("mv_story_projects")
+          .delete().eq("user_id", user.id).in("id", batch).select("id");
+        if (deleteError) throw new Error("Falha ao excluir o lote de roteiros.");
+        const removedIds = (deleted || []).map(project => project.id as string);
+        removed += removedIds.length;
+        setProjects(current => current.filter(project => !removedIds.includes(project.id)));
+        setSelectedProjectIds(current => current.filter(id => !removedIds.includes(id)));
+        if (project && removedIds.includes(project.id)) {
+          setProject(null); setPrompts([]); setStoryClips({}); setStoryClipUrls({});
+          setStage("temas");
+        }
+        if (removedIds.length !== batch.length) throw new Error("Nem todos os roteiros selecionados foram excluídos.");
+      }
+      setMessage(removed + " roteiro(s) excluído(s). Temas, personagens e vídeos de outros roteiros foram preservados.");
+    } catch (e) {
+      setError(plainError(e) + (removed ? " " + removed + " roteiro(s) já excluído(s)." : ""));
+    } finally {
+      await loadProjects();
+      setDeletingProjects(false);
+    }
+  }
+
   function queueCastImages(files: FileList | null) {
     if (!files) return;
     setCastUploadQueue(current => [...current, ...Array.from(files).map(file => ({
@@ -1950,6 +2003,23 @@ export function StoriesStudio() {
           <option value={8}>8 cenas · 80 segundos</option>
         </select>
       </label>
+      <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3">
+        <label className="min-w-40 flex-1 text-sm font-medium">Tema do roteiro
+          <select className={field + " mt-1"} value={newScriptTopicId} disabled={busy || deletingTopics}
+            onChange={e => setNewScriptTopicId(e.target.value)} aria-label="Escolher tema para gerar roteiro">
+            <option value="">Selecione um tema salvo</option>
+            {topics.filter(t => t.user_id === user?.id).map(t => (
+              <option key={t.id} value={t.id}>{t.title}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+          disabled={busy || deletingTopics || !topics.some(t => t.id === newScriptTopicId && t.user_id === user?.id)}
+          onClick={() => {
+            const chosen = topics.find(t => t.id === newScriptTopicId && t.user_id === user?.id);
+            if (chosen) void generateScript(chosen);
+          }}>Gerar roteiro</button>
+      </div>
       <details className="rounded-xl border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-semibold">Filtrar e ver temas salvos ({topics.length})</summary>
         <div className="mt-3 space-y-3">
@@ -2027,22 +2097,43 @@ export function StoriesStudio() {
     <section hidden={stage !== "temas"}>
       <details className="rounded-xl border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-semibold">
-          Roteiros salvos ({projects.filter(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).length})
+          Roteiros salvos ({projects.filter(p => p.user_id === user?.id).length})
         </summary>
-        <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-          {projects.filter(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())).map(saved => (
-            <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold" title={saved.title}>{saved.title}</p>
-                <p className="text-xs text-muted">{saved.scenes.length} cenas preenchidas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" aria-label="Selecionar todos os roteiros salvos"
+                checked={projects.length > 0 && projects.every(p => p.user_id !== user?.id || selectedProjectIds.includes(p.id))}
+                disabled={busy || deletingProjects || !projects.length}
+                onChange={e => setSelectedProjectIds(e.target.checked
+                  ? projects.filter(p => p.user_id === user?.id).map(p => p.id) : [])}/>
+              Selecionar todos ({projects.filter(p => p.user_id === user?.id).length})
+            </label>
+            <button type="button" className={button + " !text-xs"} disabled={busy || deletingProjects || !selectedProjectIds.length}
+              onClick={() => void deleteSelectedProjects()}>
+              {deletingProjects ? "Excluindo..." : "Excluir selecionados (" + selectedProjectIds.length + ")"}
+            </button>
+          </div>
+          <div className="max-h-96 space-y-2 overflow-y-auto">
+            {projects.filter(p => p.user_id === user?.id).map(saved => (
+              <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
+                <input type="checkbox" checked={selectedProjectIds.includes(saved.id)}
+                  aria-label={"Selecionar roteiro " + saved.title}
+                  disabled={busy || deletingProjects}
+                  onChange={e => setSelectedProjectIds(current => e.target.checked
+                    ? [...new Set([...current, saved.id])] : current.filter(id => id !== saved.id))}/>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold" title={saved.title}>{saved.title}</p>
+                  <p className="text-xs text-muted">{saved.scenes.length} cenas · {saved.status === "approved" ? "Aprovado" : "Rascunho salvo"}</p>
+                </div>
+                <button type="button" className={button + " shrink-0 !px-3 !py-2 !text-xs"} disabled={busy || deletingProjects}
+                  onClick={() => void openProject(saved, true)}>Selecionar roteiro</button>
               </div>
-              <button type="button" className={button + " shrink-0 !px-3 !py-2 !text-xs"} disabled={busy}
-                onClick={() => void openProject(saved, true)}>Selecionar roteiro</button>
-            </div>
-          ))}
-          {!projects.some(p => [6,8,12].includes(p.scenes?.length) && p.scenes.every(s => s.setting?.trim() && s.action?.trim())) && (
-            <p className="text-sm text-muted">Nenhum roteiro completo salvo ainda.</p>
-          )}
+            ))}
+            {!projects.some(p => p.user_id === user?.id) && (
+              <p className="text-sm text-muted">Nenhum roteiro salvo ainda.</p>
+            )}
+          </div>
         </div>
       </details>
     </section>
