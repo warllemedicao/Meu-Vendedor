@@ -1,3 +1,14 @@
+## 02/12/2026 — Diretor de Roteiro: planejamento global e auditoria causal (implantação)
+
+- Problema relatado: cena da cozinha falava que o forno desligou enquanto o ambiente continuava esquentando, sem explicar o calor residual ou outra fonte; roteiro de 6/8 cenas ainda sem controle suficiente de causa, ambiente e fala.
+- Implementados em `story-studio`: `director_plan` cria mapa de conflito, causa, objetivo, cenário, desfecho, beats de todas as cenas e regras de continuidade. O frontend salva o mapa no projeto antes de gerar o primeiro bloco e o envia em cada bloco seguinte. A geração mantém o elenco/imagens fixos.
+- `director_review`: após os blocos, a IA audita a história inteira e devolve cenas corrigidas e problemas detectados. Uma segunda chamada de verificação independente exige coerência de ação, diálogo, objetos, temperatura e continuidade, duração de 10s e desfecho. Falha mantém rascunho e não autoriza aprovação. Máximo de 22 palavras faladas por cena, sem mínimo obrigatório. Sem repetição automática de modelo; consumo de créditos adicional por plano + duas avaliações.
+- Persistência privada com RLS existente: colunas opcionais `narrative_plan` e `director_verified_snapshot` em `mv_story_projects`. Migração remota `20261202135040_stories_director_plan_and_verified_snapshot_20261202` aplicada e arquivo exato versionado em `supabase/migrations/20261202135040_stories_director_plan_and_verified_snapshot_20261202.sql`. Roteiros antigos preservados.
+- Frontend: ao concluir a geração de 6 ou 8 cenas, executa auditoria e salva as correções; se houver alterações, solicita revisão humana antes de aprovação. Na ação Aprovar, se o elenco ou cenas divergirem do snapshot verificado, exige auditoria nova. Compara assinatura canônica para ignorar apenas reordenação de campos JSONB. Escritas de mapa e auditoria verificam retorno real da linha no Supabase.
+- Escopo: somente Histórias (frontend, função `story-studio`, migração aditiva e testes); não alterados Automate, Google Flow, upload MP4, Produtos ou outros módulos.
+- **Progresso da publicação:** migração remota aplicada; backend novo depende de deploy de `story-studio` após aprovação CI; frontend em CI GitHub Actions. Não afirmar testes reais de Gemini, deploy do backend ou funcionamento ponta-a-ponta até verificar separadamente. Testes e revisão de integração ainda em execução.
+- Commits incluem `92caa7c` (endpoints Diretor), `7a21c8f` (frontend), `2155713` (regex), `945c486` (snapshots/concorrência), migração `dc4e676` e testes `2ed7466`.
+
 ## 02/12/2026 — Histórias 6/8 cenas: publicação confirmada
 
 - GitHub Actions [CI #1271](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46884966851) terminou `success` nos jobs `Test, lint, typecheck, and build` e `Publish frontend to existing Cloudflare Worker`. O job `Deploy Supabase and Cloudflare` ficou `skipped` porque o fluxo de push publica o frontend, não é um erro.
