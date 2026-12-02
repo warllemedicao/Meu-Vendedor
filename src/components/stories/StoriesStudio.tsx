@@ -1284,7 +1284,7 @@ export function StoriesStudio() {
       setSceneProgress("Gerando roteiro Gemini em " + Math.ceil(sceneCount / 4) + " blocos...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
       setMessage(finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
-        ? sceneCount + " cenas geradas e salvas com Gemini. Revise antes de aprovar."
+        ? sceneCount + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
         : "Blocos concluídos salvos. Continue os restantes quando desejar.");
     } catch (e) { setError(plainError(e)); }
     finally { startingScriptRef.current = false; setBusy(false); setSceneProgress(""); }
@@ -1317,7 +1317,7 @@ export function StoriesStudio() {
       const current = complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
       void loadProjects();
       if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
-        setMessage(current.scenes.length + " cenas geradas com Gemini e salvas. Revise antes de aprovar.");
+        setMessage(current.scenes.length + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar.");
       else setMessage("Blocos já gerados foram salvos; você pode continuar depois.");
     } catch (e) { setError(plainError(e)); void loadProjects(); }
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
