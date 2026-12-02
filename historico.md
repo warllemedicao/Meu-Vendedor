@@ -1,3 +1,11 @@
+## 02/12/2026 — Correção do erro real FFmpeg no GitHub Actions
+
+- A execução do workflow `deploy-ytc-transcoder.yml` falhou no grupo `Prepare HEVC test video` com `Missing media test dependency: ffmpeg` e código 1.
+- Causa confirmada: runner Ubuntu não possuía o executável `ffmpeg` no PATH; a rotina de validação tentava executá-lo antes de instalá-lo.
+- Commit `82396b9b611f9338861ba21b0ba10c9319ccc82d`: adicionada etapa anterior ao smoke test para instalar pacote Ubuntu `ffmpeg` (`ffmpeg` e `ffprobe`) por `apt-get`, imprimir versões e exigir codificador `libx265` usado na amostra HEVC.
+- Escopo restrito ao workflow. Não foram alterados Automate, robôs Google Flow, dados de vídeo nem a Edge Function em produção.
+- O arquivo versionado aciona um novo workflow por push à `main`. Teste remoto e implantação Supabase só podem ser considerados concluídos após verificar os jobs aprovados e nova versão da Edge Function. Se falhar, consultar a mensagem específica do próximo erro.
+
 ## 02/12/2026 — Diagnóstico do smoke test HEVC/H.264 no GitHub Actions
 
 - Relato do responsável: etapa `Run set -euo pipefail` terminou com `Process completed with exit code 1`, sem a linha real do comando que falhou. Assim, não há prova suficiente para atribuir a causa ao FFmpeg, à autenticação ou ao Modal.
