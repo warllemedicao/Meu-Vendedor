@@ -2761,3 +2761,7 @@ Os cards exibem Compartilhar quando há link válido do titular na tabela privad
 
 ## 02/12/2026 — publicação seletiva 061
 Autorizada publicação exclusivamente da confirmação TinyFish no cartão Mercado Livre. Alteração aplicada sobre main atual, sem merge da PR40 nem ativação do catálogo. Botão condicionado a pending; sessão existente; após confirmação preserva estado de navegador anterior. CI/CD existente deve validar antes do deploy; aceite real ainda pendente. Backend v11 já ativo. Não executar deploy manual global Supabase.
+
+
+## 02/12/2026 — ajuste de escopo 061
+Titular determinou TinyFish invisível na interface. Removidos botão, mensagens e tipo de ação TinyFish da UI Mercado Livre; manter apenas login/conexão Mercado Livre e catálogo na área Produtos. Confirmação declarada no chat já registrada; validação técnica de sessão distinta. Backend não alterado; coleta permanece desativada. Publicação seletiva via CI existente, sem merge PR40.
