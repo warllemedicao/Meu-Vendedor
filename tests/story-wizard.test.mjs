@@ -20,10 +20,10 @@ test("wizard navigation focuses on themes, script, tool and prompts", () => {
 
 test("manual storyline enables editorial review without impersonating Gemini", () => {
   assert.match(studio, /async function createManualScript/);
-  assert.match(studio, /makeEmptyStoryScenes\(\)/);
+  assert.match(studio, /makeEmptyStoryScenes\(sceneCount\)/);
   assert.match(studio, /Roteiro manual/);
   assert.doesNotMatch(studio, /Quer testar a interface|Crie um roteiro manual real/);
-  assert.match(workflow, /Array\.from\(\{ length: 12 \}/);
+  assert.match(workflow, /Array\.from\(\{ length: count \}/);
 });
 
 test("generator selection displays per-provider prompt agents", () => {
@@ -33,12 +33,12 @@ test("generator selection displays per-provider prompt agents", () => {
   assert.match(workflow, /google-flow/);
   assert.match(workflow, /dreamina/);
   assert.match(workflow, /absoluteChars: 900/);
-  assert.match(studio, /Gerar e salvar 12 prompts sem IA/);
+  assert.match(studio, /Gerar e salvar \{project\?\.scenes\.length \|\| sceneCount\} prompts sem IA/);
   assert.match(studio, /ignoreDuplicates: true/);
 });
 
 test("stories UI focuses on prompts and has no video-upload affordances", () => {
-  assert.match(studio, /Gerar e salvar 12 prompts sem IA/);
+  assert.match(studio, /Gerar e salvar \{project\?\.scenes\.length \|\| sceneCount\} prompts sem IA/);
   assert.match(studio, /Copiar prompt/);
   assert.doesNotMatch(studio, /Importar MP4|Selecionar MP4|uploadClip/);
   assert.doesNotMatch(studio, /Montagem — linha do tempo|Preparação para YouTube, TikTok e Kwai/);
