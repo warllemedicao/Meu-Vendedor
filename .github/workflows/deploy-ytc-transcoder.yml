@@ -41,7 +41,10 @@ jobs:
       - name: Install pinned deployment CLIs
         run: |
           python -m pip install modal==1.3.5
-          npm install --global supabase@3.1.0
+          # Supabase CLI explicitly rejects global npm installation.
+          npm install --prefix "$RUNNER_TEMP/ytc-cli" --no-save --no-package-lock supabase@3.1.0
+          echo "$RUNNER_TEMP/ytc-cli/node_modules/.bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ytc-cli/node_modules/.bin/supabase" --version
       - name: Generate fresh server-side shared secret
         run: |
           python - <<'PY'
