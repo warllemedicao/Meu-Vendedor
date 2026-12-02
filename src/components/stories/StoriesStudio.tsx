@@ -7,6 +7,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
 import { YouTubeCreateScenePanel } from "@/components/stories/YouTubeCreateScenePanel";
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
+import { StoryVideoEditor } from "@/components/stories/StoryVideoEditor";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -134,6 +135,7 @@ export function StoriesStudio() {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
   const [storyClipUrls, setStoryClipUrls] = useState<Record<number, string>>({});
+  const [videoEditorOpen, setVideoEditorOpen] = useState(false);
   const [flowReady, setFlowReady] = useState(false);
   const [flowOpening, setFlowOpening] = useState(false);
   const [flowSubmitting, setFlowSubmitting] = useState(false);
@@ -157,6 +159,8 @@ export function StoriesStudio() {
   const flowSubmitRef = useRef(false);
   const flowCurrentProjectRef = useRef<string | null>(null);
   const flowRefreshRef = useRef<(id: string) => Promise<void>>(async () => {});
+  const clipSavedRef = useRef<(id: string, sceneNumber: number) => Promise<void>>(async () => {});
+  const visibleSceneRef = useRef(1);
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -524,6 +528,7 @@ export function StoriesStudio() {
   }
 
   function selectWorkbenchScene(sceneNumber: number) {
+    visibleSceneRef.current = sceneNumber;
     setExpandedScene(sceneNumber);
     setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
     setSceneWorkbenchStep("roteiro");
@@ -547,7 +552,20 @@ export function StoriesStudio() {
     setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
   }
   flowCurrentProjectRef.current = project?.id || null;
+  visibleSceneRef.current = expandedScene;
   flowRefreshRef.current = refreshStoryClips;
+  clipSavedRef.current = async (projectId: string, sceneNumber: number) => {
+    // Advance only after the completed MP4 is linked to this project and scene.
+    await refreshStoryClips(projectId);
+    if (flowCurrentProjectRef.current !== projectId || visibleSceneRef.current !== sceneNumber) return;
+    if (sceneNumber < (project?.scenes.length || 0)) {
+      selectWorkbenchScene(sceneNumber + 1);
+      setMessage("Vídeo da cena " + sceneNumber + " salvo. Cena " + (sceneNumber + 1) + " aberta para revisão e geração.");
+    } else {
+      setVideoEditorOpen(true);
+      setMessage("Última cena concluída. Abra a montagem e exporte o vídeo completo.");
+    }
+  };
 
   async function openFlowViewer() {
     if (flowViewerBusy) return;
@@ -827,10 +845,11 @@ export function StoriesStudio() {
               setFlowViewerUrl("");
               setFlowStatusError("");
               if (flowCurrentProjectRef.current === data.projectId)
-                void flowRefreshRef.current(data.projectId);
+                void clipSavedRef.current(data.projectId, data.sceneNumber);
               setFlowJob({ ...data, status: "completed" });
               addFlowLog("MP4 persistido na cena e Chrome encerrado com confirmação.");
-              setMessage("Vídeo da cena " + data.sceneNumber + " salvo no Meu Vendedor.");
+              if (flowCurrentProjectRef.current !== data.projectId)
+                setMessage("Vídeo da cena " + data.sceneNumber + " salvo no Meu Vendedor.");
             }
           } catch (cause) {
             if (uploaded && storagePath)
@@ -910,6 +929,7 @@ export function StoriesStudio() {
     setStoryClips({}); setStoryClipUrls({});
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
+    setVideoEditorOpen(false);
     setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(startAtFirstScene ? 1 : Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
     void refreshStoryClips(selected.id);
@@ -2621,7 +2641,7 @@ export function StoriesStudio() {
                     imagePaths={s.characters.map(name => project.characters.find(char => char.name === name)?.referenceImagePath)
                       .filter((path): path is string => Boolean(path)).slice(0, 3)}
                     clipUrl={storyClipUrls[s.number]}
-                    onSaved={() => refreshStoryClips(project.id)}
+                    onSaved={() => clipSavedRef.current(project.id, s.number)}
                     onDownload={() => downloadStoryClip(s.number)}
                     onDelete={() => deleteStoryClip(s.number)}
                   />}
@@ -2664,13 +2684,13 @@ export function StoriesStudio() {
                 {s.number < project.scenes.length && (
                   <div className="space-y-2 border-t border-border pt-4" aria-label="Avançar para a próxima cena">
                     <button type="button" className={button + " w-full !bg-primary !text-primary-foreground !border-primary"}
-                      disabled={busy || copiedScenePrompt !== promptKey(s.number, chosenPlatform)}
+                      disabled={busy || (!storyClips[s.number] && copiedScenePrompt !== promptKey(s.number, chosenPlatform))}
                       onClick={() => void advanceToNextScene(s.number)}>
                       Próxima cena — Cena {s.number + 1}
                     </button>
-                    {copiedScenePrompt !== promptKey(s.number, chosenPlatform) && (
+                    {!storyClips[s.number] && copiedScenePrompt !== promptKey(s.number, chosenPlatform) && (
                       <p className="text-center text-xs text-muted" role="status">
-                        Gere e copie o prompt da cena {s.number} para liberar a próxima cena.
+                        Gere e copie o prompt da cena {s.number}, ou aguarde o vídeo ficar pronto, para avançar.
                       </p>
                     )}
                   </div>
@@ -2686,6 +2706,28 @@ export function StoriesStudio() {
         <button className={button} disabled={busy} onClick={() => void saveScript(true)}>Aprovar roteiro e liberar prompts</button>
       </div></details> : <p className="font-semibold text-sm">Roteiro aprovado e congelado para manter os prompts consistentes.</p>}
     </section>}
+
+    {stage === "roteiro" && project && user && project.user_id === user.id && (
+      <section className={panel}>
+        <button type="button" className="flex w-full items-center justify-between gap-2 text-left"
+          aria-expanded={videoEditorOpen}
+          onClick={() => { setVideoEditorOpen(open => !open); void refreshStoryClips(project.id); }}>
+          <span className="font-semibold">Editor de vídeo · Montar cenas</span>
+          <span className="text-xs text-muted">{Object.keys(storyClips).length}/{project.scenes.length} vídeos · {videoEditorOpen ? "Recolher" : "Abrir"}</span>
+        </button>
+        {videoEditorOpen && <StoryVideoEditor
+          key={project.id}
+          ownerId={user.id}
+          projectId={project.id}
+          sceneCount={project.scenes.length}
+          clips={Object.values(storyClips).map(clip => ({
+            sceneNumber: clip.scene_number, storagePath: clip.storage_path,
+            previewUrl: storyClipUrls[clip.scene_number],
+          }))}
+          onOpenScene={scene => { selectWorkbenchScene(scene); setVideoEditorOpen(false); }}
+        />}
+      </section>
+    )}
 
     {stage === "gerador" && <section className={panel}>
       <h2 className="text-lg font-semibold">3. Escolha a ferramenta geradora de vídeo</h2>
