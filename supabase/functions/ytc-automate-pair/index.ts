@@ -173,12 +173,16 @@ Deno.serve(async (req) => {
     const {data: device} = await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
     if (!device) return json(401,{error:"device_not_authorized"});
     deviceMode = true;
-    // A pending import may contain the prompt/images prepared by Meu Vendedor.
+    // Robo_yt may not send x-ytc-job-id. Never create a new orphan import:
+    // resolve only a SINGLE claimed task. Ambiguity must fail closed.
     if (jobId && !UUID.test(jobId)) return json(400,{error:"invalid_job_id"});
     if (!jobId) {
-      const {data: created,error} = await admin.from("mv_ytc_imports").insert({user_id:device.user_id,status:"awaiting_upload"}).select("id").single();
-      if (error || !created) return json(500,{error:"import_creation_failed"});
-      jobId = created.id;
+      const {data: active,error: activeError} = await admin.from("mv_ytc_imports")
+        .select("id").eq("user_id",device.user_id).eq("status","processing")
+        .is("video_path",null).neq("prompt","").order("created_at",{ascending:false}).limit(2);
+      if (activeError) return json(500,{error:"active_job_lookup_failed"});
+      if (!active || active.length !== 1) return json(409,{error:"missing_or_ambiguous_job_id"});
+      jobId = active[0].id;
     }
     ticket = {id:"",user_id:device.user_id,job_id:jobId!,expires_at:new Date(Date.now()+60000).toISOString(),consumed_at:null};
   } else {
