@@ -129,7 +129,15 @@ export function YouTubeCreateScenePanel({
         const {data,error}=await client.from("mv_ytc_imports")
           .select("id,status,video_path,created_at").eq("user_id",ownerId)
           .eq("id",jobId).maybeSingle();
-        if (error || !data) throw new Error("Não foi possível consultar a tarefa enviada.");
+        if (error) throw new Error("Não foi possível consultar a tarefa enviada.");
+        if (!data) {
+          // A previous finished/abandoned task may have been purged from the server.
+          // Clear its local reference so GERAR is usable without reloading the page.
+          window.localStorage.removeItem(jobKey);
+          setJobId("");setPercent(0);setPhase("idle");
+          setNote("Tarefa antiga encerrada. Você pode gerar novamente.");
+          return;
+        }
         const result=data as ImportRow;
         if (result.status === "failed") {
           // A stopped robot is terminal: unlock GERAR and keep the UI minimal.
