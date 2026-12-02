@@ -2722,3 +2722,7 @@ Ordem revisada no backend: 064 offline → 065 offline → 059/061/062/063 pend�
 
 ## 02/12/2026 — 061 confirmação TinyFish
 Interface restrita ao Mercado Livre: botão Confirmar vínculo TinyFish apenas quando backend retorna pending; utiliza sessão existente, sem solicitar novo login Mercado Livre. Backend v11 publicado; frontend na branch PR40, aceite real e publicação seletiva ainda pendentes. Coleta desativada.
+
+
+## 02/12/2026 — TinyFish exclusivamente interno
+Por determinação do titular, removido botão e mensagens TinyFish também da PR40. Redes: somente login/status Mercado Livre; Produtos: catálogo Mercado Livre. Não exigir declaração repetida no chat. Confirmação técnica da sessão ainda distinta. Sem merge PR40.
