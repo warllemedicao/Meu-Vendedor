@@ -1,3 +1,13 @@
+## 02/12/2026 — Histórias: 6 ou 8 cenas por novo roteiro, sem fragmentação em 12 partes
+
+- Solicitação: reduzir novos roteiros de 12 cenas para **6 ou 8 cenas no máximo**, pois a fragmentação torna a narrativa pouco coerente. Interpretação: quantidade de cenas, e não redução da duração individual; cada cena continua 10s. Padrão na UI: 8 cenas (80s); opção: 6 cenas (60s).
+- `src/components/stories/StoriesStudio.tsx`: controle visível `Cenas por novo roteiro` antes da lista de temas; criação de roteiros Gemini/manuais de 6 ou 8 cenas; blocos Gemini de até 4 cenas (6=4+2, 8=4+4); progresso, navegação entre cenas, aprovação, prompts e roteiros salvos usam `project.scenes.length`. Para abrir roteiros antigos, mantém suporte a 12 cenas (12=4+4+4). Reaproveitamento de roteiro antigo só ocorre quando elenco e quantidade de cenas são compatíveis.
+- `src/lib/stories/workflow.ts`: fábrica aceita 6/8/12 explicitamente; default legado 12 para preservar chamadas antigas; UI sempre passa 6/8 ao iniciar projetos novos.
+- `supabase/functions/story-studio/index.ts`: blocos aceitam `totalScenes` 6/8/12, cena final com 2 itens em roteiros de 6, prompt editorial focaliza causa, consequência e conclusão; geração de prompts de lote também respeita tamanho do roteiro. O endpoint antigo `prompt_scene` continua aceitando cenas de projetos antigos.
+- Testes de contrato atualizados em `tests/story-studio.test.mjs`, `tests/story-wizard.test.mjs`, `tests/story-editorial.test.mjs`; testes do mecanismo de troca global de personagens preservam fábrica default de 12.
+- Commits principais: `06813440`, `8111e3b8`, `7bff107e`, `8910fc75`, `d5c7c5bc`, `88b8205d`, `da3cb261`, `eb675865`, `b49960bf`, `d22ee2f7`.
+- **Validação/publicação**: commits no GitHub não comprovam aprovação do workflow ou publicação. Confirmar CI antes de considerar frontend publicado; Supabase `story-studio` deve ser implantado em versão compatível com 6/8. Nenhum roteiro existente, robô Android, Google Flow ou vídeo foi alterado nesta tarefa.
+
 ## 02/12/2026 — Correção do erro real FFmpeg no GitHub Actions
 
 - A execução do workflow `deploy-ytc-transcoder.yml` falhou no grupo `Prepare HEVC test video` com `Missing media test dependency: ffmpeg` e código 1.
