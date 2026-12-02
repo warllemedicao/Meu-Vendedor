@@ -1437,7 +1437,14 @@ export function StoriesStudio() {
   async function generateNextScene() {
     if (!project || !user || project.status !== "draft" || busy) return;
     setBusy(true); setError(""); setSceneProgress("");
-    try { await generateOneBlock(project); void loadProjects(); }
+    try {
+      let result = await generateOneBlock(project);
+      if (result.scenes.every(scene => scene.setting.trim() && scene.action.trim())) {
+        result = (await directorAudit(result)).script;
+        setMessage("Diretor auditou todas as " + result.scenes.length + " cenas. Confira antes de aprovar.");
+      }
+      void loadProjects();
+    }
     catch (e) { setError(plainError(e)); }
     finally { setBusy(false); setSceneProgress(""); }
   }
@@ -1667,14 +1674,20 @@ export function StoriesStudio() {
           working = checked.script;
         }
       }
+      const previousSnapshot = working.director_verified_snapshot;
+      const snapshotStillValid = previousSnapshot &&
+        storyDirectorSignature(previousSnapshot.scenes, previousSnapshot.characters) ===
+        storyDirectorSignature(working.scenes, working.characters);
+      const savedSnapshot = approve ? (previousSnapshot || { scenes: working.scenes, characters: working.characters })
+        : snapshotStillValid ? previousSnapshot : null;
       const { error: dbError } = await client.from("mv_story_projects")
         .update({ scenes: working.scenes, characters: working.characters, status: approve ? "approved" : "draft",
-          director_verified_snapshot: approve ? (working.director_verified_snapshot || { scenes: working.scenes, characters: working.characters }) : null,
+          director_verified_snapshot: savedSnapshot,
           approved_at: approve ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
         .eq("id", working.id).eq("user_id", user.id);
       if (dbError) throw new Error("Não foi possível salvar o roteiro.");
       setProject({ ...working, status: approve ? "approved" : "draft",
-        director_verified_snapshot: approve ? working.director_verified_snapshot : null });
+        director_verified_snapshot: savedSnapshot });
       if (draftKeys.length) {
         const before = project.characters;
         for (const [i, character] of before.entries()) {
