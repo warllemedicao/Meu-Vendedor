@@ -1,3 +1,10 @@
+## 02/12/2026 — Diagnóstico do smoke test HEVC/H.264 no GitHub Actions
+
+- Relato do responsável: etapa `Run set -euo pipefail` terminou com `Process completed with exit code 1`, sem a linha real do comando que falhou. Assim, não há prova suficiente para atribuir a causa ao FFmpeg, à autenticação ou ao Modal.
+- Reproduzida localmente a geração do arquivo HEVC sintético com FFmpeg e `libx265` (arquivo produzido, processo retornou 0), mas isso não equivale ao teste do runner remoto ou do gateway.
+- Atualizado somente `.github/workflows/deploy-ytc-transcoder.yml`, commit `7980822d592104ce37dc8dd1accb0054536d1a0a`: mensagens de erro específicas, confirmação de dependências, relatórios de HTTP nas chamadas anônima/autenticada, retentativas limitadas apenas para indisponibilidade temporária e relatório dos codecs finais. Não alterar conversor, Edge Function em produção ou robô.
+- A ativação de Supabase permanece condicionada a autenticação 401 e arquivo H.264/AAC confirmado. Se ocorrer novo erro, consultar a linha `::error::` na execução deste workflow; não inferir causa apenas de exit code 1.
+
 ## 02/12/2026 — Tentativa de ativação normalizador YouTube Create
 
 - Solicitada implantação efetiva do normalizador Modal/FFmpeg + atualização Supabase para H.264/AAC, mantendo a operação de produção até confirmação do teste.
