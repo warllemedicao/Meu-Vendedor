@@ -2718,3 +2718,7 @@ Titular informa uso individual. Preservar isolamento existente. Central incorpor
 
 ## 02/12/2026 — Auditoria 064, interface nativa
 Ordem revisada no backend: 064 offline → 065 offline → 059/061/062/063 pendências reais → aceite 064/065 → 066 → 067. Cards exibem data da observação, fallback de imagem/preço, compartilhamento e cópia explícita apenas com sessão proprietária. Testes de contrato adicionados; workflow offline isolado, ainda sem confirmação de execução. Sem deploy, sem dados reais publicados, sem alterações Shopee/Histórias/Flow. Aceite visual desktop/móvel autenticado permanece pendente após integração real. A fonte do catálogo precisa efetivamente fornecer source_fetched_at; ausência é exibida como indisponível.
+
+
+## 02/12/2026 — 061 confirmação TinyFish
+Interface restrita ao Mercado Livre: botão Confirmar vínculo TinyFish apenas quando backend retorna pending; utiliza sessão existente, sem solicitar novo login Mercado Livre. Backend v11 publicado; frontend na branch PR40, aceite real e publicação seletiva ainda pendentes. Coleta desativada.

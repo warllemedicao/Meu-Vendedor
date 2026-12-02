@@ -113,6 +113,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     if (busy) return;
     if (action === "disconnect" && !window.confirm(disconnectWarning)) return;
     if (action === "confirm" && !window.confirm("Você confirmou visualmente que está autenticado no Mercado Livre?")) return;
+    if (action === "confirm_tinyfish" && !window.confirm("Confirma que a conta Mercado Livre vinculada ao TinyFish pertence a você?")) return;
     if (action === "open") clearDisplay();
     setBusy(true);
     setMessage("");
@@ -129,6 +130,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
         setGrant(remoteGrant(access.browser_url, access.expires_at));
         setMessage(central ? "Abrindo a Central de Afiliados…" : "Abrindo o navegador de login…");
       }
+      if (action === "confirm_tinyfish") setMessage("Titularidade TinyFish confirmada. A coleta automática permanece desativada.");
       if (action === "confirm") setMessage("Login confirmado pelo titular. Navegador fechado.");
       if (action === "close") setMessage(status.browser_running === false ? "Navegador fechado. Seu perfil permanece salvo." : "O fechamento ainda não foi confirmado. Consulte o estado novamente.");
       if (action === "disconnect") setMessage("Perfil do Mercado Livre desvinculado.");
@@ -162,6 +164,8 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     <p>{confirmed ? "Login confirmado pelo titular. A sessão pode expirar."
       : state ? "Conta do Mercado Livre desconectada." : busy ? "Consultando conexão…" : "Estado da conexão indisponível."}</p>
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}
+    {!central && state?.tinyfish_binding === "pending" && <button className={button} disabled={busy} onClick={() => void run("confirm_tinyfish")}>Confirmar vínculo TinyFish</button>}
+    {!central && state?.tinyfish_binding === "confirmed" && <p>Vínculo TinyFish confirmado.</p>}
     <div className="flex flex-wrap gap-2">
       {state && !state.connection && <button className={button} disabled={busy} onClick={() => void run("initialize")}>Preparar login</button>}
       {enabled && (central || !confirmed) && !grant && <button className={button} disabled={busy} onClick={() => void run("open")}>{central ? "Abrir Central" : "Fazer login"}</button>}
