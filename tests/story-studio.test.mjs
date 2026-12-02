@@ -26,11 +26,11 @@ test("authenticated story requests never expose script keys to browser", () => {
   assert.doesNotMatch(studio, /generativelanguage[.]googleapis[.]com|Deno[.]env[.]get\(/);
 });
 
-test("story block requires exactly four scenes in slots one, five or nine", () => {
+test("story block supports variable-size blocks for six/eight/twelve scene scripts", () => {
   assert.match(edge, /body[.]action === "script_block"/);
   assert.match(edge, /\[1,5,9\][.]includes\(startScene\)/);
-  assert.match(edge, /result[.]scenes[.]length !== 4/);
-  assert.match(edge, /minItems: 4, maxItems: 4/);
+  assert.match(edge, /result[.]scenes[.]length !== blockSize/);
+  assert.match(edge, /minItems: blockSize, maxItems: blockSize/);
   assert.match(edge, /durationSeconds: 10/);
   assert.match(studio, /invokeStory\("script_block"/);
   assert.match(studio, /nextIndex % 4 !== 0/);
@@ -120,7 +120,7 @@ test("selected saved cast is passed intact through every Gemini block", () => {
   assert.match(studio, /async function resolveSelectedCast\(style: StoryCharacterStyle\)/);
   assert.match(studio, /from\("mv_story_characters"\)/);
   assert.match(studio, /await recognizeUploadedCharacter\(file, cast\[index\][.]name\)/);
-  assert.match(studio, /characters: selectedCharacters, scenes: makeEmptyStoryScenes\(\)/);
+  assert.match(studio, /characters: selectedCharacters, scenes: makeEmptyStoryScenes\(sceneCount\)/);
   assert.match(studio, /characters: working[.]characters,/);
   assert.match(studio, /referenceImagePath: entry[.]storage_path/);
   assert.match(studio, /name: castDisplayName\(entry[.]name\)/);
