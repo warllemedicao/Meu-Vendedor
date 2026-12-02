@@ -77,6 +77,17 @@ jobs:
               target.write("MV_YTC_TRANSCODE_URL=" + url + "\n")
           print("Validated Modal HTTPS origin:", parsed.hostname)
           PY
+      - name: Install FFmpeg and FFprobe for HEVC smoke test
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -n 1
+          ffprobe -version | head -n 1
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -Eq '(^|[[:space:]])libx265([[:space:]]|$)' || {
+            echo "::error::Runner FFmpeg does not support libx265 for the HEVC fixture"
+            exit 1
+          }
       - name: Test authentication and HEVC to H264 conversion before production
         run: |
           set -euo pipefail
