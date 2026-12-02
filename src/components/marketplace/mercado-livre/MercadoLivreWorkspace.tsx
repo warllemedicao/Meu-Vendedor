@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
-import { catalogProducts, privateAffiliateLinks } from "./catalog";
+import { catalogProducts, privateAffiliateLinks, canSharePrivateLink } from "./catalog";
 import { MercadoLivreConnection } from "./MercadoLivreConnection";
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
@@ -74,10 +74,16 @@ function Catalog({ userId }: { userId?: string }) {
     return () => controller.abort();
   }, [userId, visible]);
 
-  async function share(title: string, url: string) {
+  async function share(sourceId: string, title: string, url: string, copyOnly = false) {
     setNotice("");
     try {
-      if (navigator.share) {
+      const client = getSupabase();
+      const session = await client?.auth.getSession();
+      if (!canSharePrivateLink(userId, session?.data.session?.user.id, links, sourceId, url)) {
+        setNotice("Link pessoal indisponível para esta sessão.");
+        return;
+      }
+      if (!copyOnly && navigator.share) {
         await navigator.share({ title, url });
       } else {
         await navigator.clipboard.writeText(url);
@@ -110,7 +116,7 @@ function Catalog({ userId }: { userId?: string }) {
           </div>
           {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {visible?.map((product) => <MercadoLivreProductCard key={product.id} product={product} link={links.get(product.id)} onShare={share} />)}
+            {visible?.map((product) => <MercadoLivreProductCard key={product.id} product={product} link={userId ? links.get(product.id) : undefined} onShare={(title,url) => share(product.id,title,url)} onCopy={(title,url) => share(product.id,title,url,true)} />)}
           </div>
           {filtered && filtered.length > limit && <button className="rounded border border-border px-3 py-2 text-sm"
             onClick={() => setLimit((current) => current + pageSize)}>Mostrar mais produtos</button>}

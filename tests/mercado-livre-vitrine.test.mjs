@@ -22,7 +22,7 @@ test("catalog deduplicates rows and keeps absent commercial data absent", () => 
   const item = { marketplace: "mercado_livre", source_id: "fixture", title: "Produto de teste", image_url: "https://mlstatic.com.example/photo", affiliate_url: "https://meli.la/fixture" };
   assert.deepEqual(catalogProducts({ products: [] }), []);
   assert.deepEqual(catalogProducts({ products: [null, item, item, { ...item, marketplace: "shopee" }] }),
-    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "", originalPrice: null, discount: "", rating: "", commission: "" }]);
+    [{ id: "fixture", title: "Produto de teste", observedAt: null, imageUrl: null, price: null, sold: "", originalPrice: null, discount: "", rating: "", commission: "" }]);
   assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
 });
 
@@ -81,4 +81,16 @@ test("Central supports explicitly initiated clipboard transfer without automatic
   assert.ok(source.includes("!connected || !outgoing"));
   assert.ok(source.includes('setOutgoing("")'));
   assert.ok(source.includes("O texto não é executado automaticamente."));
+});
+
+
+test("observed date and image are preserved; invalid price does not imply a discount",()=>{
+ const item={marketplace:"mercado_livre",source_id:"MLB123",title:"Fixture",currency:"BRL",price:75.04,source_fetched_at:"2026-12-02T10:26:04Z",image_url:"https://http2.mlstatic.com/test.webp",discount_label:"10%"};
+ const [p]=catalogProducts({products:[item]});assert.equal(p.observedAt,item.source_fetched_at);assert.equal(p.imageUrl,item.image_url);
+ const [bad]=catalogProducts({products:[{...item,price:null,source_fetched_at:"invalid"}]});assert.equal(bad.observedAt,null);assert.equal(bad.discount,"");
+});
+test("clipboard and share are restricted to the current authenticated owner and exact private link",async()=>{
+ const {canSharePrivateLink}=await import("../src/components/marketplace/mercado-livre/catalog.ts");const links=new Map([["MLB123","https://meli.la/fixture"]]);
+ assert.equal(canSharePrivateLink("owner","owner",links,"MLB123","https://meli.la/fixture"),true);
+ for(const [a,b,id,url] of [["owner","other","MLB123","https://meli.la/fixture"],[undefined,undefined,"MLB123","https://meli.la/fixture"],["owner","owner","MLB999","https://meli.la/fixture"],["owner","owner","MLB123","https://meli.la/wrong"]])assert.equal(canSharePrivateLink(a,b,links,id,url),false);
 });

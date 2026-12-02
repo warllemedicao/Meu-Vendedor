@@ -1,0 +1,17 @@
+name: ML cards offline 064
+on:
+  push:
+    branches: [feat/mercado-livre-catalogo-nativo]
+    paths: ['src/components/marketplace/mercado-livre/**','tests/mercado-livre-vitrine.test.mjs','.github/workflows/ml-cards-offline.yml']
+permissions:
+  contents: read
+jobs:
+  cards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --experimental-strip-types --test tests/mercado-livre-vitrine.test.mjs

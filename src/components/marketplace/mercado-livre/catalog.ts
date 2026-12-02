@@ -20,11 +20,12 @@ export function catalogProducts(payload: unknown) {
     return [{
       id: product.source_id,
       title: product.title,
+      observedAt: typeof product.source_fetched_at === "string" && Number.isFinite(Date.parse(product.source_fetched_at)) ? product.source_fetched_at : null,
       imageUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
       sold: label(product.sold_label),
       originalPrice: typeof product.original_price === "number" && Number.isFinite(product.original_price) && product.original_price > 0 && price !== null && Number.isFinite(price) && price > 0 && product.original_price > price && product.currency === "BRL" ? product.original_price : null,
-      discount: label(product.discount_label),
+      discount: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? label(product.discount_label) : "",
       rating: label(product.rating_label),
       commission: label(product.commission_label),
     }];
@@ -41,4 +42,9 @@ export function privateAffiliateLinks(rows: { source_id: string; affiliate_url: 
     }
   }
   return links;
+}
+
+// Explicit owner check also guards the sharing action after a session change.
+export function canSharePrivateLink(ownerId: string | undefined, currentOwnerId: string | undefined, links: Map<string,string>, sourceId: string, url: string) {
+  return Boolean(ownerId && ownerId === currentOwnerId && links.get(sourceId) === url);
 }

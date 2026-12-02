@@ -969,3 +969,7 @@ Revisão estática identificou preço original aceito quando preço atual bruto 
 
 ## CP-71 — Preparação de teste e titular único
 Titular informa uso individual. Preservar isolamento existente. Central incorporada ganha envio explícito de texto para clipboard remoto via noVNC, somente grant válido/conectado, sem execução automática, sem persistência. Mensagem de expiração distingue acesso à tela de perfil. Catálogo nativo continua sem produtos reais quando fonte indisponível; não ativar coleta suspensa, exportar cookies ou contornar restrições. Testes e publicação pendentes nesta revisão.
+
+
+## 02/12/2026 — Auditoria 064, interface nativa
+Ordem revisada no backend: 064 offline → 065 offline → 059/061/062/063 pendências reais → aceite 064/065 → 066 → 067. Cards exibem data da observação, fallback de imagem/preço, compartilhamento e cópia explícita apenas com sessão proprietária. Testes de contrato adicionados; workflow offline isolado, ainda sem confirmação de execução. Sem deploy, sem dados reais publicados, sem alterações Shopee/Histórias/Flow. Aceite visual desktop/móvel autenticado permanece pendente após integração real. A fonte do catálogo precisa efetivamente fornecer source_fetched_at; ausência é exibida como indisponível.
