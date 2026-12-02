@@ -1,3 +1,10 @@
+## 02/12/2026 — Mercado Livre: login exclusivo Redes e concessão remota
+
+- Titular recebeu 'Acesso remoto expirado ou indisponível' em Redes após deploy Modal confirmado (46915011073). Erro corresponde à validação local do grant; hipótese diferença relógio, não comprovada.
+- Edge vitrine-connections v13 publicada no projeto existente, inclui grant_server_now (commit backend 3c890db). Frontend calcula validade com horário servidor e performance.now, desconta latência total; mantém host, token, TTL e validação servidor. Não registra concessão em logs. Corrige dependência do relógio civil do aparelho.
+- Redes passa a permitir reabrir/fechar mesmo após login confirmado ou falha de acesso, e concluir login novamente. Produtos não monta navegador nem login; mantém catálogo e compartilhamento privado. Nenhuma mudança fora dos componentes Mercado Livre.
+- Perfil não resetado pelo assistente. Coleta automatizada externa desativada. CI e publicação Cloudflare deste commit e teste visual pelo titular pendentes; não considerar sessão persistente validada.
+
 ## 02/12/2026 — Histórias: avanço automático após MP4 + montagem das cenas no navegador
 
 - **Pedido:** quando a geração de vídeo da cena terminar, avançar automaticamente para a cena seguinte e oferecer editor para unir todos os clipes de 6/8 cenas num vídeo final.

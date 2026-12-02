@@ -38,14 +38,14 @@ test("sharing accepts only genuine short links from the private result", async (
 });
 
 
-test("workspace restores authenticated Central without removing private catalog sharing", async () => {
+test("workspace contains only catalog and keeps private catalog sharing", async () => {
   const { readFileSync } = await import("node:fs");
   const workspace = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreWorkspace.tsx", import.meta.url), "utf8");
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
-  assert.match(workspace, /<MercadoLivreConnection central \/>/);
+  assert.doesNotMatch(workspace, /MercadoLivreConnection|Abrir Central/);
   assert.match(workspace, /privateAffiliateLinks/);
   assert.match(connection, /state\.browser_enabled/);
-  assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at\)/);
+  assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at, access\.grant_server_now, access\.grant_elapsed_ms\)/);
   assert.match(connection, /Abrir Central/);
   assert.match(connection, /Fechar navegador/);
 });
@@ -57,4 +57,12 @@ test("opening Central and login use distinct modes on the existing private API",
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
   assert.ok(api.includes('action === "open" ? { action, mode } : { action }'));
   assert.ok(connection.includes('central ? "central" : "login"'));
+});
+
+test("grant deadline is based on server time and monotonic elapsed time, not device clock", () => {
+  const valid = "https://sandbox.w.modal.host/?_modal_connect_token=fixture";
+  assert.equal(remoteGrant(valid, 110, 100, 250, 5000).deadlineMs, 14750);
+  assert.throws(() => remoteGrant(valid, 110, undefined));
+  assert.throws(() => remoteGrant(valid, 110, 100, 10000, 5000));
+  assert.throws(() => remoteGrant(valid, 110, 100, -1, 5000));
 });

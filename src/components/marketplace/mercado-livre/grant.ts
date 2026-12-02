@@ -1,5 +1,5 @@
-export function remoteGrant(value: string | undefined, expiresAt: number | undefined, now = Date.now() / 1000) {
-  if (!value || expiresAt === undefined || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 901) {
+export function remoteGrant(value: string | undefined, expiresAt: number | undefined, serverNow: number | undefined, elapsedMs = 0, monotonicNow = performance.now()) {
+  if (!value || expiresAt === undefined || !Number.isSafeInteger(expiresAt) || serverNow === undefined || !Number.isFinite(serverNow) || !Number.isFinite(elapsedMs) || elapsedMs < 0 || !Number.isFinite(monotonicNow) || expiresAt <= serverNow || expiresAt > serverNow + 901 || (expiresAt - serverNow) * 1000 <= elapsedMs) {
     throw new Error("Acesso remoto expirado ou indisponível.");
   }
 
@@ -13,5 +13,5 @@ export function remoteGrant(value: string | undefined, expiresAt: number | undef
   const socket = new URL(url);
   socket.protocol = "wss:";
   socket.pathname = "/ws";
-  return { url: url.href, socket: socket.href, expiresAt };
+  return { url: url.href, socket: socket.href, expiresAt, deadlineMs: monotonicNow + (expiresAt - serverNow) * 1000 - elapsedMs };
 }

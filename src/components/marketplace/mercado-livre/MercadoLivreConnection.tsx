@@ -61,7 +61,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
       setExternal(false);
       setClipboard("");
       setMessage("A sessão do navegador temporário expirou. Abra o login novamente.");
-    }, Math.max(0, grant.expiresAt * 1000 - Date.now()));
+    }, Math.max(0, grant.deadlineMs - performance.now()));
     return () => clearTimeout(timer);
   }, [grant]);
 
@@ -111,7 +111,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
         const access = await connectionRequest(userId, "access");
         if (!active.current) return;
         if (!access.browser_available) throw new Error("A tela remota está indisponível.");
-        setGrant(remoteGrant(access.browser_url, access.expires_at));
+        setGrant(remoteGrant(access.browser_url, access.expires_at, access.grant_server_now, access.grant_elapsed_ms));
         setMessage(central ? "Abrindo a Central de Afiliados…" : "Abrindo o navegador de login…");
       }
       if (action === "confirm") setMessage("Login confirmado pelo titular. Navegador fechado.");
@@ -126,7 +126,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   }
 
   function openExternal() {
-    if (!grant || grant.expiresAt * 1000 <= Date.now()) return;
+    if (!grant || grant.deadlineMs <= performance.now()) return;
     const popup = window.open("about:blank", "_blank");
     if (!popup) {
       setMessage("Permita a abertura de nova aba e tente novamente.");
@@ -147,10 +147,11 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}
     <div className="flex flex-wrap gap-2">
       {state && !state.connection && <button className={button} disabled={busy} onClick={() => void run("initialize")}>Preparar login</button>}
-      {enabled && (central || !confirmed) && !grant && <button className={button} disabled={busy} onClick={() => void run("open")}>{central ? "Abrir Central" : "Fazer login"}</button>}
+      {enabled && !grant && <button className={button} disabled={busy} onClick={() => void run("open")}>{central ? "Abrir Central" : confirmed ? "Reabrir navegador" : "Fazer login"}</button>}
+      {enabled && !grant && state?.browser_running === true && <button className={button} disabled={busy} onClick={() => void run("close")}>Fechar navegador</button>}
       {enabled && grant && <>
-        {!confirmed && <button className={button} disabled={busy} onClick={() => void run("confirm")}>Concluir login</button>}
-        <button className={button} disabled={busy} onClick={() => void run("close")}>{central ? "Fechar navegador" : "Cancelar"}</button>
+        <button className={button} disabled={busy} onClick={() => void run("confirm")}>Concluir login</button>
+        <button className={button} disabled={busy} onClick={() => void run("close")}>{"Fechar navegador"}</button>
       </>}
       {!central && enabled && confirmed && <button className={button} disabled={busy} onClick={() => void run("disconnect")}>Sair do Mercado Livre</button>}
       {!enabled && <button className={button} disabled={busy} onClick={() => void run()}>Consultar estado</button>}

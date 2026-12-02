@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, privateAffiliateLinks } from "./catalog";
-import { MercadoLivreConnection } from "./MercadoLivreConnection";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pageSize = 24;
@@ -83,10 +82,6 @@ function Catalog({ userId }: { userId?: string }) {
     <div className="rounded-lg bg-[#ffe600] p-4">
       <Image src="/mercado-livre/logo.png" alt="Mercado Livre" width={134} height={34} />
     </div>
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
-      <h2 className="text-lg font-semibold">Central de Afiliados</h2>
-      <MercadoLivreConnection central />
-    </section>
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
       {notice && <p role="status">{notice}</p>}

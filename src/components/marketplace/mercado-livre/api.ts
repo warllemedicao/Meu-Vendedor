@@ -10,6 +10,8 @@ export type ConnectionState = {
   browser_available: boolean;
   browser_url?: string;
   expires_at?: number;
+  grant_server_now?: number;
+  grant_elapsed_ms?: number;
 };
 
 export async function connectionRequest(userId: string, action?: ConnectionAction, mode: "login" | "central" = "login"): Promise<ConnectionState> {
@@ -18,6 +20,7 @@ export async function connectionRequest(userId: string, action?: ConnectionActio
   if (session?.error || session?.data.session?.user.id !== userId) {
     throw new Error("Entre novamente no Meu Vendedor para acessar sua conexão.");
   }
+  const requestStart = performance.now();
   const response = await fetch(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/functions/v1/vitrine-connections`, {
     method: action ? "POST" : "GET",
     headers: {
@@ -36,5 +39,5 @@ export async function connectionRequest(userId: string, action?: ConnectionActio
   if (!response.ok || data?.ok !== true) {
     throw new Error(typeof data?.error === "string" ? data.error : "Não foi possível consultar a conexão Mercado Livre.");
   }
-  return data;
+  return { ...data, grant_elapsed_ms: performance.now() - requestStart };
 }
