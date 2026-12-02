@@ -1123,3 +1123,7 @@ A aba Produtos consulta o catálogo autenticado Mercado Livre. O serviço do Sup
 ## 02/12/2026 — card do primeiro produto real Mercado Livre
 
 A aba Produtos lê a tabela privada do Supabase com a sessão e RLS existentes. O card MercadoLivreProductCard exibe o produto coletado pela extensão; a atualização da função em segundo plano conserva a exibição caso o Modal esteja indisponível. A tabela contém um registro real, e os seis testes locais da integração passaram. A visualização autenticada no dispositivo do titular depende da própria sessão do Meu Vendedor.
+
+## 02/12/2026 — lote privado e cards responsivos
+
+O novo coletor lê anúncios únicos da primeira resposta da Central, com teto de 24 e interrupção em respostas restritas. O recibo privado trafega como lote e a gravação no Supabase é transacional. A interface Mercado Livre usa duas colunas em telas pequenas e relê o catálogo salvo ao entrar ou retornar à página preservada. Testes locais do leitor e da interface passaram. Aceite real do novo lote e publicação ficam sujeitos ao resultado dos workflows.

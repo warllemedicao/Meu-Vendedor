@@ -14,12 +14,16 @@ export function catalogProducts(payload: unknown) {
     const image = typeof product.image_url === "string" ? URL.parse(product.image_url) : null;
     const imageUrl = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
       (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com")) ? image.href : null;
+    const originalUrl = typeof product.product_url === "string" ? URL.parse(product.product_url) : null;
+    const productUrl = originalUrl && originalUrl.protocol === "https:" && !originalUrl.username && !originalUrl.password && !originalUrl.port &&
+      (originalUrl.hostname === "mercadolivre.com.br" || originalUrl.hostname.endsWith(".mercadolivre.com.br")) ? originalUrl.href : null;
     const price = typeof product.price === "number" ? product.price : null;
     const original = typeof product.original_price === "number" ? product.original_price : null;
     return [{
       id: product.source_id,
       title: product.title,
       imageUrl,
+      productUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
       sold: label(product.sold_label),
       originalPrice: original !== null && Number.isFinite(original) && price !== null && Number.isFinite(price) && price > 0 && original > price && product.currency === "BRL" ? original : null,

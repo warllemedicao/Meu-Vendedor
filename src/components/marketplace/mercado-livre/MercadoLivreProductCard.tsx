@@ -13,16 +13,26 @@ type Props = {
 
 export function MercadoLivreProductCard({ product, affiliateUrl, onShare }: Props) {
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
-  return <article className="space-y-2 rounded-lg border border-border p-3">
-    {product.imageUrl && <Image src={product.imageUrl} alt="" width={240} height={160} unoptimized
-      className="h-40 w-full object-contain" />}
-    <h3 className="break-words text-sm font-semibold">{product.title}</h3>
-    {product.price !== null && <p>{currency.format(product.price)}</p>}
-    {product.originalPrice !== null && <p className="text-sm text-muted line-through">{currency.format(product.originalPrice)}</p>}
-    {product.discount && <p className="text-sm">{product.discount}</p>}
-    {product.commission && <p className="text-sm text-muted">Comissão {product.commission}</p>}
-    {details && <p className="text-sm text-muted">{details}</p>}
-    {affiliateUrl && <button type="button" className="rounded border border-border px-3 py-2 text-sm"
-      onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>}
+  const actionClass = "mt-auto inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:bg-accent-soft sm:text-sm";
+
+  return <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
+    <div className="relative aspect-square bg-surface-muted">
+      {product.imageUrl
+        ? <Image src={product.imageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" unoptimized className="object-contain p-1.5" />
+        : <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted">Imagem indisponível</div>}
+    </div>
+    <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
+      <h3 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5">{product.title}</h3>
+      {details && <p className="text-xs text-muted"><span aria-hidden="true" className="text-blue-600">★</span> {details}</p>}
+      {product.commission && <p className="self-start rounded-md bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">Comissão {product.commission}</p>}
+      <div className="space-y-0.5">
+        {product.originalPrice !== null && <p className="text-xs text-muted line-through">{currency.format(product.originalPrice)}</p>}
+        {product.price !== null && <p className="break-words text-lg font-semibold leading-6 sm:text-xl">{currency.format(product.price)}</p>}
+        {product.discount && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{product.discount}</p>}
+      </div>
+      {affiliateUrl
+        ? <button type="button" className={actionClass} onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>
+        : product.productUrl && <a className={actionClass} href={product.productUrl} target="_blank" rel="noopener noreferrer">Ver oferta</a>}
+    </div>
   </article>;
 }

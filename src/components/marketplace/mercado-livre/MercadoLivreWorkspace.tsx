@@ -21,6 +21,15 @@ function Catalog({ userId }: { userId: string }) {
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(pageSize);
+  const [visit, setVisit] = useState(0);
+
+  useEffect(() => {
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) setVisit((current) => current + 1);
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,7 +45,10 @@ function Catalog({ userId }: { userId: string }) {
         .limit(1000)
         .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
       if (controller.signal.aborted) return;
-      if (!error) setProducts(catalogProducts({ products: (data ?? []).map((row) => row.product) }));
+      if (!error) {
+        setFailed(false);
+        setProducts(catalogProducts({ products: (data ?? []).map((row) => row.product) }));
+      }
       // An existing receipt may be waiting in the Modal. Keep showing the stored catalog
       // while the private service checks for a newer result.
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -57,7 +69,10 @@ function Catalog({ userId }: { userId: string }) {
         });
         if (!response.ok) throw new Error("Catálogo indisponível.");
         const updated = catalogProducts(await response.json());
-        if (!controller.signal.aborted) setProducts(updated);
+        if (!controller.signal.aborted) {
+          setFailed(false);
+          setProducts(updated);
+        }
       } catch {
         // The saved catalog remains visible when the service or remote browser is unavailable.
         if (error) throw error;
@@ -66,7 +81,7 @@ function Catalog({ userId }: { userId: string }) {
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, [userId]);
+  }, [userId, visit]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
   const [notice, setNotice] = useState("");
@@ -125,7 +140,7 @@ function Catalog({ userId }: { userId: string }) {
               onChange={(event) => { setQuery(event.target.value); setLimit(pageSize); }} />
           </label>
           {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
               <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} onShare={share} />
             ))}
