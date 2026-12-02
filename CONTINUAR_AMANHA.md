@@ -981,3 +981,7 @@ Interface restrita ao Mercado Livre: botão Confirmar vínculo TinyFish apenas q
 
 ## 02/12/2026 — TinyFish exclusivamente interno
 Por determinação do titular, removido botão e mensagens TinyFish também da PR40. Redes: somente login/status Mercado Livre; Produtos: catálogo Mercado Livre. Não exigir declaração repetida no chat. Confirmação técnica da sessão ainda distinta. Sem merge PR40.
+
+## 02/12/2026 — Mercado Livre: catálogo e navegador
+
+Produtos > Mercado Livre usa cards nativos. A Central pode ser reaberta a partir de Lojas e Redes quando o vínculo estiver confirmado. A transferência de texto do painel alternativo foi retirada. Validação local com Node 24: 9/9 testes do contrato Mercado Livre aprovados. A consulta ao Supabase encontrou zero produtos ativos e um piloto inativo. O aceite com produtos reais e em celular depende de comprovar as condições aplicáveis da fonte e conectar o transporte da extensão. Publicação Cloudflare pendente.

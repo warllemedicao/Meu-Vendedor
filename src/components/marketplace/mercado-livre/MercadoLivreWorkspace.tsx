@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, privateAffiliateLinks, canSharePrivateLink } from "./catalog";
-import { MercadoLivreConnection } from "./MercadoLivreConnection";
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
@@ -104,7 +103,7 @@ function Catalog({ userId }: { userId?: string }) {
       {notice && <p role="status">{notice}</p>}
       {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
-        : products.length === 0 ? <p role="status">Ainda não há produtos sincronizados. Utilize a Central oficial abaixo enquanto a fonte de catálogo não estiver disponível.</p>
+        : products.length === 0 ? <p role="status">Ainda não há produtos sincronizados.</p>
         : <>
           <label className="block text-sm">Pesquisar no catálogo
             <input type="search" className="mt-1 block w-full rounded border border-border bg-background p-2" value={query}
@@ -122,9 +121,5 @@ function Catalog({ userId }: { userId?: string }) {
             onClick={() => setLimit((current) => current + pageSize)}>Mostrar mais produtos</button>}
         </>}
     </section>
-    <details className="rounded-xl border border-border bg-surface p-4">
-      <summary className="cursor-pointer font-semibold">Central de Afiliados — acesso alternativo</summary>
-      <div className="mt-3"><MercadoLivreConnection central /></div>
-    </details>
   </section>;
 }

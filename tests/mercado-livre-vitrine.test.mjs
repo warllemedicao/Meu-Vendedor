@@ -38,11 +38,12 @@ test("sharing accepts only genuine short links from the private result", async (
 });
 
 
-test("workspace restores authenticated Central without removing private catalog sharing", async () => {
+test("workspace renders native cards and keeps browser controls in the connection", async () => {
   const { readFileSync } = await import("node:fs");
   const workspace = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreWorkspace.tsx", import.meta.url), "utf8");
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
-  assert.match(workspace, /<MercadoLivreConnection central \/>/);
+  assert.doesNotMatch(workspace, /MercadoLivreConnection|Central de Afiliados|noVNC|iframe/i);
+  assert.match(workspace, /<MercadoLivreProductCard/);
   assert.match(workspace, /privateAffiliateLinks/);
   assert.match(connection, /state\.browser_enabled/);
   assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at\)/);
@@ -56,7 +57,7 @@ test("opening Central and login use distinct modes on the existing private API",
   const api = readFileSync(new URL("../src/components/marketplace/mercado-livre/api.ts", import.meta.url), "utf8");
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
   assert.ok(api.includes('action === "open" ? { action, mode } : { action }'));
-  assert.ok(connection.includes('central ? "central" : "login"'));
+  assert.ok(connection.includes('confirmed ? "central" : "login"'));
 });
 
 
@@ -71,16 +72,6 @@ test("invalid current prices cannot display an original price or a fake comparis
     const [p] = catalogProducts({products:[{marketplace:"mercado_livre",source_id:"fixture",title:"Produto",currency:"BRL",price,original_price:150}]});
     assert.equal(p.price,null); assert.equal(p.originalPrice,null);
   }
-});
-
-
-test("Central supports explicitly initiated clipboard transfer without automatic execution", async () => {
-  const { readFileSync } = await import("node:fs");
-  const source = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
-  assert.ok(source.includes("clipboardPasteFrom(outgoing)"));
-  assert.ok(source.includes("!connected || !outgoing"));
-  assert.ok(source.includes('setOutgoing("")'));
-  assert.ok(source.includes("O texto não é executado automaticamente."));
 });
 
 
