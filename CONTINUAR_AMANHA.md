@@ -1,3 +1,10 @@
+## 02/12/2026 — Histórias: contraste dos botões de prompt e geração
+
+- Escopo visual restrito à etapa de prompts em `src/components/stories/StoriesStudio.tsx` e ao botão GERAR em `src/components/stories/YouTubeCreateScenePanel.tsx`.
+- Botão de prompt sem IA: fundo azul-claro, texto escuro, contraste para light/dark. Botão Gemini: gradiente índigo-violeta-fúcsia com texto branco. GERAR de Google Flow e YouTube Create: gradiente correspondente, ícone de reprodução, foco por teclado, hover e aparência desabilitada.
+- Mantidos eventos, parâmetros, guardas de bloqueio, conexões Supabase e lógica de MP4. Sem mudanças em robôs Automate/Google Flow, banco ou outros módulos.
+- Commits visuais: `0afaefc`, `8cafc1e`, `e133e16`. Verificação estática dos trechos concluída. CI, build e publicação Cloudflare ainda exigem confirmação independente.
+
 ## 02/12/2026 — YouTube Create / Automate: entrega do MP4 à Cena 1
 
 - Diagnóstico real no Supabase `meu-vendedor`: tarefas de Cena 1 tinham prompt e 2 imagens e permaneciam em falha/processamento, enquanto uploads MP4 completos eram criados em jobs diferentes sem prompt e imagens. Nenhuma cena nova registrada em `mv_story_clips` desde 27/11.
