@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, privateAffiliateLinks } from "./catalog";
@@ -85,6 +85,8 @@ function Catalog({ userId }: { userId: string }) {
 
   const [links, setLinks] = useState(() => new Map<string, string>());
   const [notice, setNotice] = useState("");
+  const [generating, setGenerating] = useState<string | null>(null);
+  const generation = useRef(false);
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase("pt-BR");
     return products?.filter((product) => product.title.toLocaleLowerCase("pt-BR").includes(term));
@@ -99,16 +101,57 @@ function Catalog({ userId }: { userId: string }) {
     void (async () => {
       const session = await client.auth.getSession();
       if (controller.signal.aborted || session.error || session.data.session?.user.id !== userId) return;
+      const { data: connection, error } = await client.from("vitrine_private_connections")
+        .select("id,updated_at").eq("marketplace", "mercado_livre").eq("status", "manual_confirmed")
+        .abortSignal(controller.signal).maybeSingle();
+      if (controller.signal.aborted || error || !connection) return;
       const batches = Array.from({ length: Math.ceil(visible.length / 50) }, (_, index) =>
         visible.slice(index * 50, (index + 1) * 50).map((product) => product.id));
       const results = await Promise.all(batches.map((ids) => client.from("vitrine_private_product_links")
-        .select("source_id,affiliate_url").in("source_id", ids).abortSignal(controller.signal)));
+        .select("source_id,affiliate_url").eq("connection_id", connection.id)
+        .gte("updated_at", connection.updated_at).in("source_id", ids).abortSignal(controller.signal)));
       if (!controller.signal.aborted) {
         setLinks(privateAffiliateLinks(results.flatMap(({ data, error }) => error || !data ? [] : data)));
       }
     })();
     return () => controller.abort();
   }, [userId, visible]);
+
+  async function generateLink(sourceId: string) {
+    if (generation.current) return;
+    generation.current = true;
+    setGenerating(sourceId);
+    setNotice("");
+    try {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const session = await getSupabase()?.auth.getSession();
+      if (!base || session?.error || session?.data.session?.user.id !== userId) {
+        throw new Error("Entre no Meu Vendedor para gerar o link.");
+      }
+      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(115_000),
+        headers: {
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+          Authorization: `Bearer ${session.data.session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action: "generate_link", source_id: sourceId }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || typeof data?.affiliate_url !== "string") {
+        throw new Error(typeof data?.error === "string" ? data.error : "Não foi possível gerar o link de afiliado.");
+      }
+      const url = privateAffiliateLinks([{ source_id: sourceId, affiliate_url: data.affiliate_url }]).get(sourceId);
+      if (!url) throw new Error("O Mercado Livre não retornou um link válido.");
+      setLinks((current) => new Map(current).set(sourceId, url));
+      setNotice("Link de afiliado gerado. Toque em Compartilhar.");
+    } catch (error) {
+      setNotice(error instanceof Error && error.name === "Error" ? error.message : "Não foi possível gerar o link de afiliado.");
+    } finally {
+      generation.current = false;
+      setGenerating(null);
+    }
+  }
 
   async function share(title: string, url: string) {
     setNotice("");
@@ -142,7 +185,8 @@ function Catalog({ userId }: { userId: string }) {
           {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
-              <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} onShare={share} />
+              <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} generating={generating === product.id}
+                generationBusy={generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
           {filtered && filtered.length > limit && <button className="rounded border border-border px-3 py-2 text-sm"

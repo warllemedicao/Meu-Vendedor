@@ -13,7 +13,8 @@ export function catalogProducts(payload: unknown) {
     seen.add(product.source_id);
     const image = typeof product.image_url === "string" ? URL.parse(product.image_url) : null;
     const imageUrl = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
-      (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com")) ? image.href : null;
+      (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com") ||
+        (product.product_id === "MLB50196683" && image.href === "https://img.hype.games/cdn/e196cc3b-f42d-48d8-93a0-54ed28dde0acGiftCard300.jpg")) ? image.href : null;
     const originalUrl = typeof product.product_url === "string" ? URL.parse(product.product_url) : null;
     const productUrl = originalUrl && originalUrl.protocol === "https:" && !originalUrl.username && !originalUrl.password && !originalUrl.port &&
       (originalUrl.hostname === "mercadolivre.com.br" || originalUrl.hostname.endsWith(".mercadolivre.com.br")) ? originalUrl.href : null;

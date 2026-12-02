@@ -49,6 +49,7 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   assert.match(workspace, /pageshow/);
   assert.match(workspace, /<MercadoLivreProductCard/);
   assert.match(workspace, /vitrine-private-catalog/);
+  assert.match(workspace, /action: "generate_link"/);
   assert.match(workspace, /Authorization:/);
   assert.match(connection, /state\.browser_enabled/);
   assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at, access\.grant_server_now, access\.grant_elapsed_ms\)/);

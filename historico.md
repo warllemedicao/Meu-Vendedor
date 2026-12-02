@@ -2872,3 +2872,7 @@ A aba Produtos lê a tabela privada do Supabase com a sessão e RLS existentes. 
 ## 02/12/2026 — lote privado e cards responsivos
 
 O novo coletor lê anúncios únicos da primeira resposta da Central, com teto de 24 e interrupção em respostas restritas. O recibo privado trafega como lote e a gravação no Supabase é transacional. A interface Mercado Livre usa duas colunas em telas pequenas e relê o catálogo salvo ao entrar ou retornar à página preservada. Testes locais do leitor e da interface passaram. Aceite real do novo lote e publicação ficam sujeitos ao resultado dos workflows.
+
+## 02/12/2026 — imagem e link de afiliado no card
+
+Corrigida a URL duplicada do cartão PlayStation R$ 300. A imagem foi complementada com a publicação da Hype Games para o mesmo produto, verificada por HTTP 200. O card gera link por ação explícita com a sessão privada já vinculada. A extensão usa a etiqueta ativa somente dentro do Chrome e confirma o identificador do catálogo retornado. O link é gravado em vitrine_private_product_links, restrito à conexão. Em HTTP 401, 403 ou 429 a geração é encerrada. Testes locais da extensão e do catálogo passaram; prova com a sessão real depende da publicação.

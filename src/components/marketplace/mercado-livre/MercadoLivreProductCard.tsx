@@ -8,10 +8,13 @@ const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
 type Props = {
   product: ReturnType<typeof catalogProducts>[number];
   affiliateUrl?: string;
+  generating: boolean;
+  generationBusy: boolean;
+  onGenerate: (sourceId: string) => Promise<void>;
   onShare: (title: string, url: string) => Promise<void>;
 };
 
-export function MercadoLivreProductCard({ product, affiliateUrl, onShare }: Props) {
+export function MercadoLivreProductCard({ product, affiliateUrl, generating, generationBusy, onGenerate, onShare }: Props) {
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
   const actionClass = "mt-auto inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:bg-accent-soft sm:text-sm";
 
@@ -32,7 +35,8 @@ export function MercadoLivreProductCard({ product, affiliateUrl, onShare }: Prop
       </div>
       {affiliateUrl
         ? <button type="button" className={actionClass} onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>
-        : product.productUrl && <a className={actionClass} href={product.productUrl} target="_blank" rel="noopener noreferrer">Ver oferta</a>}
+        : product.productUrl && <button type="button" className={actionClass} disabled={generationBusy} aria-busy={generating}
+          onClick={() => void onGenerate(product.id)}>{generating ? "Gerando link…" : "Gerar link de afiliado"}</button>}
     </div>
   </article>;
 }
