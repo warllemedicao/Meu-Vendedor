@@ -1,3 +1,10 @@
+## 02/12/2026 — Retorno dos controles em Histórias: acesso seguro aos vínculos Automate
+
+- Após implementar os checkboxes e o botão Gerar roteiro, a inspeção de permissões revelou que `mv_story_automate_jobs` tinha RLS ativa, mas sem concessão `SELECT` ao papel `authenticated`. Dessa forma a validação antes de excluir roteiro falharia, ou não conseguiria identificar tarefas vinculadas.
+- Migration **aplicada ao Supabase** com versão exata `20261202144702_stories_owner_automate_job_safe_delete_lookup` e versionada em `supabase/migrations/20261202144702_stories_owner_automate_job_safe_delete_lookup.sql`: permite a usuários autenticados consultar **somente** `user_id` e `project_id` de suas próprias tarefas Automate, com política RLS `user_id = auth.uid()`. Sem acesso a tokens, payloads ou controles da tarefa.
+- UI continua bloqueando exclusão se houver vídeos ou trabalhos vinculados, preservando referências MP4 e jobs. Sem apagar projetos nem mídia nesta implementação.
+- CI a acompanhar: https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46906673987 ; status de publicação deve ser verificado antes de declarar concluído.
+
 ## 02/12/2026 — Histórias: restaurar Gerar roteiro e exclusão de roteiros salvos
 
 - Usuário relatou desaparecimento do botão para gerar roteiro e das caixas de seleção de roteiros salvos após integrar Diretor de Roteiro.
