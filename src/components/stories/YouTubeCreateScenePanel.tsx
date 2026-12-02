@@ -194,8 +194,12 @@ export function YouTubeCreateScenePanel({
 
   return <div className="space-y-2" aria-label="Vídeo YouTube Create">
     <div className="flex items-start gap-3">
-      <button type="button" className="rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground disabled:opacity-40"
-        disabled={!ready} onClick={()=>void submitScene()}>GERAR</button>
+      <button type="button"
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-indigo-400/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-6 py-3 text-sm font-extrabold tracking-wide text-white shadow-lg shadow-violet-700/20 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-500 hover:via-violet-500 hover:to-fuchsia-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
+        disabled={!ready} onClick={()=>void submitScene()}>
+        <span aria-hidden="true" className="text-lg leading-none">▶</span>
+        GERAR
+      </button>
       {waiting && <div className="relative h-40 w-[90px] shrink-0 overflow-hidden rounded-xl border-2 border-primary/60 bg-slate-950 shadow-lg"
         role="progressbar" aria-label="Vídeo YouTube Create em preparação" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
         <div className="absolute inset-[-15%] animate-pulse bg-gradient-to-br from-violet-700 via-sky-600 to-fuchsia-800 blur-xl"/>
