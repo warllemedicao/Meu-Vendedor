@@ -1,3 +1,11 @@
+## 02/12/2026 — YouTube Create: normalização H.264/AAC antes do Supabase
+
+- Diagnóstico do MP4 real anexado pelo titular: áudio AAC, vídeo HEVC/H.265, 720×1280, 30 fps, ~10s; imagem e áudio existem, mas Windows Media Player acusa codec 0xc00d5212. Teste local de FFmpeg produziu H.264/AAC em MP4 vertical com imagem preservada.
+- Implementado **em código, ainda não ativado em produção**: serviço Modal isolado `executors/ytc_transcode/modal_app.py` (validação ffprobe, conversão FFmpeg `libx264`/`aac`, autenticação com segredo independente), atualização da Edge `supabase/functions/ytc-automate-pair/index.ts` para só salvar MP4 normalizado, testes de contrato, workflow manual de publicação e documentação `docs/YOUTUBE_CREATE_H264_NORMALIZATION.md`.
+- Os commits iniciais são `6c2123e`, `2d8faf6`, `f4cd26c`, `93f49b4`, `c01607d`.
+- Pendente para conclusão: registrar `MV_YTC_TRANSCODE_SECRET` em GitHub/Modal/Supabase, publicar serviço isolado via workflow, preencher `MV_YTC_TRANSCODE_URL` no Supabase, validar endpoint autenticado e publicar a nova `ytc-automate-pair`. **Não implantar Edge Function sem secrets:** erro 503 bloquearia novos vídeos. Não prometer vídeo novo compatível antes do teste real ponta-a-ponta.
+- Nenhum MP4 antigo, cena, tabela, perfil ou robô Android/Flow alterado. Serviço de transcodificação pode consumir créditos Modal.
+
 ## 02/12/2026 — Histórias: contraste dos botões de prompt e geração
 
 - Escopo visual restrito à etapa de prompts em `src/components/stories/StoriesStudio.tsx` e ao botão GERAR em `src/components/stories/YouTubeCreateScenePanel.tsx`.
