@@ -423,7 +423,7 @@ Deno.serve(async (request) => {
       const valid = candidate.every(scene => scene.setting && scene.action &&
         scene.characters.every(c=>names.has(c.toLowerCase())) &&
         scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||names.has(d.speaker.toLowerCase())) &&
-        scene.dialogue.reduce((n,d)=>n+d.text.split(/\\s+/).filter(Boolean).length,0) <= 22);
+        scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0) <= 22);
       if (!valid) throw new Error("director_review_failed");
       // Second, independent verification assesses the corrected story, not the
       // model's self-reported approval. Fail closed when it detects a contradiction.
