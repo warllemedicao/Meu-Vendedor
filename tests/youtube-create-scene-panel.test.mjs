@@ -54,3 +54,17 @@ test("Servidor aceita interrupção somente do dispositivo pareado e preserva v�
   assert.match(endpoint, /\.in\("status",\["awaiting_upload","processing"\]\)\.is\("video_path",null\)/);
   assert.match(endpoint, /status:"failed"/);
 });
+
+test("MP4 do Automate sem job_id usa apenas uma tarefa já iniciada, sem criar órfão", () => {
+  const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts",import.meta.url),"utf8");
+  assert.match(endpoint, /missing_or_ambiguous_job_id/);
+  assert.match(endpoint, /\.eq\("status","processing"\)/);
+  assert.match(endpoint, /active\.length !== 1/);
+  assert.doesNotMatch(endpoint, /insert\(\{user_id:device\.user_id,status:"awaiting_upload"\}\)/);
+});
+
+test("Cena libera GERAR quando uma tarefa antiga já foi limpa", () => {
+  assert.match(source, /if \(!data\) \{/);
+  assert.match(source, /Tarefa antiga encerrada/);
+  assert.match(source, /window\.localStorage\.removeItem\(jobKey\)/);
+});
