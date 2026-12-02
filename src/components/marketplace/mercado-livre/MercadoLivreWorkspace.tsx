@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, privateAffiliateLinks } from "./catalog";
+import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
-const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const pageSize = 24;
 
 export function MercadoLivreWorkspace() {
@@ -25,24 +25,43 @@ function Catalog({ userId }: { userId: string }) {
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
-      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const client = getSupabase();
-      const session = await client?.auth.getSession();
+      if (!client) throw new Error("Catálogo indisponível.");
+      const session = await client.auth.getSession();
       if (controller.signal.aborted) return;
-      if (!base || session?.error || session?.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
-      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
-        method: "POST",
-        headers: {
-          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
-          Authorization: `Bearer ${session.data.session.access_token}`,
-        },
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-      });
-      if (!response.ok) throw new Error("Catálogo indisponível.");
-      const payload: unknown = await response.json();
-      if (!controller.signal.aborted) setProducts(catalogProducts(payload));
+      if (session.error || session.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
+      const { data, error } = await client.from("vitrine_private_catalog_receipts")
+        .select("product")
+        .order("source_fetched_at", { ascending: false })
+        .limit(1000)
+        .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+      if (controller.signal.aborted) return;
+      if (!error) setProducts(catalogProducts({ products: (data ?? []).map((row) => row.product) }));
+      // An existing receipt may be waiting in the Modal. Keep showing the stored catalog
+      // while the private service checks for a newer result.
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!base) {
+        if (error) throw error;
+        return;
+      }
+      try {
+        const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+          method: "POST",
+          headers: {
+            apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+            Authorization: `Bearer ${session.data.session.access_token}`,
+          },
+          redirect: "error",
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+        });
+        if (!response.ok) throw new Error("Catálogo indisponível.");
+        const updated = catalogProducts(await response.json());
+        if (!controller.signal.aborted) setProducts(updated);
+      } catch {
+        // The saved catalog remains visible when the service or remote browser is unavailable.
+        if (error) throw error;
+      }
     })().catch(() => {
       if (!controller.signal.aborted) setFailed(true);
     });
@@ -107,21 +126,9 @@ function Catalog({ userId }: { userId: string }) {
           </label>
           {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {visible?.map((product) => <article key={product.id} className="space-y-2 rounded-lg border border-border p-3">
-              {product.imageUrl && <Image src={product.imageUrl} alt="" width={240} height={160} unoptimized
-                className="h-40 w-full object-contain" />}
-              <h3 className="break-words text-sm font-semibold">{product.title}</h3>
-              {product.price !== null && <p>{currency.format(product.price)}</p>}
-              {product.originalPrice !== null && <p className="text-sm text-muted line-through">{currency.format(product.originalPrice)}</p>}
-              {product.discount && <p className="text-sm">{product.discount}</p>}
-              {product.commission && <p className="text-sm text-muted">Comissão {product.commission}</p>}
-              {(product.rating || product.sold) && <p className="text-sm text-muted">{[product.rating, product.sold].filter(Boolean).join(" · ")}</p>}
-              {links.has(product.id) && <button type="button" className="rounded border border-border px-3 py-2 text-sm"
-                onClick={() => {
-                  const url = links.get(product.id);
-                  if (url) void share(product.title, url);
-                }}>Compartilhar</button>}
-            </article>)}
+            {visible?.map((product) => (
+              <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} onShare={share} />
+            ))}
           </div>
           {filtered && filtered.length > limit && <button className="rounded border border-border px-3 py-2 text-sm"
             onClick={() => setLimit((current) => current + pageSize)}>Mostrar mais produtos</button>}

@@ -44,6 +44,8 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(workspace, /MercadoLivreConnection|Abrir Central/);
   assert.match(workspace, /privateAffiliateLinks/);
+  assert.match(workspace, /vitrine_private_catalog_receipts/);
+  assert.match(workspace, /<MercadoLivreProductCard/);
   assert.match(workspace, /vitrine-private-catalog/);
   assert.match(workspace, /Authorization:/);
   assert.match(connection, /state\.browser_enabled/);

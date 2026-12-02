@@ -2864,3 +2864,7 @@ Titular determinou TinyFish invisível na interface. Removidos botão, mensagens
 ## 02/12/2026 — catálogo Mercado Livre armazenado por vínculo
 
 A aba Produtos consulta o catálogo autenticado Mercado Livre. O serviço do Supabase lê o recibo existente no Modal e o conserva em tabela por vínculo, sem iniciar o navegador. Comissão, preço original, desconto e avaliação são exibidos apenas quando disponíveis. Se o Modal estiver fechado, a leitura usa a tabela. Seis testes locais do Mercado Livre aprovados; aceite autenticado em produção pendente.
+
+## 02/12/2026 — card do primeiro produto real Mercado Livre
+
+A aba Produtos lê a tabela privada do Supabase com a sessão e RLS existentes. O card MercadoLivreProductCard exibe o produto coletado pela extensão; a atualização da função em segundo plano conserva a exibição caso o Modal esteja indisponível. A tabela contém um registro real, e os seis testes locais da integração passaram. A visualização autenticada no dispositivo do titular depende da própria sessão do Meu Vendedor.
