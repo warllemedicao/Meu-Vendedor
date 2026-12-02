@@ -202,6 +202,33 @@ Deno.serve(async (req) => {
   const bytes = new Uint8Array(await req.arrayBuffer());
   if (bytes.length < 12 || bytes.length > MAX_BYTES) return json(413, { error: "invalid_file_size" });
   if (String.fromCharCode(...bytes.subarray(4, 8)) !== "ftyp") return json(415, { error: "invalid_mp4_signature" });
+  // Supabase Edge Functions cannot run FFmpeg reliably. Normalize at the isolated
+  // authenticated Modal endpoint BEFORE storing or marking the job completed.
+  // Never serve the original HEVC file as if it were an edit-ready H.264 MP4.
+  const normalizeUrl = Deno.env.get("MV_YTC_TRANSCODE_URL")?.trim();
+  const normalizeSecret = Deno.env.get("MV_YTC_TRANSCODE_SECRET")?.trim();
+  if (!normalizeUrl || !normalizeSecret) return json(503, { error: "video_normalizer_not_configured" });
+  let target: URL;
+  try {
+    target = new URL(normalizeUrl);
+    if (target.protocol !== "https:" || !target.hostname.endsWith(".modal.run") ||
+        target.pathname !== "/normalize") return json(503, { error: "video_normalizer_invalid_url" });
+  } catch { return json(503, { error: "video_normalizer_invalid_url" }); }
+  let normalized: Uint8Array;
+  try {
+    const response = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "video/mp4", "x-ytc-transcode-secret": normalizeSecret },
+      body: new Blob([bytes], { type: "video/mp4" }),
+      signal: AbortSignal.timeout(150000),
+    });
+    if (!response.ok || response.headers.get("x-video-codecs") !== "h264,aac")
+      return json(502, { error: "video_normalization_failed" });
+    normalized = new Uint8Array(await response.arrayBuffer());
+  } catch { return json(502, { error: "video_normalizer_unreachable" }); }
+  if (normalized.length < 12 || normalized.length > MAX_BYTES ||
+      String.fromCharCode(...normalized.subarray(4, 8)) !== "ftyp")
+    return json(502, { error: "invalid_normalized_mp4" });
   // Atomic claim prevents concurrent replay of a one-time ticket.
   const { data: claimed } = deviceMode ? { data: {id:"device"} } : await admin.from("mv_ytc_upload_tickets")
     .update({ consumed_at: new Date().toISOString() }).eq("id", ticket.id).is("consumed_at", null)
@@ -209,14 +236,14 @@ Deno.serve(async (req) => {
   if (!claimed) return json(409, { error: "ticket_already_used" });
   const path = `${ticket!.user_id}/youtube-create/${jobId}/${crypto.randomUUID()}.mp4`;
   const { error: uploadError } = await admin.storage.from("mv-story-clips")
-    .upload(path, bytes, { contentType: "video/mp4", upsert: false });
+    .upload(path, normalized, { contentType: "video/mp4", upsert: false });
   if (uploadError) return json(502, { error: "storage_upload_failed_issue_new_ticket" });
   const { data: updated, error: updateError } = await admin.from("mv_ytc_imports")
-    .update({ video_path: path, video_size: bytes.length, status: "completed", completed_at: new Date().toISOString() })
+    .update({ video_path: path, video_size: normalized.length, status: "completed", completed_at: new Date().toISOString() })
     .eq("id", jobId).eq("user_id", ticket!.user_id).eq("status", job.status).is("video_path", null).select("id").maybeSingle();
   if (updateError || !updated) {
     await admin.storage.from("mv-story-clips").remove([path]);
     return json(409, { error: "job_update_conflict_issue_new_ticket" });
   }
-  return json(200, { ok: true, job_id: jobId, bytes: bytes.length });
+  return json(200, { ok: true, job_id: jobId, bytes: normalized.length, video_codec: "h264", audio_codec: "aac" });
 });
