@@ -1,3 +1,11 @@
+## 02/12/2026 — Tentativa de ativação normalizador YouTube Create
+
+- Solicitada implantação efetiva do normalizador Modal/FFmpeg + atualização Supabase para H.264/AAC, mantendo a operação de produção até confirmação do teste.
+- Detectado bloqueador no workflow: `npm install --global supabase@3.1.0` não é suportado pelo CLI Supabase. Corrigido em `.github/workflows/deploy-ytc-transcoder.yml` para instalação npm **local** dentro de `$RUNNER_TEMP/ytc-cli`, exportando o executável por `$GITHUB_PATH`. Commit `fc7fa0a4babe583cda3eb7d0c7fdd87ffbaf3ae5`, no caminho que aciona o workflow via `push` da `main`.
+- Verificação remota: `ytc-automate-pair` Supabase continua `ACTIVE`, versão 20, **sem** `MV_YTC_TRANSCODE_URL` no código implantado. Portanto a conversão automática **ainda não foi demonstrada ativa**. O conector GitHub consultado não devolveu runs de workflows disparados por push nem statuses para esse commit; o acompanhamento do job e das credenciais deve ser feito no GitHub Actions.
+- Não fazer deploy da versão nova de `ytc-automate-pair` manualmente antes de confirmar o Modal publicado, segredo comum e teste HEVC→H.264/AAC, porque sem configuração a nova função recusaria uploads com HTTP 503. Nenhum dado, MP4 ou robô treinado modificado nesta etapa.
+- Acompanhar: https://github.com/warllemedicao/Meu-Vendedor/actions/workflows/deploy-ytc-transcoder.yml . Se o job falhar, analisar a etapa específica e corrigir antes de publicação do endpoint. A execução real do vídeo gerado no Android continua pendente.
+
 ## 02/12/2026 — YouTube Create: publicação automática protegida do normalizador
 
 - Workflow `.github/workflows/deploy-ytc-transcoder.yml` ajustado em `e7e6fc2`: dispara em push apenas de seus próprios arquivos ou manualmente; exige Secrets já existentes Modal e Supabase; gera segredo novo mascarado, configura serviço Modal isolado, obtém URL real, realiza smoke HEVC→H.264/AAC e teste de acesso 401, e **somente então** configura Secrets Supabase e publica `ytc-automate-pair`.
