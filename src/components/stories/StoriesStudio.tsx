@@ -46,7 +46,7 @@ const plainError = (error: unknown): string => error instanceof Error ? error.me
 const modelCooldowns = new Map<"topics" | "script", number>();
 function generationScope(action: string): "topics" | "script" | null {
   if (action === "topics") return "topics";
-  if (action === "script_block" || action === "prompts" || action === "prompt_scene") return "script";
+  if (action === "script_block" || action === "director_plan" || action === "director_review" || action === "prompts" || action === "prompt_scene") return "script";
   return null;
 }
 
@@ -83,6 +83,7 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
       throw new Error("Gemini indisponível. Blocos anteriores continuam salvos; não repita sem verificar os registros.");
     if (code === "gemini_output_truncated") throw new Error("Gemini atingiu o limite de saída antes de concluir o bloco. As cenas anteriores permanecem salvas.");
     if (code === "gemini_invalid_json") throw new Error("Gemini retornou JSON inválido. O bloco não foi salvo; confira o diagnóstico.");
+    if (code === "director_review_failed") throw new Error("O Diretor encontrou problemas de continuidade que não conseguiu resolver. Roteiro mantido como rascunho, sem aprovação automática.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
     if (code === "image_generation_failed") throw new Error("Nano Banana não retornou uma imagem válida; não repita sem consultar a cota.");
