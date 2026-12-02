@@ -1,3 +1,10 @@
+## 02/12/2026 — YouTube Create: publicação automática protegida do normalizador
+
+- Workflow `.github/workflows/deploy-ytc-transcoder.yml` ajustado em `e7e6fc2`: dispara em push apenas de seus próprios arquivos ou manualmente; exige Secrets já existentes Modal e Supabase; gera segredo novo mascarado, configura serviço Modal isolado, obtém URL real, realiza smoke HEVC→H.264/AAC e teste de acesso 401, e **somente então** configura Secrets Supabase e publica `ytc-automate-pair`.
+- A documentação foi sincronizada em `a865c38`. Fonte Modal em `6c2123e`, backend em `2d8faf6`, testes em `93f49b4`. Os comandos de conversão foram reproduzidos com o arquivo HEVC enviado, produzindo H.264/AAC 720×1280. Não houve alterações no Flow nem no robô treinado Android.
+- **Validação ainda necessária:** confirmar status do workflow automático; em caso de ausência de `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` ou `SUPABASE_ACCESS_TOKEN`, o pipeline para sem substituir a Edge Function. Não afirmar implantação nem funcionamento ponta-a-ponta até checagem do Supabase e teste real do Android.
+- O objetivo é converter **antes** de marcar `mv_ytc_imports.completed`, entregar MP4 H.264/AAC compatível para editar/postar, sem alterar arquivos antigos.
+
 ## 02/12/2026 — YouTube Create: normalização H.264/AAC antes do Supabase
 
 - Diagnóstico do MP4 real anexado pelo titular: áudio AAC, vídeo HEVC/H.265, 720×1280, 30 fps, ~10s; imagem e áudio existem, mas Windows Media Player acusa codec 0xc00d5212. Teste local de FFmpeg produziu H.264/AAC em MP4 vertical com imagem preservada.
