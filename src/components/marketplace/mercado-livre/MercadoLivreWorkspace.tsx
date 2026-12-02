@@ -22,6 +22,8 @@ function Catalog({ userId }: { userId: string }) {
   const [query, setQuery] = useState("");
   const [remoteResults, setRemoteResults] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [searching, setSearching] = useState(false);
+  const [refreshing, setRefreshing] = useState(true);
+  const [refreshNotice, setRefreshNotice] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const [visit, setVisit] = useState(0);
 
@@ -35,52 +37,67 @@ function Catalog({ userId }: { userId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    const client = getSupabase();
     void (async () => {
-      const client = getSupabase();
       if (!client) throw new Error("Catálogo indisponível.");
       const session = await client.auth.getSession();
       if (controller.signal.aborted) return;
       if (session.error || session.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
-      const { data, error } = await client.from("vitrine_private_catalog_receipts")
-        .select("product")
-        .order("source_fetched_at", { ascending: false })
-        .limit(1000)
-        .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
-      if (controller.signal.aborted) return;
-      if (!error) {
+      setRefreshing(true);
+      setRefreshNotice("");
+      const browserSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+
+      async function loadSaved() {
+        if (!client) return;
+        const {data: snapshots, error} = await client.from("vitrine_private_catalog_refreshes")
+          .select("products").order("refreshed_at", {ascending: false}).limit(3)
+          .abortSignal(browserSignal());
+        if (controller.signal.aborted) return;
+        if (!error && snapshots?.length) {
+          const rows: unknown[] = snapshots.flatMap((snapshot) => Array.isArray(snapshot.products) ? snapshot.products : []);
+          setProducts(catalogProducts({products: rows}));
+          setFailed(false);
+          return;
+        }
+        const {data: receipts, error: fallbackError} = await client.from("vitrine_private_catalog_receipts")
+          .select("product").order("source_fetched_at", {ascending: false}).limit(144)
+          .abortSignal(browserSignal());
+        if (controller.signal.aborted) return;
+        if (fallbackError) throw fallbackError;
+        setProducts(catalogProducts({products: (receipts ?? []).map((row) => row.product)}));
         setFailed(false);
-        setProducts(catalogProducts({ products: (data ?? []).map((row) => row.product) }));
       }
-      // An existing receipt may be waiting in the Modal. Keep showing the stored catalog
-      // while the private service checks for a newer result.
+
+      await loadSaved();
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (!base) {
-        if (error) throw error;
-        return;
-      }
+      if (!base || controller.signal.aborted) return;
       try {
         const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
           method: "POST",
           headers: {
             apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
             Authorization: `Bearer ${session.data.session.access_token}`,
+            "Content-Type": "application/json",
           },
+          body: JSON.stringify({action: "refresh_catalog"}),
           redirect: "error",
           cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(130_000)]),
         });
-        if (!response.ok) throw new Error("Catálogo indisponível.");
-        const updated = catalogProducts(await response.json());
-        if (!controller.signal.aborted) {
-          setFailed(false);
-          setProducts(updated);
+        const result = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (!response.ok || !result?.stored) {
+          setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
+          return;
         }
+        await loadSaved();
       } catch {
-        // The saved catalog remains visible when the service or remote browser is unavailable.
-        if (error) throw error;
+        if (!controller.signal.aborted) setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
       }
     })().catch(() => {
       if (!controller.signal.aborted) setFailed(true);
+    }).finally(() => {
+      if (!controller.signal.aborted) setRefreshing(false);
     });
     return () => controller.abort();
   }, [userId, visit]);
@@ -121,7 +138,7 @@ function Catalog({ userId }: { userId: string }) {
   }, [userId, visible]);
 
   async function searchCentral() {
-    if (generation.current) return;
+    if (generation.current || refreshing) return;
     generation.current = true;
     setSearching(true);
     setNotice("");
@@ -156,7 +173,7 @@ function Catalog({ userId }: { userId: string }) {
   }
 
   async function generateLink(sourceId: string) {
-    if (generation.current) return;
+    if (generation.current || refreshing) return;
     generation.current = true;
     setGenerating(sourceId);
     setNotice("");
@@ -211,6 +228,8 @@ function Catalog({ userId }: { userId: string }) {
     </div>
     <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
       <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
+      {refreshing && <p role="status" className="text-sm text-muted">Atualizando produtos em segundo plano…</p>}
+      {refreshNotice && <p role="status" className="text-sm text-muted">{refreshNotice}</p>}
       {notice && <p role="status">{notice}</p>}
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void searchCentral(); }}>
         <label className="block min-w-[10rem] flex-1 text-sm">Pesquisar produtos
@@ -219,7 +238,7 @@ function Catalog({ userId }: { userId: string }) {
             onChange={(event) => { setQuery(event.target.value); setRemoteResults(null); setLimit(pageSize); }} />
         </label>
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          disabled={searching || generating !== null}>{searching ? "Consultando a Central…" : query.trim() ? "Buscar na Central" : "Atualizar da Central"}</button>
+          disabled={refreshing || searching || generating !== null}>{searching ? "Consultando a Central…" : query.trim() ? "Buscar na Central" : "Atualizar da Central"}</button>
       </form>
       {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
@@ -229,7 +248,7 @@ function Catalog({ userId }: { userId: string }) {
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
               <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} generating={generating === product.id}
-                generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
+                refreshing={refreshing} generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
           {filtered && filtered.length > limit && <button className="rounded border border-border px-3 py-2 text-sm"

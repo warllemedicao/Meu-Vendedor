@@ -9,12 +9,13 @@ type Props = {
   product: ReturnType<typeof catalogProducts>[number];
   affiliateUrl?: string;
   generating: boolean;
+  refreshing: boolean;
   generationBusy: boolean;
   onGenerate: (sourceId: string) => Promise<void>;
   onShare: (title: string, url: string) => Promise<void>;
 };
 
-export function MercadoLivreProductCard({ product, affiliateUrl, generating, generationBusy, onGenerate, onShare }: Props) {
+export function MercadoLivreProductCard({ product, affiliateUrl, generating, refreshing, generationBusy, onGenerate, onShare }: Props) {
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
   const actionClass = "mt-auto inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:bg-accent-soft sm:text-sm";
 
@@ -33,7 +34,9 @@ export function MercadoLivreProductCard({ product, affiliateUrl, generating, gen
         {product.price !== null && <p className="break-words text-lg font-semibold leading-6 sm:text-xl">{currency.format(product.price)}</p>}
         {product.discount && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{product.discount}</p>}
       </div>
-      {affiliateUrl
+      {refreshing
+        ? <button type="button" className={actionClass} disabled>Aguardando atualização…</button>
+        : affiliateUrl
         ? <button type="button" className={actionClass} onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>
         : product.productUrl && <button type="button" className={actionClass} disabled={generationBusy} aria-busy={generating}
           onClick={() => void onGenerate(product.id)}>{generating ? "Gerando link…" : "Gerar link de afiliado"}</button>}

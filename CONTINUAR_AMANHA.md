@@ -1135,3 +1135,7 @@ Corrigida a URL duplicada do cartão PlayStation R$ 300. A imagem foi complement
 ## 02/12/2026 — imagem local, busca e diagnóstico da Central
 
 O JPEG equivalente da Hype Games para o cartão de R$ 300 foi incluído como arquivo estático no Meu Vendedor, para o navegador carregar no domínio do app. A busca autenticada envia o termo à extensão na Central, grava os resultados no Supabase e apresenta a primeira resposta, limitada a 24 anúncios. O launcher diferencia ausência da Central e ausência de recibo após a extensão aceitar o pedido. A tentativa só ocorre com o perfil confirmado. A aba conserva o resultado salvo em falhas e permanece independente do navegador para leitura. Teste local da consulta por termo aprovado; validação de dados reais depende da sessão no Modal.
+
+## 02/12/2026 — atualização ao entrar e três versões do catálogo
+
+Ao abrir Produtos → Mercado Livre, a interface lê as três atualizações privadas mais recentes e apresenta os anúncios sem duplicação. Enquanto solicita a atualização, os cards ficam visíveis com a ação de compartilhamento aguardando. O gateway usa um Chrome temporário no Modal ou uma aba inativa no Chrome já aberto com a extensão atualizada. A coleta segue até duas páginas quando a Central informa o próximo offset, com teto de 48 anúncios. A primeira versão histórica foi preenchida com 18 anúncios reais. Os testes locais de paginação, encerramento em HTTP 429 e renderização passaram. O lote ampliado exige teste real.

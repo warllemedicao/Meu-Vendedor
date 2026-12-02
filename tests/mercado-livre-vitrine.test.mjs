@@ -45,6 +45,9 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   assert.doesNotMatch(workspace, /MercadoLivreConnection|Abrir Central/);
   assert.match(workspace, /privateAffiliateLinks/);
   assert.match(workspace, /vitrine_private_catalog_receipts/);
+  assert.match(workspace, /vitrine_private_catalog_refreshes/);
+  assert.match(workspace, /\.limit\(3\)/);
+  assert.match(workspace, /action: "refresh_catalog"/);
   assert.match(workspace, /grid-cols-2/);
   assert.match(workspace, /pageshow/);
   assert.match(workspace, /<MercadoLivreProductCard/);
