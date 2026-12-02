@@ -1,3 +1,12 @@
+## 02/12/2026 — Histórias: correção da exclusão de roteiros salvos sem resposta visível
+
+- Relato: usuário marcou roteiro(s), clicou em **Excluir selecionados**, sem confirmação visível nem resultado.
+- Inspeção de `src/components/stories/StoriesStudio.tsx`: botão de exclusão estava silenciosamente desativado durante `busy`; `deleteSelectedProjects` dependia de `window.confirm`; os erros/status eram mostrados em banners genéricos longe da lista. Esses fatores explicam uma interação aparentemente sem resposta, mas não comprovam a causa exata no navegador do usuário.
+- Banco confirmado por SQL de leitura: `mv_story_projects` possui política RLS privada por usuário autenticado com operação `ALL`; concessões de DELETE/SELECT estão presentes; referências das tabelas `mv_story_prompts`, `mv_story_clips`, `mv_story_automate_jobs` e `mv_story_flow_jobs` têm `ON DELETE CASCADE`. Nenhuma linha de dados foi excluída nesta correção.
+- Correção limitada a `StoriesStudio.tsx` no commit `1e8731b6`: botão principal sempre responde ao clique enquanto não há exclusão corrente; valida seleção/login/ocupação com aviso local; exibe confirmação inline de duas etapas, botões **Confirmar exclusão** e **Cancelar**; erros e sucessos aparecem ao lado da lista; seleção alterada invalida confirmação antiga; exclusão passa por Supabase com `user_id`, verifica IDs retornados, atualiza lista/seleção e trata falhas. Roteiros com vídeos usados continuam elegíveis. Não toca em Storage nem altera MP4s já exportados, porém registros associados a roteiros são removidos pelo cascade de banco.
+- Teste de regressão em `tests/story-editorial.test.mjs`, commit `bf6f6bfe`, verifica confirmação inline e feedback local. CI https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46924338932 ; somente afirmar publicado após sucesso da pipeline e deploy Cloudflare. Não houve mudanças em Diretor de Roteiro, Flow, Automate, gerador de vídeos, bancos/secrets.
+- Ainda depende de teste no navegador autenticado com a seleção real para identificar eventual erro retornado pelo Supabase; esse erro agora deverá aparecer no mesmo painel.
+
 ## 02/12/2026 — Mercado Livre: login exclusivo Redes e concessão remota
 
 - Titular recebeu 'Acesso remoto expirado ou indisponível' em Redes após deploy Modal confirmado (46915011073). Erro corresponde à validação local do grant; hipótese diferença relógio, não comprovada.
