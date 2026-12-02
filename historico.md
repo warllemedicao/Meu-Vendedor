@@ -1,3 +1,12 @@
+## 02/12/2026 — Histórias: restaurar Gerar roteiro e exclusão de roteiros salvos
+
+- Usuário relatou desaparecimento do botão para gerar roteiro e das caixas de seleção de roteiros salvos após integrar Diretor de Roteiro.
+- Diagnóstico no componente `src/components/stories/StoriesStudio.tsx`: o botão `Roteiro` existia somente dentro de `<details>` recolhido de temas; a seção `Roteiros salvos` não tinha checkboxes nem ação de exclusão.
+- Correção limitada a Histórias: seletor visível `Tema do roteiro` e botão `Gerar roteiro` logo abaixo de `Cenas por novo roteiro`, mantendo filtros e biblioteca de temas recolhidos; `Roteiros salvos` volta a permitir marcar individualmente, selecionar todos e excluir selecionados com confirmação.
+- Proteção: antes da exclusão verifica `mv_story_clips`, `mv_story_automate_jobs` e `mv_story_flow_jobs`. Se o roteiro selecionado possui vídeos ou tarefas vinculadas, bloqueia toda a exclusão para preservar referências/MP4s. Para roteiros seguros, exclusão autenticada por `user_id` verifica registros devolvidos pelo Supabase; limpa seleção e projeto ativo se excluído. Exclusão de roteiro inclui seus prompts por FK CASCADE; personagens, temas e demais projetos são preservados.
+- Testes de regressão adicionados em `tests/story-editorial.test.mjs`; CI deve validar antes de declarar frontend publicado. Não foram alterados Diretor/roteirista Supabase, robôs, backend Automate/Flow, tabelas ou vídeos.
+- Commits iniciais: `dda9970` (interface e exclusão), `7b4fc52` (testes). Link da execução: https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46906262423 . Conferir resultado e deployment Cloudflare antes de anunciar pronto.
+
 ## 02/12/2026 — Diretor de Roteiro: planejamento global e auditoria causal (implantação)
 
 - Problema relatado: cena da cozinha falava que o forno desligou enquanto o ambiente continuava esquentando, sem explicar o calor residual ou outra fonte; roteiro de 6/8 cenas ainda sem controle suficiente de causa, ambiente e fala.
