@@ -1,3 +1,10 @@
+## 02/12/2026 — Histórias: confirmação direta ao excluir roteiros (continuação)
+
+- Relato persistente de botão **Excluir selecionados** sem ação perceptível. O código anterior preparava confirmação inline dentro do painel, exigindo segundo clique.
+- Verificação somente leitura no Supabase: política `ALL` para `mv_story_projects` e FKs de prompts, clips e jobs com `ON DELETE CASCADE`. Nenhum registro foi removido durante a investigação.
+- Código: `StoriesStudio.tsx` commit `a43bb236` apresenta agora confirmação nativa no primeiro clique; se confirmada, repassa os IDs selecionados diretamente à função de exclusão, sem depender da atualização assíncrona de estado `pendingProjectDeletion`. Mantidos filtro por usuário, verificações de seleção, retorno do Supabase e mensagens locais. Fluxos de Flow/Automate e geração de roteiros não foram alterados.
+- Teste contratual ajustado em `tests/story-editorial.test.mjs` commit `5f618aaa` para nova confirmação. **Ainda não comprovado por teste real no navegador, nem por pipeline de publicação.**
+
 ## 02/12/2026 — Histórias: correção da exclusão de roteiros salvos sem resposta visível
 
 - Relato: usuário marcou roteiro(s), clicou em **Excluir selecionados**, sem confirmação visível nem resultado.
