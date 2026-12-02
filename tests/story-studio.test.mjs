@@ -176,3 +176,35 @@ test("new scripts offer six or eight scenes without truncating old twelve-scene 
   assert.match(edge, /result\.scenes\.length !== blockSize/);
   assert.match(edge, /normalizePrompts\(result, platform, script\.scenes\.length\)/);
 });
+
+test("Director plans the full narrative before any generation block", () => {
+  assert.match(edge, /body\.action === "director_plan"/);
+  assert.match(edge, /planSchema/);
+  assert.match(edge, /cause: \{ type: "string" \}/);
+  assert.match(edge, /NUNCA introduza uma fala que contradiga o fenômeno visível/);
+  assert.match(edge, /narrativePlan: record\(body\.narrativePlan\)/);
+  assert.match(studio, /invokeStory\("director_plan"/);
+  assert.match(studio, /narrative_plan: planResult\.plan/);
+  assert.match(studio, /narrativePlan: working\.narrative_plan/);
+});
+
+test("Director audits and independently verifies continuity before approval", () => {
+  assert.match(edge, /body\.action === "director_review"/);
+  assert.match(edge, /Auditor de Continuidade independente/);
+  assert.match(edge, /Fiscal Final do roteiro/);
+  assert.match(edge, /director_review_failed/);
+  assert.match(studio, /invokeStory\("director_review"/);
+  assert.match(studio, /director_verified_snapshot/);
+  assert.match(studio, /if \(approve\) \{/);
+  assert.match(studio, /if \(checked\.revised\) \{/);
+  assert.match(studio, /Conferia as cenas|Confira as cenas antes de aprovar/);
+  assert.doesNotMatch(studio, /setStage\("gerador"\).*directorAudit/s);
+});
+
+test("Director respects saved characters and six/eight/legacy twelve scene scripts", () => {
+  assert.match(edge, /normalizeScript\(body\.script\)/);
+  assert.match(edge, /script\.characters\.map\(c=>c\.name\.toLowerCase\(\)\)/);
+  assert.match(studio, /setProject\(reviewed\)/);
+  assert.match(studio, /director_verified_snapshot: null/);
+  assert.match(studio, /working\.scenes\.length/);
+});
