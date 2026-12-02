@@ -105,7 +105,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     // Unlock audio synchronously from the button click, before any network await.
     // Chrome may otherwise suspend the AudioContext and stall a real-time export.
     const audioContext = new AudioContext({ sampleRate: 48000 });
-    let audio: AudioContext | null = audioContext;
+    const audio: AudioContext = audioContext;
     const audioReady = audioContext.resume();
     let stream: MediaStream | null = null;
     let frameTimer: number | null = null;
