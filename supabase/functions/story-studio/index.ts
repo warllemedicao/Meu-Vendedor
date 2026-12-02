@@ -240,7 +240,7 @@ function normalizeScene(x: unknown, index: number) {
     characters, dialogue, transition: clean(x.transition, 500) };
 }
 function normalizeScript(result: unknown) {
-  if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== 12 ||
+  if (!record(result) || !Array.isArray(result.scenes) || ![6, 8, 12].includes(result.scenes.length) ||
       !Array.isArray(result.characters) || result.characters.length < 1 || result.characters.length > 12) throw new Error("script_invalid");
   const characters = result.characters.map(c => {
     if (!record(c)) throw new Error("character_invalid");
@@ -270,8 +270,8 @@ function normalizeTopics(result: unknown, count: number) {
   if (!topics.length) throw new Error("topics_empty");
   return topics.slice(0, count);
 }
-function normalizePrompts(result: unknown, platform: keyof typeof RULES) {
-  if (!record(result) || !Array.isArray(result.prompts) || result.prompts.length !== 12) throw new Error("prompts_invalid");
+function normalizePrompts(result: unknown, platform: keyof typeof RULES, count: number) {
+  if (!record(result) || !Array.isArray(result.prompts) || result.prompts.length !== count) throw new Error("prompts_invalid");
   const max = RULES[platform].maximum;
   return result.prompts.map((p, i) => {
     if (!record(p) || p.scene !== i + 1 || !string(p.text, max)) throw new Error("prompt_limit_or_sequence_invalid");
@@ -369,7 +369,9 @@ Deno.serve(async (request) => {
       const genre = clean(body.genre, 80) || "geral";
       const styleRule = characterStyleRule(body.characterStyle);
       const startScene = Number(body.startScene);
-      if (title.length < 3 || ![1,5,9].includes(startScene))
+      const totalScenes = Number(body.totalScenes ?? 12);
+      const blockSize = Math.min(4, totalScenes - startScene + 1);
+      if (title.length < 3 || ![6,8,12].includes(totalScenes) || ![1,5,9].includes(startScene) || blockSize < 1)
         return json({ error: "invalid_script_input" }, 400, origin);
       const previous = Array.isArray(body.previousScenes) ? body.previousScenes : [];
       if (previous.length !== startScene - 1) return json({ error: "invalid_script_input" }, 400, origin);
@@ -401,25 +403,25 @@ Deno.serve(async (request) => {
       }, ["title","setting","action","characters","dialogue","transition"]);
       const responseSchema = objectProps({
         characters: { type: "array", items: characterSchema, minItems: 1, maxItems: 4 },
-        scenes: { type: "array", items: sceneSchema, minItems: 4, maxItems: 4 },
+        scenes: { type: "array", items: sceneSchema, minItems: blockSize, maxItems: blockSize },
       }, ["characters","scenes"]);
       const instruction = [
-        "Você é roteirista de histórias animadas curtas, divertidas e com continuidade. Crie exatamente QUATRO cenas consecutivas de 10 segundos em português brasileiro.",
-        "Planeje um arco coerente de 12 cenas com conflito, pistas, personalidade, humor de situação, duas surpresas bem preparadas e final criativo. Cada cena deve mover o enredo, ter ação visual clara, até 2 falas com até 22 palavras somadas, e gancho concreto nas cenas 1 a 11.",
+        "Você é roteirista de histórias animadas curtas, divertidas e com continuidade. Crie exatamente " + blockSize + " cenas consecutivas de 10 segundos em português brasileiro.",
+        "Planeje um arco coerente de " + totalScenes + " cenas, com conflito identificável, causa e consequência, personagens consistentes e final satisfatório. Cada cena deve continuar os acontecimentos e objetivos da anterior, ter ação visual clara, até 2 falas com até 22 palavras somadas e um gancho concreto até a penúltima cena. Não introduza novas tramas desnecessárias para aumentar o número de cenas.",
         "Não exagere no realismo técnico: histórias de frutinhas são ficção. Evite retratar improvisos perigosos como procedimentos recomendados.",
         "Identidade, roupas, voz, objetos e personagens das cenas anteriores devem permanecer iguais. Falas naturais em português brasileiro, sem repetição mecânica.",
         "Use campos EXATOS characters:[{name,role,visual,voice}], scenes:[{title,setting,action,characters,dialogue:[{speaker,text}],transition}]. Não acrescente campos extras. Responda só JSON.",
-        "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas 12 cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
-        "Este bloco contém somente cenas " + startScene + " a " + (startScene + 3) + " de 12. " +
-          (startScene === 1 ? "Abra com conflito e pistas concretas." : startScene === 5 ? "Desenvolva as pistas anteriores e aumente o conflito." : "Conclua o mistério, atinja o clímax e resolva a história na cena 12."),
+        "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas " + totalScenes + " cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
+        "Este bloco contém somente cenas " + startScene + " a " + (startScene + blockSize - 1) + " de " + totalScenes + ". " +
+          (startScene === 1 ? "Introduza um conflito concreto e defina o objetivo dos personagens." : startScene + blockSize - 1 === totalScenes ? "Resolva o conflito até a última cena sem cortar abruptamente o desfecho." : "Prossiga os acontecimentos anteriores e prepare o clímax."),
         "O estilo visual é uma orientação geral, MAS a imagem/ficha individual de cada personagem prevalece em caso de conflito de aparência, roupas, corpo ou acessórios. Nunca adapte a anatomia do personagem salvo só para combinar com o estilo.",
         "Estilo visual de referência: " + styleRule,
       ].join(" ");
       const result = await gemini(instruction, {
         title, synopsis, genre, characterStyle: body.characterStyle, startScene,
-        totalScenes: 12, durationSeconds: 10, characters, previousScenes,
+        totalScenes, durationSeconds: 10, characters, previousScenes,
       }, SCRIPT_MAX_TOKENS, "script", responseSchema);
-      if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== 4 ||
+      if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== blockSize ||
           !Array.isArray(result.characters) || result.characters.length < 1 || result.characters.length > 4)
         throw new Error("script_invalid");
       // Characters selected before generation are authoritative, including for the first block.
@@ -488,9 +490,9 @@ Deno.serve(async (request) => {
       const rule = RULES[platform];
       const styleRule = characterStyleRule(body.characterStyle);
       const result = await gemini(
-        "Você transforma roteiros APROVADOS em prompts de geração de vídeo, sem mudar o enredo, personagem ou fala. Responda APENAS JSON {prompts:[{scene:1,text:'...'}, ... {scene:12,text:'...'}]}. Um prompt por cena, mesma ordem. Preservar a ficha dos personagens em cada cena, voz, função e aparência. Indicar fala em português brasileiro. Alvo máximo de caracteres por prompt: " + rule.target + ". Limite absoluto: " + rule.maximum + ". Plataforma: " + rule.name + ". Duração: " + rule.duration + ". " + rule.notes + " Tipo visual: " + styleRule + ". Nunca exponha links privados. As falas são literais, não reescreva nem traduza. Não invente recursos incompatíveis.",
+        "Você transforma roteiros APROVADOS em prompts de geração de vídeo, sem mudar o enredo, personagem ou fala. Responda APENAS JSON com prompts de cena 1 a " + script.scenes.length + ": {prompts:[{scene:1,text:'...'},...]}. Um prompt por cena, mesma ordem. Preservar a ficha dos personagens em cada cena, voz, função e aparência. Indicar fala em português brasileiro. Alvo máximo de caracteres por prompt: " + rule.target + ". Limite absoluto: " + rule.maximum + ". Plataforma: " + rule.name + ". Duração: " + rule.duration + ". " + rule.notes + " Tipo visual: " + styleRule + ". Nunca exponha links privados. As falas são literais, não reescreva nem traduza. Não invente recursos incompatíveis.",
         { platform, script, characterStyle: body.characterStyle }, PROMPTS_MAX_TOKENS);
-      return json({ prompts: normalizePrompts(result, platform) }, 200, origin);
+      return json({ prompts: normalizePrompts(result, platform, script.scenes.length) }, 200, origin);
     }
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
