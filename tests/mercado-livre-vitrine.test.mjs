@@ -72,3 +72,13 @@ test("invalid current prices cannot display an original price or a fake comparis
     assert.equal(p.price,null); assert.equal(p.originalPrice,null);
   }
 });
+
+
+test("Central supports explicitly initiated clipboard transfer without automatic execution", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
+  assert.ok(source.includes("clipboardPasteFrom(outgoing)"));
+  assert.ok(source.includes("!connected || !outgoing"));
+  assert.ok(source.includes('setOutgoing("")'));
+  assert.ok(source.includes("O texto não é executado automaticamente."));
+});

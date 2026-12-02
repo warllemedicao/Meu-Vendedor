@@ -23,6 +23,9 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   const [grant, setGrant] = useState<ReturnType<typeof remoteGrant> | null>(null);
   const [external, setExternal] = useState(false);
   const [clipboard, setClipboard] = useState("");
+  const [outgoing, setOutgoing] = useState("");
+  const [connected, setConnected] = useState(false);
+  const displayRef = useRef<RFB | null>(null);
   const screen = useRef<HTMLDivElement>(null);
   const active = useRef(false);
   const tab = useRef<Window | null>(null);
@@ -33,6 +36,8 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     setGrant(null);
     setExternal(false);
     setClipboard("");
+    setOutgoing("");
+    setConnected(false);
   }
 
   useEffect(() => {
@@ -60,7 +65,9 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
       setGrant(null);
       setExternal(false);
       setClipboard("");
-      setMessage("A sessão do navegador temporário expirou. Abra o login novamente.");
+      setOutgoing("");
+      setConnected(false);
+      setMessage("O acesso à tela expirou. Abra a Central ou o login novamente; isso não implica perda do perfil.");
     }, Math.max(0, grant.expiresAt * 1000 - Date.now()));
     return () => clearTimeout(timer);
   }, [grant]);
@@ -73,15 +80,22 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     import("@novnc/novnc").then(({ default: Client }) => {
       if (disposed) return;
       display = new Client(target, grant.socket, { shared: false });
+      displayRef.current = display;
       display.scaleViewport = true;
       if (central) display.resizeSession = true;
       display.addEventListener("clipboard", (event) => {
         if (!disposed && central) setClipboard((event as CustomEvent<{ text: string }>).detail.text);
       });
-      display.addEventListener("connect", () => setMessage(central ? "Use a Central oficial para pesquisar e compartilhar. Se solicitado, entre na sua conta." : "Entre na sua conta no Mercado Livre. Depois, clique em Concluir login."));
+      display.addEventListener("connect", () => {
+        if (!disposed) {
+          setConnected(true);
+          setMessage(central ? "Use a Central oficial para pesquisar e compartilhar. Se solicitado, entre na sua conta." : "Entre na sua conta no Mercado Livre. Depois, clique em Concluir login.");
+        }
+      });
       display.addEventListener("disconnect", () => {
         if (!disposed) {
-          setMessage("Tela desconectada. Abra o login novamente ou tente em nova aba.");
+          setConnected(false);
+          setMessage("Tela desconectada. Abra a Central ou o login novamente, ou tente em nova aba.");
         }
       });
     }).catch(() => {
@@ -89,6 +103,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     });
     return () => {
       disposed = true;
+      displayRef.current = null;
       display?.disconnect();
       target.replaceChildren();
     };
@@ -135,6 +150,8 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
     popup.opener = null;
     tab.current?.close();
     tab.current = popup;
+    setConnected(false);
+    setOutgoing("");
     setExternal(true);
     popup.location.replace(grant.url);
   }
@@ -167,6 +184,19 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
         }}>Tela cheia</button>}
       </div>
       {!external && <div ref={screen} className="mx-auto aspect-[8/5] w-full max-w-[116svh] overflow-hidden rounded-lg border border-border bg-surface-muted fullscreen:h-full fullscreen:max-w-none" />}
+      {central && !external && <details className="space-y-2 rounded border border-border p-3">
+        <summary className="cursor-pointer">Área de transferência</summary>
+        <label className="block">Texto para enviar ao navegador remoto
+          <textarea value={outgoing} maxLength={16000} onChange={(event) => setOutgoing(event.target.value)} className="block w-full rounded border border-border bg-background p-2" />
+        </label>
+        <button type="button" className={button} disabled={!connected || !outgoing || !grant || grant.expiresAt * 1000 <= Date.now()} onClick={() => {
+          if (!displayRef.current || !connected || grant.expiresAt * 1000 <= Date.now()) return;
+          displayRef.current.clipboardPasteFrom(outgoing);
+          setOutgoing("");
+          setMessage("Texto enviado à área de transferência remota. Cole manualmente na janela remota.");
+        }}>Enviar ao navegador</button>
+        <p className="text-muted">Não envie senhas, tokens ou cookies. O texto não é executado automaticamente.</p>
+      </details>}
       {central && !external && clipboard && <div className="space-y-2">
         <label className="block">Texto copiado na Central
           <textarea readOnly value={clipboard} className="block w-full rounded border border-border bg-background p-2" />

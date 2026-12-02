@@ -2711,3 +2711,6 @@ Os cards exibem Compartilhar quando há link válido do titular na tabela privad
 
 ## CP-71 — Revisão T06: contrato de preço (2026-12-01)
 Revisão estática identificou preço original aceito quando preço atual bruto negativo ou zero; corrigido e teste de regressão acrescentado. Extensão histórica não fornece currency e duplica review alt_text em rating/sold: não reaproveitar diretamente. Terceira imagem confirmada pelo titular como Central local, referência visual, não prova remota. Testes ainda não executados nesta revisão. Sem alteração de Shopee ou backend.
+
+## CP-71 — Preparação de teste e titular único
+Titular informa uso individual. Preservar isolamento existente. Central incorporada ganha envio explícito de texto para clipboard remoto via noVNC, somente grant válido/conectado, sem execução automática, sem persistência. Mensagem de expiração distingue acesso à tela de perfil. Catálogo nativo continua sem produtos reais quando fonte indisponível; não ativar coleta suspensa, exportar cookies ou contornar restrições. Testes e publicação pendentes nesta revisão.
