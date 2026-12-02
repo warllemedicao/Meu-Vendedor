@@ -16,7 +16,9 @@ type TopicDraft = Pick<Topic, "subject" | "title" | "synopsis" | "genre" | "char
 type Character = { name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
 type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
-type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[] };
+type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null };
+type NarrativePlan = { conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 type Prompt = { scene: number; text: string; platform: Platform };
 type StoryClip = { scene_number: number; storage_path: string; approved: boolean };
 type LibraryCharacter = { id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
@@ -194,7 +196,7 @@ export function StoriesStudio() {
   const loadProjects = useCallback(async () => {
     if (!user) { setProjects([]); return; }
     const client = getSupabase(); if (!client) return;
-    const { data } = await client.from("mv_story_projects").select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes")
+    const { data } = await client.from("mv_story_projects").select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan")
       .eq("user_id", user.id).order("updated_at", { ascending: false }).limit(100);
     setProjects((data || []) as Project[]);
   }, [user]);
@@ -1248,7 +1250,7 @@ export function StoriesStudio() {
         // Always query Supabase, not the first 100 projects cached by the browser.
         // Fail closed on read errors: never spend Gemini tokens if the lookup failed.
         const { data: existing, error: lookupError } = await client.from("mv_story_projects")
-          .select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes")
+          .select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan")
           .eq("user_id", user.id).eq("topic_id", topic.id)
           .order("updated_at", { ascending: false }).limit(1).maybeSingle();
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
@@ -1272,7 +1274,7 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
-      }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes").single();
+      }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
@@ -1298,6 +1300,12 @@ export function StoriesStudio() {
       setSceneProgress("Bloco salvo. Intervalo de segurança antes do próximo...");
       await new Promise(resolve => setTimeout(resolve, 16_000));
     }
+    if (current.scenes.every(s => s.action.trim() && s.setting.trim()) && !stopSceneQueue.current) {
+      const review = await directorAudit(current);
+      current = review.script;
+      setMessage(review.revised ? "Diretor revisou as cenas. Confira o roteiro corrigido antes de aprovar." :
+        "Diretor verificou coerência e continuidade. Roteiro pronto para sua aprovação.");
+    }
     return current;
   }
   async function resumeFullScript() {
@@ -1313,6 +1321,32 @@ export function StoriesStudio() {
     } catch (e) { setError(plainError(e)); void loadProjects(); }
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
   }
+  async function directorAudit(working: Project): Promise<{ script: Project; revised: boolean; issues: DirectorReview["issues"] }> {
+    if (!user || working.scenes.some(scene => !scene.setting.trim() || !scene.action.trim()))
+      throw new Error("Conclua todas as cenas antes da auditoria.");
+    setSceneProgress("Diretor: verificando coerência, ambiente, falas e continuidade...");
+    const result = await invokeStory("director_review", {
+      title: working.title,
+      plan: working.narrative_plan || null,
+      script: { characters: working.characters, scenes: working.scenes },
+    }) as DirectorReview;
+    if (!result.approved || result.scenes?.length !== working.scenes.length ||
+        result.scenes.some((scene,i)=>scene.number!==i+1||!scene.setting?.trim()||!scene.action?.trim()))
+      throw new Error("O diretor não conseguiu liberar o roteiro; nenhuma cena foi substituída.");
+    const revised = JSON.stringify(result.scenes) !== JSON.stringify(working.scenes);
+    const reviewed = { ...working, scenes: result.scenes };
+    const client = getSupabase();
+    if (!client) throw new Error("Supabase indisponível.");
+    if (revised) {
+      const { error } = await client.from("mv_story_projects")
+        .update({ scenes: result.scenes, updated_at: new Date().toISOString() })
+        .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
+      if (error) throw new Error("A revisão foi gerada mas não pôde ser salva. Nenhuma cena foi substituída.");
+      setProject(reviewed);
+    }
+    return { script: reviewed, revised, issues: result.issues || [] };
+  }
+
   async function generateOneBlock(working: Project, synopsisOverride?: string): Promise<Project> {
     if (!user || working.status !== "draft") throw new Error("Roteiro não está disponível para edição.");
     const nextIndex = working.scenes.findIndex(s => !s.action.trim() || !s.setting.trim());
@@ -1324,6 +1358,22 @@ export function StoriesStudio() {
     if (nextIndex > 0 && !working.characters.length)
       throw new Error("A ficha de personagens do primeiro bloco está incompleta.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
+    if (!working.narrative_plan) {
+      setSceneProgress("Diretor: planejando a história completa...");
+      const planResult = await invokeStory("director_plan", {
+        title: working.title, synopsis: synopsisOverride ?? activeTopic?.synopsis ?? publishDescription,
+        genre: working.genre || activeTopic?.genre || "geral", characterStyle: working.character_style || "nao_definido",
+        totalScenes: working.scenes.length, characters: working.characters,
+      }) as {plan:NarrativePlan};
+      if (!planResult.plan || planResult.plan.beats?.length !== working.scenes.length)
+        throw new Error("O diretor não gerou um planejamento válido para a história.");
+      const { error: planError } = await client.from("mv_story_projects")
+        .update({ narrative_plan: planResult.plan, updated_at: new Date().toISOString() })
+        .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
+      if (planError) throw new Error("O planejamento do diretor não pôde ser salvo.");
+      working = { ...working, narrative_plan: planResult.plan };
+      setProject(working);
+    }
     const startScene = nextIndex + 1;
     const endScene = Math.min(startScene + 3, working.scenes.length);
     const blockSize = endScene - startScene + 1;
@@ -1333,6 +1383,7 @@ export function StoriesStudio() {
       genre: working.genre || activeTopic?.genre || "geral",
       characterStyle: working.character_style || "nao_definido", startScene,
       totalScenes: working.scenes.length,
+      narrativePlan: working.narrative_plan,
       characters: working.characters,
       previousScenes: working.scenes.slice(0, nextIndex),
     }) as { characters: Character[]; scenes: Scene[] };
@@ -1362,6 +1413,12 @@ export function StoriesStudio() {
       setSceneProgress("Bloco salvo. Intervalo de segurança antes do próximo...");
       await new Promise(resolve => setTimeout(resolve, 16_000));
     }
+    if (current.scenes.every(s => s.action.trim() && s.setting.trim()) && !stopSceneQueue.current) {
+      const review = await directorAudit(current);
+      current = review.script;
+      setMessage(review.revised ? "Diretor corrigiu inconsistências. Revise antes de aprovar." :
+        "Diretor aprovou a continuidade narrativa.");
+    }
     return current;
   }
   async function generateNextScene() {
@@ -1390,7 +1447,7 @@ export function StoriesStudio() {
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
         genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
-      }).select("id,user_id,title,status,character_style,characters,scenes").single();
+      }).select("id,user_id,title,status,character_style,characters,scenes,narrative_plan").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
@@ -1584,6 +1641,14 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError("");
     try {
+      if (approve) {
+        const checked = await directorAudit(working);
+        if (checked.revised) {
+          setMessage("O Diretor encontrou e corrigiu incoerências. Confira o roteiro antes de clicar novamente em Aprovar.");
+          return;
+        }
+        working = checked.script;
+      }
       const { error: dbError } = await client.from("mv_story_projects")
         .update({ scenes: working.scenes, characters: working.characters, status: approve ? "approved" : "draft",
           approved_at: approve ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
