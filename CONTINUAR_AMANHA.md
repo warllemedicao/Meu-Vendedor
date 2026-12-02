@@ -963,3 +963,6 @@ Validação restante: confirmar publicação do frontend no Worker e validar log
 **CP-65.** Abra uma nova sessão de login remoto para validar a entrada direta no Mercado Livre e o enquadramento da janela. Se houver uma sessão antiga aberta, use Cancelar antes de reabrir.
 
 **CP-66.** Compartilhar está implementado com leitura de links do titular. Faltam a fonte autorizada para alimentar o catálogo e os links pessoais e um sinal confiável de conclusão de login. O fechamento continua manual enquanto esse sinal estiver indisponível.
+
+## CP-71 — Revisão T06: contrato de preço (2026-12-01)
+Revisão estática identificou preço original aceito quando preço atual bruto negativo ou zero; corrigido e teste de regressão acrescentado. Extensão histórica não fornece currency e duplica review alt_text em rating/sold: não reaproveitar diretamente. Terceira imagem confirmada pelo titular como Central local, referência visual, não prova remota. Testes ainda não executados nesta revisão. Sem alteração de Shopee ou backend.

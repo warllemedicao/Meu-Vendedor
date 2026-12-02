@@ -2708,3 +2708,6 @@ O navegador passa a abrir diretamente o fluxo de login oficial do Mercado Livre,
 ### CP-66 — Compartilhamento por vínculo no catálogo Mercado Livre
 
 Os cards exibem Compartilhar quando há link válido do titular na tabela privada protegida por RLS. A tela nunca usa o link do catálogo público como substituto. O compartilhamento usa o painel nativo ou copia o link em navegadores sem essa função. O CP-33 ainda suspende a verificação automatizada e a alimentação do catálogo.
+
+## CP-71 — Revisão T06: contrato de preço (2026-12-01)
+Revisão estática identificou preço original aceito quando preço atual bruto negativo ou zero; corrigido e teste de regressão acrescentado. Extensão histórica não fornece currency e duplica review alt_text em rating/sold: não reaproveitar diretamente. Terceira imagem confirmada pelo titular como Central local, referência visual, não prova remota. Testes ainda não executados nesta revisão. Sem alteração de Shopee ou backend.

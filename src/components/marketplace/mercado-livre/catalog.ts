@@ -23,7 +23,7 @@ export function catalogProducts(payload: unknown) {
       imageUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
       sold: label(product.sold_label),
-      originalPrice: typeof product.original_price === "number" && Number.isFinite(product.original_price) && product.original_price > 0 && price !== null && product.original_price > price && product.currency === "BRL" ? product.original_price : null,
+      originalPrice: typeof product.original_price === "number" && Number.isFinite(product.original_price) && product.original_price > 0 && price !== null && Number.isFinite(price) && price > 0 && product.original_price > price && product.currency === "BRL" ? product.original_price : null,
       discount: label(product.discount_label),
       rating: label(product.rating_label),
       commission: label(product.commission_label),

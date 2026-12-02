@@ -64,3 +64,11 @@ test("native cards preserve commercial fields without inventing missing values",
   const [p] = catalogProducts({products:[{marketplace:"mercado_livre",source_id:"fixture",title:"Produto",currency:"BRL",price:100,original_price:150,discount_label:"33%",rating_label:"4,9",commission_label:"5%"}]});
   assert.equal(p.originalPrice,150); assert.equal(p.discount,"33%"); assert.equal(p.rating,"4,9"); assert.equal(p.commission,"5%");
 });
+
+
+test("invalid current prices cannot display an original price or a fake comparison", () => {
+  for (const price of [-1, 0, NaN, Infinity, null]) {
+    const [p] = catalogProducts({products:[{marketplace:"mercado_livre",source_id:"fixture",title:"Produto",currency:"BRL",price,original_price:150}]});
+    assert.equal(p.price,null); assert.equal(p.originalPrice,null);
+  }
+});
