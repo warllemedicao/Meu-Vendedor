@@ -16,7 +16,7 @@ type TopicDraft = Pick<Topic, "subject" | "title" | "synopsis" | "genre" | "char
 type Character = { name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
 type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
-type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null };
+type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type NarrativePlan = { conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 type Prompt = { scene: number; text: string; platform: Platform };
@@ -196,7 +196,7 @@ export function StoriesStudio() {
   const loadProjects = useCallback(async () => {
     if (!user) { setProjects([]); return; }
     const client = getSupabase(); if (!client) return;
-    const { data } = await client.from("mv_story_projects").select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan")
+    const { data } = await client.from("mv_story_projects").select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot")
       .eq("user_id", user.id).order("updated_at", { ascending: false }).limit(100);
     setProjects((data || []) as Project[]);
   }, [user]);
@@ -1250,7 +1250,7 @@ export function StoriesStudio() {
         // Always query Supabase, not the first 100 projects cached by the browser.
         // Fail closed on read errors: never spend Gemini tokens if the lookup failed.
         const { data: existing, error: lookupError } = await client.from("mv_story_projects")
-          .select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan")
+          .select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot")
           .eq("user_id", user.id).eq("topic_id", topic.id)
           .order("updated_at", { ascending: false }).limit(1).maybeSingle();
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
@@ -1274,7 +1274,7 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
-      }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan").single();
+      }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
@@ -1334,16 +1334,16 @@ export function StoriesStudio() {
         result.scenes.some((scene,i)=>scene.number!==i+1||!scene.setting?.trim()||!scene.action?.trim()))
       throw new Error("O diretor não conseguiu liberar o roteiro; nenhuma cena foi substituída.");
     const revised = JSON.stringify(result.scenes) !== JSON.stringify(working.scenes);
-    const reviewed = { ...working, scenes: result.scenes };
+    const reviewed = { ...working, scenes: result.scenes,
+      director_verified_snapshot: { scenes: result.scenes, characters: working.characters } };
     const client = getSupabase();
     if (!client) throw new Error("Supabase indisponível.");
-    if (revised) {
-      const { error } = await client.from("mv_story_projects")
-        .update({ scenes: result.scenes, updated_at: new Date().toISOString() })
-        .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
-      if (error) throw new Error("A revisão foi gerada mas não pôde ser salva. Nenhuma cena foi substituída.");
-      setProject(reviewed);
-    }
+    const { error } = await client.from("mv_story_projects")
+      .update({ scenes: result.scenes, director_verified_snapshot: reviewed.director_verified_snapshot,
+        updated_at: new Date().toISOString() })
+      .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
+    if (error) throw new Error("A revisão foi gerada mas não pôde ser salva. Nenhuma cena foi substituída.");
+    setProject(reviewed);
     return { script: reviewed, revised, issues: result.issues || [] };
   }
 
@@ -1395,10 +1395,10 @@ export function StoriesStudio() {
       i >= nextIndex && i < nextIndex + blockSize ? result.scenes[i - nextIndex] : scene);
     const characters = working.characters.length ? working.characters : result.characters;
     const { error: saveError } = await client.from("mv_story_projects")
-      .update({ characters, scenes, updated_at: new Date().toISOString() })
+      .update({ characters, scenes, director_verified_snapshot: null, updated_at: new Date().toISOString() })
       .eq("id", working.id).eq("user_id", user.id);
     if (saveError) throw new Error("As cenas foram geradas, mas não foram salvas. Verifique o projeto antes de repetir.");
-    const updated = { ...working, scenes, characters };
+    const updated = { ...working, scenes, characters, director_verified_snapshot: null };
     // Background generation must not change the scene or editing step selected by the user.
     setProject(updated);
     setMessage("Cenas " + startScene + "–" + endScene + " salvas. " +
@@ -1447,7 +1447,7 @@ export function StoriesStudio() {
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
         genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
-      }).select("id,user_id,title,status,character_style,characters,scenes,narrative_plan").single();
+      }).select("id,user_id,title,status,character_style,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
@@ -1642,19 +1642,25 @@ export function StoriesStudio() {
     setBusy(true); setError("");
     try {
       if (approve) {
-        const checked = await directorAudit(working);
-        if (checked.revised) {
-          setMessage("O Diretor encontrou e corrigiu incoerências. Confira o roteiro antes de clicar novamente em Aprovar.");
-          return;
+        const verified = working.director_verified_snapshot;
+        const currentSnapshot = { scenes: working.scenes, characters: working.characters };
+        if (!verified || JSON.stringify(verified) !== JSON.stringify(currentSnapshot)) {
+          const checked = await directorAudit(working);
+          if (checked.revised) {
+            setMessage("O Diretor corrigiu incoerências. Confira as cenas antes de aprovar.");
+            return;
+          }
+          working = checked.script;
         }
-        working = checked.script;
       }
       const { error: dbError } = await client.from("mv_story_projects")
         .update({ scenes: working.scenes, characters: working.characters, status: approve ? "approved" : "draft",
+          director_verified_snapshot: approve ? (working.director_verified_snapshot || { scenes: working.scenes, characters: working.characters }) : null,
           approved_at: approve ? new Date().toISOString() : null, updated_at: new Date().toISOString() })
         .eq("id", working.id).eq("user_id", user.id);
       if (dbError) throw new Error("Não foi possível salvar o roteiro.");
-      setProject({ ...working, status: approve ? "approved" : "draft" });
+      setProject({ ...working, status: approve ? "approved" : "draft",
+        director_verified_snapshot: approve ? working.director_verified_snapshot : null });
       if (draftKeys.length) {
         const before = project.characters;
         for (const [i, character] of before.entries()) {
