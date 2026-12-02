@@ -95,7 +95,7 @@ export const PLATFORM_GUIDES: Record<StoryPlatform, {
     reminder: "Teto editorial interno de 1.200 caracteres; prefira 30–100 palavras quando usar Seedance 2.0.",
   },
 };
-export function makeEmptyStoryScenes(count: 6 | 8 | 12 = 8): StoryScene[] {
+export function makeEmptyStoryScenes(count: 6 | 8 | 12 = 12): StoryScene[] {
   return Array.from({ length: count }, (_, i) => ({
     number: i + 1, durationSeconds: 10,
     title: "Cena " + String(i + 1).padStart(2, "0"),
