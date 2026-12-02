@@ -364,14 +364,20 @@ test("Gerar roteiro is always visible without expanding saved topic filters", ()
   assert.match(code, /if \(chosen\) void generateScript\(chosen\)/);
 });
 
-test("saved stories restore multi-select and guarded deletion without deleting attached MP4s", () => {
+test("saved scripts can be deleted after production with explicit cascade warning", () => {
   assert.match(code, /aria-label="Selecionar todos os roteiros salvos"/);
   assert.match(code, /Selecionar roteiro " \+ saved\.title/);
   assert.match(code, /async function deleteSelectedProjects\(\)/);
-  assert.match(code, /\.from\("mv_story_clips"\)/);
-  assert.match(code, /\.from\("mv_story_automate_jobs"\)/);
-  assert.match(code, /\.from\("mv_story_flow_jobs"\)/);
-  assert.match(code, /Desmarque-os para preservar os MP4s/);
+  assert.match(code, /Os arquivos MP4 já baixados ou publicados permanecem intactos/);
   assert.match(code, /\.delete\(\)\.eq\("user_id", user\.id\)\.in\("id", batch\)\.select\("id"\)/);
-  assert.match(code, /window\.confirm\("Excluir definitivamente "/);
+  assert.doesNotMatch(code, /Desmarque-os para preservar os MP4s/);
+  assert.doesNotMatch(code, /\.from\("mv_story_clips"\)\s*\.select\("project_id"\)\.eq\("user_id", user\.id\)/);
+});
+
+test("Gerar temas always provides actionable validation instead of a silent disabled button", () => {
+  assert.match(code, /async function generateTopics\(\)/);
+  assert.match(code, /Informe um tema com pelo menos 2 caracteres/);
+  assert.match(code, /Escolha o tipo de personagem antes de gerar os temas/);
+  assert.match(code, /disabled=\{busy\} onClick=\{\(\) => void generateTopics\(\)\}/);
+  assert.match(code, /Gerar temas com Gemini/);
 });
