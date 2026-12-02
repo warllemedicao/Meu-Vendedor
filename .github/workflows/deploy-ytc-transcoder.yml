@@ -1,0 +1,41 @@
+name: Deploy isolated YouTube Create MP4 transcoder
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ytc-transcoder-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Validate source
+        run: python -m py_compile executors/ytc_transcode/modal_app.py
+      - name: Install pinned Modal SDK
+        run: python -m pip install modal==1.3.5
+      - name: Require credentials
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MV_YTC_TRANSCODE_SECRET: ${{ secrets.MV_YTC_TRANSCODE_SECRET }}
+        run: |
+          test -n "$MODAL_TOKEN_ID" && test -n "$MODAL_TOKEN_SECRET"
+          test -n "$MV_YTC_TRANSCODE_SECRET" || { echo "::error::Configure MV_YTC_TRANSCODE_SECRET"; exit 1; }
+      - name: Provision Modal-only Secret
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MV_YTC_TRANSCODE_SECRET: ${{ secrets.MV_YTC_TRANSCODE_SECRET }}
+        run: |
+          modal secret create mv-ytc-transcode "MV_YTC_TRANSCODE_SECRET=$MV_YTC_TRANSCODE_SECRET" --force
+      - name: Deploy dedicated normalizer
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: modal deploy executors/ytc_transcode/modal_app.py
