@@ -1,3 +1,11 @@
+## 02/12/2026 — Histórias 6/8 cenas: publicação confirmada
+
+- GitHub Actions [CI #1271](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/46884966851) terminou `success` nos jobs `Test, lint, typecheck, and build` e `Publish frontend to existing Cloudflare Worker`. O job `Deploy Supabase and Cloudflare` ficou `skipped` porque o fluxo de push publica o frontend, não é um erro.
+- Cloudflare Worker `meu-vendedor` implantou em `2026-12-02T12:51:51.952577Z`, versão `d6f752a5-00b7-4a03-b9fd-5f698814c9e1` com 100% de tráfego.
+- Supabase `story-studio` v61 ACTIVE já atualizado para 6/8 cenas (legado 12 permanece).
+- Novos roteiros: seletor visível 6 ou 8 cenas, padrão 8, cada cena permanece 10s. 6 = 4+2 via Gemini, 8 = 4+4. Roteiros antigos de 12 permanecem acessíveis.
+- CI e deploy comprovados; ainda não foi executada inferência real com Gemini para roteiro de 6 e roteiro de 8 cenas dentro do app.
+
 ## 02/12/2026 — Histórias 6/8 cenas: backend implantado e regressões corrigidas
 
 - Supabase Edge Function `story-studio` **v61 ACTIVE**, `verify_jwt=true`, com suporte a blocos de 4+2 (6 cenas), 4+4 (8 cenas) e legado de 4+4+4 (12 cenas). Publicação remota confirmada.
