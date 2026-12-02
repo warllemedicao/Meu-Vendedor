@@ -1003,7 +1003,8 @@ export function StoriesStudio() {
   }
 
   async function generateTopics() {
-    if (!user || subject.trim().length < 2) return;
+    if (!user) return setError("Faça login em Conta e conexões antes de gerar temas.");
+    if (subject.trim().length < 2) return setError("Informe um tema com pelo menos 2 caracteres antes de gerar.");
     if (!characterStyle) return setError("Escolha o tipo de personagem antes de gerar os temas.");
     setBusy(true); setError(""); setMessage(""); setProgress(0);
     const normalizedSubject = subject.trim();
@@ -1102,22 +1103,15 @@ export function StoriesStudio() {
     setDeletingProjects(true); setError(""); setMessage("");
     let removed = 0;
     try {
-      // Deleting a project cascades into prompts, clips and job metadata.
-      // Never erase video links or a running job through the script manager.
-      const { data: clips, error: clipsError } = await client.from("mv_story_clips")
-        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
-      if (clipsError) throw new Error("Não foi possível verificar os vídeos vinculados. Nenhum roteiro foi excluído.");
-      if (clips?.length) throw new Error("Há roteiros selecionados com vídeos vinculados. Desmarque-os para preservar os MP4s.");
-      const { data: automateJobs, error: automateError } = await client.from("mv_story_automate_jobs")
-        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
-      if (automateError) throw new Error("Não foi possível verificar as tarefas do Automate. Nenhum roteiro foi excluído.");
-      if (automateJobs?.length) throw new Error("Há roteiros com tarefas do Automate vinculadas. Desmarque-os antes de excluir.");
-      const { data: flowJobs, error: flowError } = await client.from("mv_story_flow_jobs")
-        .select("project_id").eq("user_id", user.id).in("project_id", ids).limit(1);
-      if (flowError) throw new Error("Não foi possível verificar as tarefas do Flow. Nenhum roteiro foi excluído.");
-      if (flowJobs?.length) throw new Error("Há roteiros com tarefas do Flow vinculadas. Desmarque-os antes de excluir.");
-      if (!window.confirm("Excluir definitivamente " + ids.length +
-        " roteiro(s) selecionado(s) e seus prompts? Temas e personagens salvos serão preservados. Esta ação não pode ser desfeita.")) return;
+      // Explicit owner-authorized deletion: cascades prompt/clip/job DATABASE rows.
+      // Stored MP4 objects are not deleted by this handler; clips lose their
+      // association with Histórias. Do not call Storage.remove here.
+      if (!window.confirm(
+        "Excluir definitivamente " + ids.length + " roteiro(s)? " +
+        "Os prompts, registros de vídeos e tarefas vinculadas também serão removidos do Meu Vendedor. " +
+        "Os arquivos MP4 já baixados ou publicados permanecem intactos. " +
+        "Esta ação não pode ser desfeita."
+      )) return;
       for (let i = 0; i < ids.length; i += 30) {
         const batch = ids.slice(i, i + 30);
         const { data: deleted, error: deleteError } = await client.from("mv_story_projects")
@@ -1133,7 +1127,7 @@ export function StoriesStudio() {
         }
         if (removedIds.length !== batch.length) throw new Error("Nem todos os roteiros selecionados foram excluídos.");
       }
-      setMessage(removed + " roteiro(s) excluído(s). Temas, personagens e vídeos de outros roteiros foram preservados.");
+      setMessage(removed + " roteiro(s) excluído(s). Os MP4s já baixados/publicados não foram alterados.");
     } catch (e) {
       setError(plainError(e) + (removed ? " " + removed + " roteiro(s) já excluído(s)." : ""));
     } finally {
@@ -1903,7 +1897,7 @@ export function StoriesStudio() {
         </label>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <button className={button} disabled={busy || !user || !characterStyle || subject.trim().length < 2} onClick={() => void generateTopics()}>
+        <button className={button} disabled={busy} onClick={() => void generateTopics()}>
           {busy ? "Gerando..." : "Gerar temas com Gemini"}
         </button>
         {busy && <span className="text-sm" role="status">{progress}/{requested} temas novos</span>}
