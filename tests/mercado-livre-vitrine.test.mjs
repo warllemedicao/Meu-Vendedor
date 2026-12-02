@@ -22,7 +22,7 @@ test("catalog deduplicates rows and keeps absent commercial data absent", () => 
   const item = { marketplace: "mercado_livre", source_id: "fixture", title: "Produto de teste", image_url: "https://mlstatic.com.example/photo", affiliate_url: "https://meli.la/fixture" };
   assert.deepEqual(catalogProducts({ products: [] }), []);
   assert.deepEqual(catalogProducts({ products: [null, item, item, { ...item, marketplace: "shopee" }] }),
-    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "" }]);
+    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "", originalPrice: null, discount: "", rating: "", commission: "" }]);
   assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
 });
 
@@ -57,4 +57,18 @@ test("opening Central and login use distinct modes on the existing private API",
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
   assert.ok(api.includes('action === "open" ? { action, mode } : { action }'));
   assert.ok(connection.includes('central ? "central" : "login"'));
+});
+
+
+test("native cards preserve commercial fields without inventing missing values", () => {
+  const [p] = catalogProducts({products:[{marketplace:"mercado_livre",source_id:"fixture",title:"Produto",currency:"BRL",price:100,original_price:150,discount_label:"33%",rating_label:"4,9",commission_label:"5%"}]});
+  assert.equal(p.originalPrice,150); assert.equal(p.discount,"33%"); assert.equal(p.rating,"4,9"); assert.equal(p.commission,"5%");
+});
+
+
+test("invalid current prices cannot display an original price or a fake comparison", () => {
+  for (const price of [-1, 0, NaN, Infinity, null]) {
+    const [p] = catalogProducts({products:[{marketplace:"mercado_livre",source_id:"fixture",title:"Produto",currency:"BRL",price,original_price:150}]});
+    assert.equal(p.price,null); assert.equal(p.originalPrice,null);
+  }
 });

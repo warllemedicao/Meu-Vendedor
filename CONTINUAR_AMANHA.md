@@ -1,3 +1,9 @@
+## CP-71 — Catálogo nativo Mercado Livre (2026-12-01)
+
+CP-70: backend aprovado no run 46763686918 e frontend publicado no run 46764801571. Titular mostrou Chrome incorporado com sinais de login; Central em aba local separada mostrou cards, não comprova persistência remota. Decisão: catálogo nativo como visualização principal; Central interativa em seção alternativa recolhida, preservada. Login em Redes permanece intacto. Shopee e demais módulos intocáveis.
+
+Implementação: cards próprios, campos opcionais do contrato vitrine-catalog, busca local, filtro de desconto, ordenação por preço, data do cache, links privados existentes. Comissão de catálogo não é garantia de comissão pessoal. Sem categoria ou filtro de vendas quando dados estruturados ausentes. Não usar produtos fictícios. Fonte autorizada recorrente ainda não validada; CP-33/68 mantêm coleta suspensa. Nenhuma captura automatizada, importação ou alteração de Modal/Supabase. Catálogo pode continuar vazio. Testes e publicação pendentes nesta revisão.
+
 ## 01/12/2026 — CP-69: decisão permanente de login e navegação
 
 Referência: [ADR de modos Mercado Livre](https://github.com/warllemgil/Pagina-de-produtos/blob/ae46daa71f2946a339337d451a9715fa0a48d6b0/docs/DECISAO-MODOS-NAVEGADOR-MERCADO-LIVRE.md).
@@ -957,3 +963,6 @@ Validação restante: confirmar publicação do frontend no Worker e validar log
 **CP-65.** Abra uma nova sessão de login remoto para validar a entrada direta no Mercado Livre e o enquadramento da janela. Se houver uma sessão antiga aberta, use Cancelar antes de reabrir.
 
 **CP-66.** Compartilhar está implementado com leitura de links do titular. Faltam a fonte autorizada para alimentar o catálogo e os links pessoais e um sinal confiável de conclusão de login. O fechamento continua manual enquanto esse sinal estiver indisponível.
+
+## CP-71 — Revisão T06: contrato de preço (2026-12-01)
+Revisão estática identificou preço original aceito quando preço atual bruto negativo ou zero; corrigido e teste de regressão acrescentado. Extensão histórica não fornece currency e duplica review alt_text em rating/sold: não reaproveitar diretamente. Terceira imagem confirmada pelo titular como Central local, referência visual, não prova remota. Testes ainda não executados nesta revisão. Sem alteração de Shopee ou backend.

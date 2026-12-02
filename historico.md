@@ -1,3 +1,9 @@
+## CP-71 — Catálogo nativo Mercado Livre (2026-12-01)
+
+CP-70: backend aprovado no run 46763686918 e frontend publicado no run 46764801571. Titular mostrou Chrome incorporado com sinais de login; Central em aba local separada mostrou cards, não comprova persistência remota. Decisão: catálogo nativo como visualização principal; Central interativa em seção alternativa recolhida, preservada. Login em Redes permanece intacto. Shopee e demais módulos intocáveis.
+
+Implementação: cards próprios, campos opcionais do contrato vitrine-catalog, busca local, filtro de desconto, ordenação por preço, data do cache, links privados existentes. Comissão de catálogo não é garantia de comissão pessoal. Sem categoria ou filtro de vendas quando dados estruturados ausentes. Não usar produtos fictícios. Fonte autorizada recorrente ainda não validada; CP-33/68 mantêm coleta suspensa. Nenhuma captura automatizada, importação ou alteração de Modal/Supabase. Catálogo pode continuar vazio. Testes e publicação pendentes nesta revisão.
+
 ## 01/12/2026 — CP-69: decisão permanente de login e navegação
 
 Referência: [ADR de modos Mercado Livre](https://github.com/warllemgil/Pagina-de-produtos/blob/ae46daa71f2946a339337d451a9715fa0a48d6b0/docs/DECISAO-MODOS-NAVEGADOR-MERCADO-LIVRE.md).
@@ -2702,3 +2708,6 @@ O navegador passa a abrir diretamente o fluxo de login oficial do Mercado Livre,
 ### CP-66 — Compartilhamento por vínculo no catálogo Mercado Livre
 
 Os cards exibem Compartilhar quando há link válido do titular na tabela privada protegida por RLS. A tela nunca usa o link do catálogo público como substituto. O compartilhamento usa o painel nativo ou copia o link em navegadores sem essa função. O CP-33 ainda suspende a verificação automatizada e a alimentação do catálogo.
+
+## CP-71 — Revisão T06: contrato de preço (2026-12-01)
+Revisão estática identificou preço original aceito quando preço atual bruto negativo ou zero; corrigido e teste de regressão acrescentado. Extensão histórica não fornece currency e duplica review alt_text em rating/sold: não reaproveitar diretamente. Terceira imagem confirmada pelo titular como Central local, referência visual, não prova remota. Testes ainda não executados nesta revisão. Sem alteração de Shopee ou backend.
