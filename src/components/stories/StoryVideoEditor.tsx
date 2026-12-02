@@ -63,17 +63,11 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
   const abortRef = useRef<AbortController | null>(null);
   const lastUrlRef = useRef("");
 
-  useEffect(() => {
-    setOrder([]);
-    setPreviewIndex(null);
-    setFinishedUrl("");
-    setError("");
-    setStatus("");
-  }, [projectId]);
-  useEffect(() => {
-    const ids = available.map(c => c.sceneNumber);
-    setOrder(previous => [...previous.filter(n => ids.includes(n)), ...ids.filter(n => !previous.includes(n))]);
-  }, [available]);
+  // The parent keys this editor by project ID, so changing projects remounts it.
+  // Derive newly received clips in render instead of setState inside effects.
+  const availableIds = available.map(c => c.sceneNumber);
+  const effectiveOrder = [...order.filter(n => availableIds.includes(n)),
+    ...availableIds.filter(n => !order.includes(n))];
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -86,7 +80,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     }
   }, [previewIndex]);
 
-  const sequence = order.map(number => available.find(clip => clip.sceneNumber === number))
+  const sequence = effectiveOrder.map(number => available.find(clip => clip.sceneNumber === number))
     .filter((clip): clip is StoryTimelineClip => Boolean(clip));
   const complete = available.length === sceneCount;
   const currentPreview = previewIndex === null ? null : sequence[previewIndex] || null;
@@ -236,10 +230,12 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
         <div className="flex justify-between gap-1">
           <button type="button" aria-label={"Mover cena " + clip.sceneNumber + " para esquerda"}
             className={button + " !px-2 !py-1"} disabled={busy || index === 0}
-            onClick={() => { setOrder(old => moveTimelineScene(old, clip.sceneNumber, -1)); setPreviewIndex(null); }}>←</button>
+            onClick={() => { setOrder(moveTimelineScene(effectiveOrder, clip.sceneNumber, -1)); setPreviewIndex(null);
+              setFinishedUrl(""); setStatus(""); }}>←</button>
           <button type="button" aria-label={"Mover cena " + clip.sceneNumber + " para direita"}
             className={button + " !px-2 !py-1"} disabled={busy || index === sequence.length - 1}
-            onClick={() => { setOrder(old => moveTimelineScene(old, clip.sceneNumber, 1)); setPreviewIndex(null); }}>→</button>
+            onClick={() => { setOrder(moveTimelineScene(effectiveOrder, clip.sceneNumber, 1)); setPreviewIndex(null);
+              setFinishedUrl(""); setStatus(""); }}>→</button>
         </div>
       </div>)}
       {Array.from({length: sceneCount}, (_, i) => i + 1)
