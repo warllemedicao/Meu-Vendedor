@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
     inputs:
+      frontend_only:
+        description: Publish only the Cloudflare frontend
+        type: boolean
+        default: false
       approve_high_risk_migrations:
         description: Confirm that a reviewer approved pending high-risk database migrations
         required: true
@@ -62,7 +66,7 @@ jobs:
   deploy_frontend:
     name: Publish frontend to existing Cloudflare Worker
     needs: validate
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.frontend_only))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Keep Cloudflare publishes serial, without blocking the validation job.
@@ -113,7 +117,7 @@ jobs:
   deploy:
     name: Deploy Supabase and Cloudflare
     needs: validate
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.frontend_only
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:

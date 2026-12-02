@@ -2860,3 +2860,7 @@ Autorizada publicação exclusivamente da confirmação TinyFish no cartão Merc
 
 ## 02/12/2026 — ajuste de escopo 061
 Titular determinou TinyFish invisível na interface. Removidos botão, mensagens e tipo de ação TinyFish da UI Mercado Livre; manter apenas login/conexão Mercado Livre e catálogo na área Produtos. Confirmação declarada no chat já registrada; validação técnica de sessão distinta. Backend não alterado; coleta permanece desativada. Publicação seletiva via CI existente, sem merge PR40.
+
+## 02/12/2026 — catálogo Mercado Livre armazenado por vínculo
+
+A aba Produtos consulta o catálogo autenticado Mercado Livre. O serviço do Supabase lê o recibo existente no Modal e o conserva em tabela por vínculo, sem iniciar o navegador. Comissão, preço original, desconto e avaliação são exibidos apenas quando disponíveis. Se o Modal estiver fechado, a leitura usa a tabela. Seis testes locais do Mercado Livre aprovados; aceite autenticado em produção pendente.

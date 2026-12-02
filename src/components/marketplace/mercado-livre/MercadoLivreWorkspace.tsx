@@ -10,12 +10,13 @@ const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "
 const pageSize = 24;
 
 export function MercadoLivreWorkspace() {
-  const { user } = useAuth();
-  const userId = user?.id;
-  return <Catalog key={userId ?? "guest"} userId={userId} />;
+  const { user, loading } = useAuth();
+  if (loading) return <p role="status">Consultando sua sessão…</p>;
+  if (!user) return <p role="status">Entre no Meu Vendedor para consultar seus produtos do Mercado Livre.</p>;
+  return <Catalog key={user.id} userId={user.id} />;
 }
 
-function Catalog({ userId }: { userId?: string }) {
+function Catalog({ userId }: { userId: string }) {
   const [products, setProducts] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -23,19 +24,30 @@ function Catalog({ userId }: { userId?: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    if (!base) return;
-    fetch(`${base}/functions/v1/vitrine-catalog`, {
-      cache: "no-store",
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
-    }).then(async (response) => {
+    void (async () => {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const client = getSupabase();
+      const session = await client?.auth.getSession();
+      if (controller.signal.aborted) return;
+      if (!base || session?.error || session?.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
+      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+        method: "POST",
+        headers: {
+          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+          Authorization: `Bearer ${session.data.session.access_token}`,
+        },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]),
+      });
       if (!response.ok) throw new Error("Catálogo indisponível.");
-      setProducts(catalogProducts(await response.json()));
-    }).catch(() => {
+      const payload: unknown = await response.json();
+      if (!controller.signal.aborted) setProducts(catalogProducts(payload));
+    })().catch(() => {
       if (!controller.signal.aborted) setFailed(true);
     });
     return () => controller.abort();
-  }, []);
+  }, [userId]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
   const [notice, setNotice] = useState("");
@@ -100,7 +112,10 @@ function Catalog({ userId }: { userId?: string }) {
                 className="h-40 w-full object-contain" />}
               <h3 className="break-words text-sm font-semibold">{product.title}</h3>
               {product.price !== null && <p>{currency.format(product.price)}</p>}
-              {product.sold && <p className="text-sm text-muted">{product.sold}</p>}
+              {product.originalPrice !== null && <p className="text-sm text-muted line-through">{currency.format(product.originalPrice)}</p>}
+              {product.discount && <p className="text-sm">{product.discount}</p>}
+              {product.commission && <p className="text-sm text-muted">Comissão {product.commission}</p>}
+              {(product.rating || product.sold) && <p className="text-sm text-muted">{[product.rating, product.sold].filter(Boolean).join(" · ")}</p>}
               {links.has(product.id) && <button type="button" className="rounded border border-border px-3 py-2 text-sm"
                 onClick={() => {
                   const url = links.get(product.id);

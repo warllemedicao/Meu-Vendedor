@@ -22,7 +22,7 @@ test("catalog deduplicates rows and keeps absent commercial data absent", () => 
   const item = { marketplace: "mercado_livre", source_id: "fixture", title: "Produto de teste", image_url: "https://mlstatic.com.example/photo", affiliate_url: "https://meli.la/fixture" };
   assert.deepEqual(catalogProducts({ products: [] }), []);
   assert.deepEqual(catalogProducts({ products: [null, item, item, { ...item, marketplace: "shopee" }] }),
-    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "" }]);
+    [{ id: "fixture", title: "Produto de teste", imageUrl: null, price: null, sold: "", originalPrice: null, discount: "", commission: "", rating: "" }]);
   assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
 });
 
@@ -44,6 +44,8 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   const connection = readFileSync(new URL("../src/components/marketplace/mercado-livre/MercadoLivreConnection.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(workspace, /MercadoLivreConnection|Abrir Central/);
   assert.match(workspace, /privateAffiliateLinks/);
+  assert.match(workspace, /vitrine-private-catalog/);
+  assert.match(workspace, /Authorization:/);
   assert.match(connection, /state\.browser_enabled/);
   assert.match(connection, /remoteGrant\(access\.browser_url, access\.expires_at, access\.grant_server_now, access\.grant_elapsed_ms\)/);
   assert.match(connection, /Abrir Central/);
