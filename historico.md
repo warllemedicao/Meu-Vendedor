@@ -1,3 +1,13 @@
+## 02/12/2026 — YouTube Create / Automate: entrega do MP4 à Cena 1
+
+- Diagnóstico real no Supabase `meu-vendedor`: tarefas de Cena 1 tinham prompt e 2 imagens e permaneciam em falha/processamento, enquanto uploads MP4 completos eram criados em jobs diferentes sem prompt e imagens. Nenhuma cena nova registrada em `mv_story_clips` desde 27/11.
+- Correção mínima em `supabase/functions/ytc-automate-pair/index.ts`: quando o Android não fornece `x-ytc-job-id`, buscar exatamente **um** job `processing` do dispositivo pareado com prompt e sem MP4. Se nenhum ou múltiplos, responder HTTP 409 `missing_or_ambiguous_job_id`. Não criar importação vazia. O melhor caminho ainda é Automate repassar explicitamente o `job_id` recebido no GET.
+- `src/components/stories/YouTubeCreateScenePanel.tsx`: quando um job antigo não existe mais, limpar só sua referência local e liberar GERAR; preservar a checagem de vídeo e associação exata com cena.
+- Higienização solicitada do Supabase: excluídas 22 linhas `failed` e 16 `processing`, sem arquivo, criadas antes de 02/12/2026 11:00 UTC; preservados 11 registros `completed` com MP4 e 3 clips de cenas. Arquivos de MP4 e seus registros foram mantidos para evitar perda acidental.
+- Commits: `5013e9c` (Edge Function), `64878c7` (Cena 1), `7be0ffa` (regressão de código).
+- Supabase: `ytc-automate-pair` versão 20 publicada (verify_jwt=false preservado, pois o endpoint valida JWT ou chave do dispositivo internamente).
+- Pendente: validar CI do GitHub / publicação Cloudflare do frontend e executar teste real ponta-a-ponta com Automate e MP4 da nova Cena 1. Não declarar sucesso do vídeo sem teste real. Nenhuma alteração feita no fluxo Android treinado nem nos robôs Google Flow.
+
 ## 01/12/2026 — CP-69: decisão permanente de login e navegação
 
 Referência: [ADR de modos Mercado Livre](https://github.com/warllemgil/Pagina-de-produtos/blob/ae46daa71f2946a339337d451a9715fa0a48d6b0/docs/DECISAO-MODOS-NAVEGADOR-MERCADO-LIVRE.md).
