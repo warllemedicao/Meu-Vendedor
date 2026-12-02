@@ -99,6 +99,7 @@ export function StoriesStudio() {
   const [genre, setGenre] = useState<Genre>("geral");
   const [characterStyle, setCharacterStyle] = useState<Exclude<StoryCharacterStyle, "nao_definido"> | null>(null);
   const [requested, setRequested] = useState(5);
+  const [sceneCount, setSceneCount] = useState<6 | 8>(8);
   const [query, setQuery] = useState("");
   const [onlySaved, setOnlySaved] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -402,7 +403,7 @@ export function StoriesStudio() {
     if (saveError) setError("Não foi possível salvar automaticamente a última edição do prompt.");
   }
   async function advanceToNextScene(sceneNumber: number) {
-    if (!project || !user || busy || sceneNumber >= 12) return;
+    if (!project || !user || busy || sceneNumber >= project.scenes.length) return;
     const next = project.scenes.find(scene => scene.number === sceneNumber + 1);
     if (!next) return setError("A próxima cena não foi encontrada no roteiro.");
     // The script was created before scene-by-scene review. Never trigger Gemini from navigation.
@@ -1253,7 +1254,7 @@ export function StoriesStudio() {
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
         if (existing) {
           const previousCast = (existing as Project).characters || [];
-          const castUnchanged = previousCast.length === selectedCharacters.length &&
+          const castUnchanged = (existing as Project).scenes.length === sceneCount && previousCast.length === selectedCharacters.length &&
             selectedCharacters.every((ch, i) => previousCast[i]?.name === ch.name &&
               previousCast[i]?.referenceImagePath === ch.referenceImagePath &&
               previousCast[i]?.visual === ch.visual);
@@ -1270,17 +1271,17 @@ export function StoriesStudio() {
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
-        characters: selectedCharacters, scenes: makeEmptyStoryScenes(), status: "draft",
+        characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       setPublishDescription(topic.synopsis);
       void loadProjects();
-      setSceneProgress("Gerando roteiro Gemini em três blocos de quatro cenas...");
+      setSceneProgress("Gerando roteiro Gemini em " + Math.ceil(sceneCount / 4) + " blocos...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
       setMessage(finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
-        ? "12 cenas geradas e salvas com Gemini. Revise antes de aprovar."
+        ? sceneCount + " cenas geradas e salvas com Gemini. Revise antes de aprovar."
         : "Blocos concluídos salvos. Continue os restantes quando desejar.");
     } catch (e) { setError(plainError(e)); }
     finally { startingScriptRef.current = false; setBusy(false); setSceneProgress(""); }
@@ -1307,7 +1308,7 @@ export function StoriesStudio() {
       const current = complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
       void loadProjects();
       if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
-        setMessage("12 cenas geradas com Gemini e salvas. Revise antes de aprovar.");
+        setMessage(current.scenes.length + " cenas geradas com Gemini e salvas. Revise antes de aprovar.");
       else setMessage("Blocos já gerados foram salvos; você pode continuar depois.");
     } catch (e) { setError(plainError(e)); void loadProjects(); }
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
@@ -1324,20 +1325,23 @@ export function StoriesStudio() {
       throw new Error("A ficha de personagens do primeiro bloco está incompleta.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
     const startScene = nextIndex + 1;
-    setSceneProgress("Gemini: gerando cenas " + startScene + " a " + (startScene + 3) + " de 12...");
+    const endScene = Math.min(startScene + 3, working.scenes.length);
+    const blockSize = endScene - startScene + 1;
+    setSceneProgress("Gemini: gerando cenas " + startScene + " a " + endScene + " de " + working.scenes.length + "...");
     const result = await invokeStory("script_block", {
       title: working.title, synopsis: synopsisOverride ?? activeTopic?.synopsis ?? publishDescription,
       genre: working.genre || activeTopic?.genre || "geral",
       characterStyle: working.character_style || "nao_definido", startScene,
+      totalScenes: working.scenes.length,
       characters: working.characters,
       previousScenes: working.scenes.slice(0, nextIndex),
     }) as { characters: Character[]; scenes: Scene[] };
     if (!Array.isArray(result.characters) || result.characters.length < 1 ||
-      !Array.isArray(result.scenes) || result.scenes.length !== 4 ||
+      !Array.isArray(result.scenes) || result.scenes.length !== blockSize ||
       result.scenes.some((scene,i) => scene.number !== startScene + i || !scene.action?.trim() || !scene.setting?.trim()))
-      throw new Error("O Gemini não retornou quatro cenas válidas.");
+      throw new Error("O Gemini não retornou " + blockSize + " cenas válidas.");
     const scenes = working.scenes.map((scene, i) =>
-      i >= nextIndex && i < nextIndex + 4 ? result.scenes[i - nextIndex] : scene);
+      i >= nextIndex && i < nextIndex + blockSize ? result.scenes[i - nextIndex] : scene);
     const characters = working.characters.length ? working.characters : result.characters;
     const { error: saveError } = await client.from("mv_story_projects")
       .update({ characters, scenes, updated_at: new Date().toISOString() })
@@ -1346,8 +1350,8 @@ export function StoriesStudio() {
     const updated = { ...working, scenes, characters };
     // Background generation must not change the scene or editing step selected by the user.
     setProject(updated);
-    setMessage("Cenas " + startScene + "–" + (startScene + 3) + " salvas. " +
-      (startScene === 9 ? "Roteiro completo; revise e aprove." : "Próximo bloco disponível."));
+    setMessage("Cenas " + startScene + "–" + endScene + " salvas. " +
+      (endScene === working.scenes.length ? "Roteiro completo; revise e aprove." : "Próximo bloco disponível."));
     return updated;
   }
   async function generateRemainingBlocks(working: Project): Promise<Project> {
@@ -1381,7 +1385,7 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError("");
     try {
-      const scenes = makeEmptyStoryScenes();
+      const scenes = makeEmptyStoryScenes(sceneCount);
       const characters = await resolveSelectedCast(topic?.character_style || characterStyle || "nao_definido");
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
@@ -1391,7 +1395,7 @@ export function StoriesStudio() {
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
       setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
-      setMessage("Rascunho manual criado com 12 cenas vazias. Preencha e aprove antes de gerar prompts.");
+      setMessage("Rascunho manual criado com " + sceneCount + " cenas vazias. Preencha e aprove antes de gerar prompts.");
       void loadProjects();
     } catch (e) { setError(plainError(e)); }
     finally { setBusy(false); }
@@ -1401,13 +1405,13 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      if (project.scenes.length !== 12 || project.scenes.some(scene => !scene.action.trim() || !scene.setting.trim()))
-        throw new Error("Aprove primeiro o roteiro completo com as 12 cenas.");
+      if (![6,8,12].includes(project.scenes.length) || project.scenes.some(scene => !scene.action.trim() || !scene.setting.trim()))
+        throw new Error("Aprove primeiro o roteiro completo com as " + project.scenes.length + " cenas.");
       // Build and validate all prompts BEFORE inserting anything into the database.
       const drafts = makeLocalPromptDrafts(platform, project.characters, project.scenes, project.character_style || "nao_definido");
-      if (drafts.length !== 12 || drafts.some((p, i) => p.scene !== i + 1 || !p.text.trim() ||
+      if (drafts.length !== project.scenes.length || drafts.some((p, i) => p.scene !== i + 1 || !p.text.trim() ||
           countStoryPromptCharacters(p.text) > PLATFORM_GUIDES[platform].absoluteChars)) {
-        throw new Error("O motor interno não produziu 12 prompts válidos para esta plataforma.");
+        throw new Error("O motor interno não produziu " + project.scenes.length + " prompts válidos para esta plataforma.");
       }
       const { data: saved, error: readError } = await client.from("mv_story_prompts")
         .select("scene_number,prompt,platform").eq("project_id", project.id).eq("user_id", user.id).eq("platform", platform);
@@ -1563,10 +1567,10 @@ export function StoriesStudio() {
       const dialogueIssue = invalidDialogueMessage(scene.number);
       if (dialogueIssue) return setError(dialogueIssue);
     }
-    if (working.scenes.length !== 12 || working.scenes.some((s, i) => s.number !== i + 1))
-      return setError("A numeração das 12 cenas precisa estar correta.");
+    if (![6,8,12].includes(working.scenes.length) || working.scenes.some((s, i) => s.number !== i + 1))
+      return setError("A numeração das cenas precisa estar correta.");
     if (approve && working.scenes.some(s => !s.action.trim() || !s.setting.trim()))
-      return setError("Para aprovar o roteiro completo, todas as 12 cenas precisam de ação e cenário.");
+      return setError("Para aprovar o roteiro completo, todas as cenas precisam de ação e cenário.");
     const characterNames = new Set(working.characters.map(ch => ch.name.toLowerCase()));
     if (working.characters.some(ch => !ch.name.trim() || !ch.role.trim() || !ch.visual.trim() || !ch.voice.trim()))
       return setError("Preencha nome, função, aparência e voz de todos os personagens.");
@@ -1610,22 +1614,22 @@ export function StoriesStudio() {
         .select("scene_number,prompt,platform").eq("project_id", project.id).eq("user_id", user.id).eq("platform", platform);
       if (readError) throw new Error("Não foi possível consultar os prompts salvos.");
       const existing = new Set((saved || []).map(p => p.scene_number as number));
-      if (existing.size === 12) {
-        setMessage("Os 12 prompts desta plataforma já estão salvos. Nenhum token foi consumido.");
+      if (existing.size === project.scenes.length) {
+        setMessage("Os " + project.scenes.length + " prompts desta plataforma já estão salvos. Nenhum token foi consumido.");
         await loadPlatformPrompts(platform);
         return;
       }
-      if (project.scenes.length !== 12 || project.scenes.some(s => !s.action?.trim() || !s.setting?.trim())) {
-        throw new Error("Aprove primeiro um roteiro completo de 12 cenas.");
+      if (![6,8,12].includes(project.scenes.length) || project.scenes.some(s => !s.action?.trim() || !s.setting?.trim())) {
+        throw new Error("Aprove primeiro um roteiro completo de " + project.scenes.length + " cenas.");
       }
-      setSceneProgress("Gerando 12 prompts de " + platform + " em uma solicitação...");
+      setSceneProgress("Gerando " + project.scenes.length + " prompts de " + platform + " em uma solicitação...");
       const result = await invokeStory("prompts", {
         platform, characterStyle: project.character_style || "nao_definido",
         script: { characters: project.characters, scenes: project.scenes },
       }) as { prompts: Prompt[] };
-      if (!Array.isArray(result.prompts) || result.prompts.length !== 12 ||
+      if (!Array.isArray(result.prompts) || result.prompts.length !== project.scenes.length ||
           result.prompts.some((p,i) => p.scene !== i + 1 || p.platform !== platform || !p.text?.trim()))
-        throw new Error("O Gemini não retornou os 12 prompts válidos.");
+        throw new Error("O Gemini não retornou os " + project.scenes.length + " prompts válidos.");
       const pending = result.prompts.filter(p => !existing.has(p.scene));
       if (!pending.length) return;
       const { error: dbError } = await client.from("mv_story_prompts").upsert(pending.map(p => ({
