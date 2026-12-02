@@ -26,8 +26,8 @@ test("montage editor orders original private clips and does not alter Storage", 
   assert.match(studio, /Editor de vídeo · Montar cenas/);
   assert.match(studio, /<StoryVideoEditor/);
   assert.match(editor, /const available = useMemo\(\(\) => orderedStoryClips\(clips, sceneCount\)/);
-  assert.match(editor, /moveTimelineScene\(old, clip\.sceneNumber, -1\)/);
-  assert.match(editor, /moveTimelineScene\(old, clip\.sceneNumber, 1\)/);
+  assert.match(editor, /moveTimelineScene\(effectiveOrder, clip\.sceneNumber, -1\)/);
+  assert.match(editor, /moveTimelineScene\(effectiveOrder, clip\.sceneNumber, 1\)/);
   assert.match(editor, /client\.storage\.from\("mv-story-clips"\)\.download\(clip\.storagePath\)/);
   assert.doesNotMatch(editor, /storage\.from\("mv-story-clips"\)\.remove\(/);
   assert.doesNotMatch(editor, /storage\.from\("mv-story-clips"\)\.upload\(/);
