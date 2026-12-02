@@ -355,3 +355,23 @@ test("saved complete scripts are listed below saved topics and open at scene one
   assert.match(code, /setExpandedScene\(startAtFirstScene \? 1 :/);
   assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
 });
+
+test("Gerar roteiro is always visible without expanding saved topic filters", () => {
+  const selection = code.indexOf('aria-label="Escolher tema para gerar roteiro"');
+  const generator = code.indexOf('>Gerar roteiro</button>');
+  const collapsedTopics = code.indexOf('Filtrar e ver temas salvos');
+  assert.ok(selection >= 0 && generator > selection && generator < collapsedTopics);
+  assert.match(code, /if \(chosen\) void generateScript\(chosen\)/);
+});
+
+test("saved stories restore multi-select and guarded deletion without deleting attached MP4s", () => {
+  assert.match(code, /aria-label="Selecionar todos os roteiros salvos"/);
+  assert.match(code, /Selecionar roteiro " \+ saved\.title/);
+  assert.match(code, /async function deleteSelectedProjects\(\)/);
+  assert.match(code, /\.from\("mv_story_clips"\)/);
+  assert.match(code, /\.from\("mv_story_automate_jobs"\)/);
+  assert.match(code, /\.from\("mv_story_flow_jobs"\)/);
+  assert.match(code, /Desmarque-os para preservar os MP4s/);
+  assert.match(code, /\.delete\(\)\.eq\("user_id", user\.id\)\.in\("id", batch\)\.select\("id"\)/);
+  assert.match(code, /window\.confirm\("Excluir definitivamente "/);
+});
