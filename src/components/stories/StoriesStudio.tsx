@@ -1844,16 +1844,17 @@ export function StoriesStudio() {
       </div>
     </section>
     <section hidden={stage !== "temas"}>
+      <label className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium">
+        Cenas por novo roteiro
+        <select className={field + " !w-auto"} value={sceneCount} disabled={busy}
+          onChange={e => setSceneCount(Number(e.target.value) as 6 | 8)} aria-label="Quantidade de cenas do novo roteiro">
+          <option value={6}>6 cenas · 60 segundos</option>
+          <option value={8}>8 cenas · 80 segundos</option>
+        </select>
+      </label>
       <details className="rounded-xl border border-border bg-surface p-3">
         <summary className="cursor-pointer text-sm font-semibold">Filtrar e ver temas salvos ({topics.length})</summary>
         <div className="mt-3 space-y-3">
-        <label className="flex items-center justify-between gap-3 text-sm font-medium">Cenas por novo roteiro
-          <select className={field + " !w-auto"} value={sceneCount} disabled={busy}
-            onChange={e => setSceneCount(Number(e.target.value) as 6 | 8)} aria-label="Quantidade de cenas do novo roteiro">
-            <option value={6}>6 cenas · 60 segundos</option>
-            <option value={8}>8 cenas · 80 segundos</option>
-          </select>
-        </label>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-muted">{visibleTopics.length} exibidos</span>
           <button className={button + " !text-xs"} disabled={deletingTopics || busy || selectedVisibleCount === 0}
