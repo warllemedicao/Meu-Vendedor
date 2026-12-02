@@ -2318,11 +2318,19 @@ export function StoriesStudio() {
                     {s.dialogue.map((line,i) => <p key={i}>{line.speaker}: “{line.text}”</p>)}
                   </div>}
                 </div>}
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy}
-                    onClick={() => void prepareScenePrompt(s.number,false)}>Gerar prompt sem IA</button>
-                  <button className={button} disabled={busy}
-                    onClick={() => void prepareScenePrompt(s.number,true)}>Gerar prompt com Gemini</button>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button type="button"
+                    className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-3 text-sm font-bold text-sky-900 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-sky-300 hover:bg-sky-100 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-300/70 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 dark:border-sky-400/40 dark:bg-sky-300 dark:text-slate-950 dark:hover:bg-sky-200"
+                    disabled={busy} onClick={() => void prepareScenePrompt(s.number,false)}>
+                    <span aria-hidden="true" className="text-lg leading-none">✦</span>
+                    Gerar prompt sem IA
+                  </button>
+                  <button type="button"
+                    className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-violet-400/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-700/20 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-500 hover:via-violet-500 hover:to-fuchsia-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
+                    disabled={busy} onClick={() => void prepareScenePrompt(s.number,true)}>
+                    <span aria-hidden="true" className="text-lg leading-none">✧</span>
+                    Gerar prompt com Gemini
+                  </button>
                 </div>
                 {scenePromptText.trim() && <>
                 <label className="block text-xs font-semibold">Prompt completo — cena {s.number}
@@ -2349,7 +2357,8 @@ export function StoriesStudio() {
                 </div>
                 {chosenPlatform === "google-flow" && <div className="space-y-2 rounded-lg border border-border p-3" aria-label="Vídeo da cena no Meu Vendedor">
                   <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
+                    <button type="button"
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-indigo-400/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-6 py-3 text-sm font-extrabold tracking-wide text-white shadow-lg shadow-violet-700/20 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-500 hover:via-violet-500 hover:to-fuchsia-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0"
                       disabled={!scenePromptText.trim() || busy || flowSubmitting ||
                         Boolean(flowJob && FLOW_JOB_ACTIVE.has(flowJob.status)) ||
                         Boolean(storyClips[s.number]) ||
