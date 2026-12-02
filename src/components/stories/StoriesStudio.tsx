@@ -19,6 +19,16 @@ type Scene = { number: number; durationSeconds: 10; title: string; setting: stri
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type NarrativePlan = { conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
+function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
+  // Compare content rather than JSONB key order, which Postgres normalizes.
+  return JSON.stringify({
+    characters: characters.map(ch => [ch.name, ch.role, ch.visual, ch.voice,
+      ch.referenceImagePath || "", ch.referenceImagePrompt || ""]),
+    scenes: scenes.map(scene => [scene.number, scene.durationSeconds, scene.title,
+      scene.setting, scene.action, scene.characters,
+      scene.dialogue.map(d => [d.speaker, d.text]), scene.transition]),
+  });
+}
 type Prompt = { scene: number; text: string; platform: Platform };
 type StoryClip = { scene_number: number; storage_path: string; approved: boolean };
 type LibraryCharacter = { id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
@@ -1334,16 +1344,17 @@ export function StoriesStudio() {
     if (!result.approved || result.scenes?.length !== working.scenes.length ||
         result.scenes.some((scene,i)=>scene.number!==i+1||!scene.setting?.trim()||!scene.action?.trim()))
       throw new Error("O diretor não conseguiu liberar o roteiro; nenhuma cena foi substituída.");
-    const revised = JSON.stringify(result.scenes) !== JSON.stringify(working.scenes);
+    const revised = storyDirectorSignature(result.scenes, working.characters) !== storyDirectorSignature(working.scenes, working.characters);
     const reviewed = { ...working, scenes: result.scenes,
       director_verified_snapshot: { scenes: result.scenes, characters: working.characters } };
     const client = getSupabase();
     if (!client) throw new Error("Supabase indisponível.");
-    const { error } = await client.from("mv_story_projects")
+    const { data: saved, error } = await client.from("mv_story_projects")
       .update({ scenes: result.scenes, director_verified_snapshot: reviewed.director_verified_snapshot,
         updated_at: new Date().toISOString() })
-      .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
-    if (error) throw new Error("A revisão foi gerada mas não pôde ser salva. Nenhuma cena foi substituída.");
+      .eq("id", working.id).eq("user_id", user.id).eq("status", "draft")
+      .select("id").maybeSingle();
+    if (error || !saved) throw new Error("A revisão não pôde ser salva no rascunho. Nenhuma cena foi substituída.");
     setProject(reviewed);
     return { script: reviewed, revised, issues: result.issues || [] };
   }
@@ -1368,10 +1379,11 @@ export function StoriesStudio() {
       }) as {plan:NarrativePlan};
       if (!planResult.plan || planResult.plan.beats?.length !== working.scenes.length)
         throw new Error("O diretor não gerou um planejamento válido para a história.");
-      const { error: planError } = await client.from("mv_story_projects")
+      const { data: savedPlan, error: planError } = await client.from("mv_story_projects")
         .update({ narrative_plan: planResult.plan, updated_at: new Date().toISOString() })
-        .eq("id", working.id).eq("user_id", user.id).eq("status", "draft");
-      if (planError) throw new Error("O planejamento do diretor não pôde ser salvo.");
+        .eq("id", working.id).eq("user_id", user.id).eq("status", "draft")
+        .select("id").maybeSingle();
+      if (planError || !savedPlan) throw new Error("O planejamento do diretor não pôde ser salvo.");
       working = { ...working, narrative_plan: planResult.plan };
       setProject(working);
     }
@@ -1645,7 +1657,8 @@ export function StoriesStudio() {
       if (approve) {
         const verified = working.director_verified_snapshot;
         const currentSnapshot = { scenes: working.scenes, characters: working.characters };
-        if (!verified || JSON.stringify(verified) !== JSON.stringify(currentSnapshot)) {
+        if (!verified || storyDirectorSignature(verified.scenes, verified.characters) !==
+            storyDirectorSignature(currentSnapshot.scenes, currentSnapshot.characters)) {
           const checked = await directorAudit(working);
           if (checked.revised) {
             setMessage("O Diretor corrigiu incoerências. Confira as cenas antes de aprovar.");
