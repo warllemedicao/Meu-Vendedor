@@ -368,7 +368,14 @@ test("saved scripts can be deleted after production with explicit cascade warnin
   assert.match(code, /aria-label="Selecionar todos os roteiros salvos"/);
   assert.match(code, /Selecionar roteiro " \+ saved\.title/);
   assert.match(code, /async function deleteSelectedProjects\(\)/);
-  assert.match(code, /Os arquivos MP4 já baixados ou publicados permanecem intactos/);
+  assert.match(code, /Os MP4s já baixados ou publicados não serão alterados/);
+  assert.match(code, /function prepareProjectDeletion\(\)/);
+  assert.match(code, /Confirmar exclusão/);
+  assert.match(code, /pendingProjectDeletion/);
+  assert.match(code, /projectDeletionError && <p role="alert"/);
+  assert.match(code, /projectDeletionNotice && <p role="status"/);
+  assert.match(code, /onClick=\{prepareProjectDeletion\}/);
+  assert.doesNotMatch(code, /window\.confirm\(\s*"Excluir definitivamente " \+ ids\.length \+ " roteiro/);
   assert.match(code, /\.delete\(\)\.eq\("user_id", user\.id\)\.in\("id", batch\)\.select\("id"\)/);
   assert.doesNotMatch(code, /Desmarque-os para preservar os MP4s/);
   assert.doesNotMatch(code, /\.from\("mv_story_clips"\)\s*\.select\("project_id"\)\.eq\("user_id", user\.id\)/);
