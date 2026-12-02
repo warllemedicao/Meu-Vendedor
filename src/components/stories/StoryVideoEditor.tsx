@@ -102,7 +102,11 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     let recorder: MediaRecorder | null = null;
     let recorderFinished: Promise<Blob> | null = null;
     let video: HTMLVideoElement | null = null;
-    let audio: AudioContext | null = null;
+    // Unlock audio synchronously from the button click, before any network await.
+    // Chrome may otherwise suspend the AudioContext and stall a real-time export.
+    const audioContext = new AudioContext({ sampleRate: 48000 });
+    let audio: AudioContext | null = audioContext;
+    const audioReady = audioContext.resume();
     let stream: MediaStream | null = null;
     let frameTimer: number | null = null;
     try {
@@ -131,16 +135,15 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       if (!ctx || !canvas.captureStream) throw new Error("Este navegador não suporta a montagem de vídeo.");
       stream = canvas.captureStream(30);
       // Route the original clip audio to the recording, not through speakers.
-      audio = new AudioContext({ sampleRate: 48000 });
-      const destination = audio.createMediaStreamDestination();
+      await audioReady;
+      const destination = audioContext.createMediaStreamDestination();
       video = document.createElement("video");
       video.playsInline = true;
       video.preload = "auto";
       video.volume = 1;
-      const source = audio.createMediaElementSource(video);
+      const source = audioContext.createMediaElementSource(video);
       source.connect(destination);
       destination.stream.getAudioTracks().forEach(track => stream!.addTrack(track));
-      await audio.resume();
       renderVerticalFrame(ctx, video);
 
       const parts: Blob[] = [];
