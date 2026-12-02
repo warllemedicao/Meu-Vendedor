@@ -1134,10 +1134,12 @@ export function StoriesStudio() {
       setProjectDeletionError("Marque pelo menos um roteiro salvo na lista.");
       return;
     }
-    setPendingProjectDeletion(ids);
+    // Confirma diretamente no clique, sem depender de um segundo botão oculto na lista.
+    if (!window.confirm("Excluir definitivamente " + ids.length + " roteiro(s) selecionado(s)? Esta ação não pode ser desfeita.")) return;
+    void deleteSelectedProjects(ids);
   }
 
-  async function deleteSelectedProjects() {
+  async function deleteSelectedProjects(requestedIds: string[] = pendingProjectDeletion) {
     if (deletingProjects) return;
     if (!user) {
       setProjectDeletionError("Faça login para excluir roteiros.");
@@ -1147,10 +1149,10 @@ export function StoriesStudio() {
       setProjectDeletionError("Existe outra operação em andamento. Tente novamente após concluí-la.");
       return;
     }
-    const ids = pendingProjectDeletion.filter(id =>
+    const ids = requestedIds.filter(id =>
       projects.some(saved => saved.id === id && saved.user_id === user.id) &&
       selectedProjectIds.includes(id));
-    if (!ids.length || ids.length !== pendingProjectDeletion.length) {
+    if (!ids.length || ids.length !== requestedIds.length) {
       setPendingProjectDeletion([]);
       setProjectDeletionError("A seleção mudou. Marque os roteiros novamente e confirme a exclusão.");
       return;
