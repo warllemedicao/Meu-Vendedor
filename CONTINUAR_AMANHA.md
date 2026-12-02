@@ -1012,3 +1012,7 @@ Validação restante: confirmar publicação do frontend no Worker e validar log
 **CP-65.** Abra uma nova sessão de login remoto para validar a entrada direta no Mercado Livre e o enquadramento da janela. Se houver uma sessão antiga aberta, use Cancelar antes de reabrir.
 
 **CP-66.** Compartilhar está implementado com leitura de links do titular. Faltam a fonte autorizada para alimentar o catálogo e os links pessoais e um sinal confiável de conclusão de login. O fechamento continua manual enquanto esse sinal estiver indisponível.
+
+
+## 02/12/2026 — publicação seletiva 061
+Autorizada publicação exclusivamente da confirmação TinyFish no cartão Mercado Livre. Alteração aplicada sobre main atual, sem merge da PR40 nem ativação do catálogo. Botão condicionado a pending; sessão existente; após confirmação preserva estado de navegador anterior. CI/CD existente deve validar antes do deploy; aceite real ainda pendente. Backend v11 já ativo. Não executar deploy manual global Supabase.

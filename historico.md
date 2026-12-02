@@ -2757,3 +2757,7 @@ O navegador passa a abrir diretamente o fluxo de login oficial do Mercado Livre,
 ### CP-66 — Compartilhamento por vínculo no catálogo Mercado Livre
 
 Os cards exibem Compartilhar quando há link válido do titular na tabela privada protegida por RLS. A tela nunca usa o link do catálogo público como substituto. O compartilhamento usa o painel nativo ou copia o link em navegadores sem essa função. O CP-33 ainda suspende a verificação automatizada e a alimentação do catálogo.
+
+
+## 02/12/2026 — publicação seletiva 061
+Autorizada publicação exclusivamente da confirmação TinyFish no cartão Mercado Livre. Alteração aplicada sobre main atual, sem merge da PR40 nem ativação do catálogo. Botão condicionado a pending; sessão existente; após confirmação preserva estado de navegador anterior. CI/CD existente deve validar antes do deploy; aceite real ainda pendente. Backend v11 já ativo. Não executar deploy manual global Supabase.

@@ -1,6 +1,6 @@
 import { getSupabase } from "@/lib/supabase/client";
 
-export type ConnectionAction = "initialize" | "open" | "access" | "close" | "confirm" | "reset" | "disconnect" | "recover";
+export type ConnectionAction = "initialize" | "open" | "access" | "close" | "confirm" | "reset" | "disconnect" | "recover" | "confirm_tinyfish";
 
 export type ConnectionState = {
   ok: boolean;
@@ -8,6 +8,7 @@ export type ConnectionState = {
   browser_enabled: boolean;
   browser_running: boolean | null;
   browser_available: boolean;
+  tinyfish_binding?: "unavailable" | "pending" | "confirmed";
   browser_url?: string;
   expires_at?: number;
 };
