@@ -94,6 +94,10 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
       throw new Error("Gemini indisponível. Blocos anteriores continuam salvos; não repita sem verificar os registros.");
     if (code === "gemini_output_truncated") throw new Error("Gemini atingiu o limite de saída antes de concluir o bloco. As cenas anteriores permanecem salvas.");
     if (code === "gemini_invalid_json") throw new Error("Gemini retornou JSON inválido. O bloco não foi salvo; confira o diagnóstico.");
+    if (code === "story_providers_exhausted") throw new Error("Provedores de roteiro indisponíveis ou sem cota (Groq, OpenRouter e Gemini). Blocos anteriores permanecem salvos; confira as cotas antes de continuar.");
+    if (code === "story_provider_request_failed" || code === "story_provider_invalid_response" || code === "story_provider_output_truncated") throw new Error("A IA não concluiu uma resposta válida. Nenhuma repetição automática foi feita; o trabalho anterior está salvo.");
+    if (code === "character_visual_unverified") throw new Error("A ficha visual de um personagem ainda não foi validada. Reanalise a imagem antes de gerar o roteiro.");
+    if (code === "prompt_dialogue_mismatch") throw new Error("A IA alterou ou omitiu uma fala aprovada. O prompt não foi salvo; revise a cena ou use o gerador local sem IA.");
     if (code === "director_review_failed") throw new Error("O Diretor encontrou problemas de continuidade que não conseguiu resolver. Roteiro mantido como rascunho, sem aprovação automática.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
@@ -385,7 +389,7 @@ export function StoriesStudio() {
       if (existing?.prompt && useGemini) {
         setScenePromptDrafts(old => ({ ...old, [key]: existing.prompt }));
         setSceneWorkbenchStep("prompt");
-        if (!window.confirm("Já existe um prompt salvo nesta cena. Gerar uma nova versão com Gemini? Isso pode consumir créditos. O anterior continuará salvo até você aprovar e salvar o novo.")) {
+        if (!window.confirm("Já existe um prompt salvo nesta cena. Gerar uma nova versão com IA? Isso pode consumir créditos. O anterior continuará salvo até você aprovar e salvar o novo.")) {
           setMessage("Prompt salvo recuperado sem gastar créditos de IA.");
           return;
         }
@@ -397,6 +401,7 @@ export function StoriesStudio() {
       const draft = useGemini
         ? (await invokeStory("prompt_scene", {
           platform: provider, sceneNumber, scene, characterStyle: project.character_style || "nao_definido", characters: project.characters,
+          continuity: { previousEnd: project.scenes.find(s=>s.number===sceneNumber-1)?.transition || "", nextStart: project.scenes.find(s=>s.number===sceneNumber+1)?.setting || "" },
         }) as { prompt: Prompt }).prompt?.text
         : youtubeClips ? youtubeClips[0]?.text
         : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido")[0]?.text;
@@ -1039,7 +1044,7 @@ export function StoriesStudio() {
         subject: normalizedSubject, genre, characterStyle, count: requested,
         excludedTitles: [...known].slice(-30),
       }) as { topics: { title: string; genre: string; synopsis: string }[] };
-      if (!Array.isArray(result.topics)) throw new Error("O Gemini não retornou uma lista válida.");
+      if (!Array.isArray(result.topics)) throw new Error("A IA não retornou uma lista válida.");
       const fresh = result.topics.filter(t => t.title && !known.has(t.title.toLowerCase()));
       if (!fresh.length) throw new Error("O Gemini repetiu os temas. Tente outro assunto ou gênero.");
       const batch = fresh.map(t => ({
@@ -1208,14 +1213,14 @@ export function StoriesStudio() {
   async function imagePreviewForAnalysis(file: File): Promise<{ mimeType: string; data: string }> {
     const bitmap = await createImageBitmap(file);
     try {
-      const ratio = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
+      const ratio = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
       canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Não foi possível preparar uma prévia da imagem.");
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const jpeg = canvas.toDataURL("image/jpeg", 0.65);
+      const jpeg = canvas.toDataURL("image/jpeg", 0.80);
       return { mimeType: "image/jpeg", data: jpeg.slice(jpeg.indexOf(",") + 1) };
     } finally { bitmap.close(); }
   }
@@ -1327,7 +1332,7 @@ export function StoriesStudio() {
     // Repair legacy images whose database rows were created before image analysis existed.
     for (let index = 0; index < selectedCastIds.length; index++) {
       const entry = characterLibrary.find(ch => ch.id === selectedCastIds[index]);
-      if (!entry || (entry.image_prompt.trim() && entry.description.trim())) continue;
+      if (!entry || (entry.image_prompt.trim() && entry.description.trim() && !/conforme imagem de referência (?:privada )?salva/i.test(entry.image_prompt+" "+entry.description))) continue;
       try {
         const { data: imageBlob, error: downloadError } = await client.storage.from("mv-story-images").download(entry.storage_path);
         if (downloadError || !imageBlob) continue;
@@ -1351,6 +1356,8 @@ export function StoriesStudio() {
       }
     }
     setSceneProgress("");
+    const unresolved = cast.filter(ch => !ch.visual.trim() || /conforme imagem de referência (?:privada )?salva/i.test(ch.visual));
+    if (unresolved.length) throw new Error("Análise visual ainda não validada: " + unresolved.map(ch=>ch.name).join(", ") + ". A história não será gerada sem a ficha. Confira a cota Gemini ou a imagem cadastrada.");
     return cast;
   }
   function toggleCastMember(id: string) {
@@ -1400,7 +1407,7 @@ export function StoriesStudio() {
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       setPublishDescription(topic.synopsis);
       void loadProjects();
-      setSceneProgress("Gerando roteiro Gemini em " + Math.ceil(sceneCount / 4) + " blocos...");
+      setSceneProgress("Gerando roteiro com IA em " + Math.ceil(sceneCount / 4) + " blocos...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
       setMessage(finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
         ? sceneCount + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
@@ -1499,7 +1506,7 @@ export function StoriesStudio() {
     const startScene = nextIndex + 1;
     const endScene = Math.min(startScene + 3, working.scenes.length);
     const blockSize = endScene - startScene + 1;
-    setSceneProgress("Gemini: gerando cenas " + startScene + " a " + endScene + " de " + working.scenes.length + "...");
+    setSceneProgress("IA: gerando cenas " + startScene + " a " + endScene + " de " + working.scenes.length + "...");
     const result = await invokeStory("script_block", {
       title: working.title, synopsis: synopsisOverride ?? activeTopic?.synopsis ?? publishDescription,
       genre: working.genre || activeTopic?.genre || "geral",
@@ -1512,7 +1519,7 @@ export function StoriesStudio() {
     if (!Array.isArray(result.characters) || result.characters.length < 1 ||
       !Array.isArray(result.scenes) || result.scenes.length !== blockSize ||
       result.scenes.some((scene,i) => scene.number !== startScene + i || !scene.action?.trim() || !scene.setting?.trim()))
-      throw new Error("O Gemini não retornou " + blockSize + " cenas válidas.");
+      throw new Error("A IA não retornou " + blockSize + " cenas válidas.");
     const scenes = working.scenes.map((scene, i) =>
       i >= nextIndex && i < nextIndex + blockSize ? result.scenes[i - nextIndex] : scene);
     const characters = working.characters.length ? working.characters : result.characters;
@@ -1836,7 +1843,7 @@ export function StoriesStudio() {
       }) as { prompts: Prompt[] };
       if (!Array.isArray(result.prompts) || result.prompts.length !== project.scenes.length ||
           result.prompts.some((p,i) => p.scene !== i + 1 || p.platform !== platform || !p.text?.trim()))
-        throw new Error("O Gemini não retornou os " + project.scenes.length + " prompts válidos.");
+        throw new Error("A IA não retornou os " + project.scenes.length + " prompts válidos.");
       const pending = result.prompts.filter(p => !existing.has(p.scene));
       if (!pending.length) return;
       const { error: dbError } = await client.from("mv_story_prompts").upsert(pending.map(p => ({
@@ -2139,7 +2146,7 @@ export function StoriesStudio() {
                   if (window.confirm("Criar uma nova versão do roteiro? Isso gera um roteiro completo com Gemini em até três chamadas gratuitas. O roteiro anterior continuará salvo.")) {
                     void generateScript(t, true);
                   }
-                }}>Nova versão (Gemini)</button>
+                }}>Nova versão (IA)</button>
             </div>
           </details>
         </div>)}
@@ -2236,10 +2243,10 @@ export function StoriesStudio() {
             onClick={() => {
               if (project.scenes.every(s => !s.action.trim() && !s.setting.trim())) {
                 void resumeFullScript();
-              } else if (window.confirm("Este projeto possui cenas parciais. Gerar os blocos restantes com Gemini? Cada bloco de até quatro cenas utiliza uma chamada.")) {
+              } else if (window.confirm("Este projeto possui cenas parciais. Gerar os blocos restantes com IA? Cada bloco de até quatro cenas utiliza uma chamada.")) {
                 void generateRemainingScenes();
               }
-            }}>{project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · Gemini" : "Gerar blocos restantes"}</button>
+            }}>{project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · IA" : "Gerar blocos restantes"}</button>
           {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
             onClick={() => { stopSceneQueue.current = true; }}>Parar após esta cena</button>}
           <span className="text-xs text-muted">Recuperação de projetos antigos com cenas parciais. O roteiro novo é gerado em até dois blocos de quatro cenas, cada bloco salvo antes do próximo. Projetos antigos de 12 cenas mantêm três blocos.</span>
@@ -2551,7 +2558,7 @@ export function StoriesStudio() {
               </label>
               <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords(s)}/26 palavras · 10 segundos</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
-                <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void generateNextScene()}>Gerar bloco a partir da cena {s.number} · Gemini</button>
+                <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void generateNextScene()}>Gerar bloco a partir da cena {s.number} · IA</button>
 
                 <span className="text-xs text-muted">Se houver erro 503, o Google está indisponível. A cena anterior continua salva. Nenhuma tentativa automática é feita.</span>
               </div>}
@@ -2609,7 +2616,7 @@ export function StoriesStudio() {
                     className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-violet-400/40 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 px-5 py-3 text-sm font-extrabold text-white shadow-lg shadow-violet-700/20 transition-all duration-200 hover:-translate-y-0.5 hover:from-indigo-500 hover:via-violet-500 hover:to-fuchsia-500 hover:shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-violet-400/60 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0"
                     disabled={busy} onClick={() => void prepareScenePrompt(s.number,true)}>
                     <span aria-hidden="true" className="text-lg leading-none">✧</span>
-                    Gerar prompt com Gemini
+                    Gerar prompt com IA
                   </button>
                 </div>
                 {scenePromptText.trim() && <>
@@ -2831,7 +2838,7 @@ export function StoriesStudio() {
       </div>
       <details className="rounded-xl border border-border p-2">
         <summary className="cursor-pointer text-xs font-semibold">Opção avançada: gerar prompts com IA</summary>
-        <button className={button + " mt-2"} disabled={busy} onClick={() => void generatePrompts()}>{busy && sceneProgress ? sceneProgress : "Gerar os {project?.scenes.length || sceneCount} prompts com Gemini (1 chamada)"}</button>
+        <button className={button + " mt-2"} disabled={busy} onClick={() => void generatePrompts()}>{busy && sceneProgress ? sceneProgress : "Gerar prompts com IA (1 chamada)"}</button>
       </details>
       {!prompts.length && <p className="rounded-xl border border-border p-3 text-sm text-muted">Nenhum prompt gerado nesta ferramenta.</p>}
       {prompts.map(p => <div className="rounded-xl border border-border p-3 space-y-2" key={p.scene}>
