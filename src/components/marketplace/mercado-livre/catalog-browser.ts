@@ -119,9 +119,9 @@ export async function requestCatalogBrowser(
   signal.throwIfAborted();
   const started = await contactExtension({...job, type: "catalog_pc_start"}, 4_000);
   let result: unknown = {status: "extension_unavailable"};
-  if (started?.accepted === true) {
+  if (started?.accepted !== false) {
     const deadline = Date.now() + 47_000;
-    result = {status: "central_unavailable"};
+    if (started?.accepted) result = {status: "central_unavailable"};
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       const status = await contactExtension({type: "catalog_pc_status", id: job.id});
@@ -129,10 +129,15 @@ export async function requestCatalogBrowser(
         result = status.result;
         break;
       }
-      if (status?.expired) break;
+      if (status?.expired) {
+        if (started?.accepted) break;
+        // The worker may still be preparing the dedicated tab after the reply timed out.
+        if (Date.now() >= deadline - 39_000) break;
+      }
       await new Promise((resolve) => window.setTimeout(resolve, 650));
     }
-  } else if (started?.accepted !== false) {
+  }
+  if (!started && (result as {status?: string})?.status === "extension_unavailable") {
     // A lost response can leave a live operation. Let its bounded lock expire.
     throw new Error("O Chrome não confirmou o recebimento. Aguarde antes de tentar novamente.");
   }
