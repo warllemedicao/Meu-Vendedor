@@ -1173,3 +1173,7 @@ O ZIP da `extensao_pc` pode ser instalado em Chrome com **Carregar sem compacta�
 ## 2026-12-03 — Controles do catálogo Mercado Livre
 
 O PR da extensão local também remove os dois controles separados do catálogo. A atualização usa a aba Mercado Livre e o intervalo de 60 segundos com a página visível. O botão Pesquisar integra a consulta do Supabase com a Central. A publicação da interface e a comprovação de uma coleta real com o Chrome do titular continuam pendentes. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
+
+## 2026-12-03 — Validação da extensão e da rolagem
+
+A rolagem carrega mais recibos do catálogo privado conforme o usuário avança. O teste controlado no tamanho de celular cobriu 180 produtos e a mudança de página do Supabase. Publicar pelo PR e confirmar, com o Chrome do titular autenticado e a aba Produtos em Mercado Livre, o horário do novo lote e o número de anúncios gravados. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
