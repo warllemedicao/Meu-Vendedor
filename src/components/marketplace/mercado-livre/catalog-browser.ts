@@ -46,6 +46,10 @@ export async function desktopCatalogAvailable() {
   return Boolean(await desktopCatalog());
 }
 
+export async function desktopPaginationAvailable() {
+  return (await desktopCatalog())?.pagination === true;
+}
+
 export async function requestCatalogBrowser(
   base: string, accessToken: string, payload: CatalogAction, signal: AbortSignal,
 ) {
