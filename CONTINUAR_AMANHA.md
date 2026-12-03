@@ -1,3 +1,9 @@
+## 03/12/2026 — Mercado Livre: coleta PC, paginação e seletor
+
+- O Supabase registrou 253 IDs distintos, 252 produtos sem imagem e quatro com marcadores de comissão. Última coleta observada às 14:32:28 de Salvador. A consulta foi somente leitura.
+- Produtos preserva a ordem do catálogo, retoma o pré-carregamento ao voltar à aba e preserva o cursor em falha transitória. Redes oferece Automático, PC e Modal, com preferência por usuário neste navegador.
+- A validação local de compilação encontrou JSX incompleto no seletor. A correção está incluída no PR #46. O teste autenticado com DevTools fechado, a recuperação das imagens e comissões históricas e a coleta real do Modal ainda precisam de comprovação. A rotina de seis horas depende da validação do Modal e da autorização aplicável do Mercado Livre.
+
 ## 03/12/2026 — Histórias: revisão editorial automática e provedores alternativos
 
 - Implementação isolada na branch `feat/historias-qualidade-multiprovedor`, código validado até `5efa3d4`; CI [47064072022](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/47064072022) concluído com sucesso.

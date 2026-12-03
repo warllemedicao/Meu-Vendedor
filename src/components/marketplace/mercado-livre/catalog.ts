@@ -18,6 +18,11 @@ const verifiedPhotos = new Map([
   ["MLB84366653", "/mercado-livre/fotos/MLB84366653.webp"],
 ]);
 
+function parseUrl(value: unknown) {
+  if (typeof value !== "string") return null;
+  try { return new URL(value); } catch { return null; }
+}
+
 export function catalogProducts(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("products" in payload) || !Array.isArray(payload.products)) {
     throw new Error("Catálogo indisponível.");
@@ -29,12 +34,12 @@ export function catalogProducts(payload: unknown) {
     if (product.marketplace !== "mercado_livre" || typeof product.source_id !== "string" || !product.source_id ||
         seen.has(product.source_id) || typeof product.title !== "string" || !product.title.trim()) return [];
     seen.add(product.source_id);
-    const image = typeof product.image_url === "string" ? URL.parse(product.image_url) : null;
+    const image = parseUrl(product.image_url);
     const imageUrl = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
       (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com")) ? image.href : null;
     const fallbackImageUrl = (typeof product.product_id === "string" ? verifiedPhotos.get(product.product_id) : undefined)
       ?? verifiedPhotos.get(product.source_id) ?? null;
-    const originalUrl = typeof product.product_url === "string" ? URL.parse(product.product_url) : null;
+    const originalUrl = parseUrl(product.product_url);
     const productUrl = originalUrl && originalUrl.protocol === "https:" && !originalUrl.username && !originalUrl.password && !originalUrl.port &&
       (originalUrl.hostname === "mercadolivre.com.br" || originalUrl.hostname.endsWith(".mercadolivre.com.br")) ? originalUrl.href : null;
     const price = typeof product.price === "number" ? product.price : null;
@@ -49,7 +54,8 @@ export function catalogProducts(payload: unknown) {
       sold: label(product.sold_label),
       originalPrice: original !== null && Number.isFinite(original) && price !== null && Number.isFinite(price) && price > 0 && original > price && product.currency === "BRL" ? original : null,
       discount: label(product.discount_label),
-      commission: label(product.commission_label),
+      commission: typeof product.commission_label === "string" && /\d+(?:[.,]\d+)?\s*%/.test(product.commission_label) && !/[{}]/.test(product.commission_label)
+        ? label(product.commission_label) : "",
       rating: label(product.rating_label),
     }];
   });

@@ -5,6 +5,7 @@ import type RFB from "@novnc/novnc";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { connectionRequest, type ConnectionAction, type ConnectionState } from "./api";
 import { remoteGrant } from "./grant";
+import { collectorMode, saveCollectorMode, type CollectorMode } from "./catalog-browser";
 
 const button = "rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
 const disconnectWarning = "Sair removerá o perfil salvo e os links privados desta conexão. Deseja continuar?";
@@ -17,6 +18,8 @@ export function MercadoLivreConnection({ central = false }: { central?: boolean 
 }
 
 function Connection({ userId, central }: { userId: string; central: boolean }) {
+  const [mode, setMode] = useState<CollectorMode>(() => collectorMode(userId));
+  const [modeError, setModeError] = useState(false);
   const [state, setState] = useState<ConnectionState | null>(null);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
@@ -142,6 +145,26 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   const enabled = Boolean(state?.connection && state.browser_enabled);
   const confirmed = state?.connection?.status === "manual_confirmed";
   return <div className="space-y-3 text-sm">
+    {!central && <div>
+      <label className="flex flex-wrap items-center gap-2">
+        Coletor neste navegador
+        <select className={button} value={mode} onChange={(event) => {
+          const value = event.currentTarget.value as CollectorMode;
+          try {
+            saveCollectorMode(userId, value);
+            setMode(value);
+            setModeError(false);
+          } catch {
+            setModeError(true);
+          }
+        }}>
+          <option value="auto">Automático</option>
+          <option value="pc">PC</option>
+          <option value="modal">Modal</option>
+        </select>
+      </label>
+      {modeError && <p role="alert">Não foi possível salvar a preferência neste navegador.</p>}
+    </div>}
     <p>{confirmed ? "Login confirmado pelo titular. A sessão pode expirar."
       : state ? "Conta do Mercado Livre desconectada." : busy ? "Consultando conexão…" : "Estado da conexão indisponível."}</p>
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}

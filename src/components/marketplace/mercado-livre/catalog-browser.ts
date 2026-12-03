@@ -1,5 +1,22 @@
 const extensionId = "ccnhieaanjejflfpfkmpnbpmcfeiljjl";
 
+export type CollectorMode = "auto" | "pc" | "modal";
+
+const modeKey = (userId: string) => `mercado-livre:collector:${userId}`;
+
+export function collectorMode(userId: string): CollectorMode {
+  try {
+    const value = window.localStorage.getItem(modeKey(userId));
+    return value === "pc" || value === "modal" ? value : "auto";
+  } catch {
+    return "auto";
+  }
+}
+
+export function saveCollectorMode(userId: string, mode: CollectorMode) {
+  window.localStorage.setItem(modeKey(userId), mode);
+}
+
 type ExtensionReply = {
   ready?: boolean;
   version?: string;
@@ -56,16 +73,18 @@ async function desktopCatalog() {
   try { return await pendingProbe; } finally { pendingProbe = undefined; }
 }
 
-export async function desktopCatalogAvailable() {
-  return Boolean(await desktopCatalog());
+export async function shouldKeepModalRunning(userId: string) {
+  const mode = collectorMode(userId);
+  if (mode !== "auto") return mode === "modal";
+  return !(await desktopCatalog()) && !desktopSeen && collectorMode(userId) === "auto";
 }
 
-export async function desktopPaginationAvailable() {
-  return (await desktopCatalog())?.pagination === true;
+export async function desktopPaginationAvailable(userId: string) {
+  return collectorMode(userId) !== "modal" && (await desktopCatalog())?.pagination === true;
 }
 
 export async function requestCatalogBrowser(
-  base: string, accessToken: string, payload: CatalogAction, signal: AbortSignal,
+  base: string, accessToken: string, payload: CatalogAction, signal: AbortSignal, userId: string,
 ) {
   function request(body: object) {
     return fetch(`${base}/functions/v1/vitrine-private-catalog`, {
@@ -79,13 +98,15 @@ export async function requestCatalogBrowser(
     });
   }
 
-  const desktop = await desktopCatalog();
+  const mode = collectorMode(userId);
+  const desktop = mode === "modal" ? undefined : await desktopCatalog();
+  signal.throwIfAborted();
+  if (!desktop && (mode === "pc" || (mode === "auto" && desktopSeen))) {
+    return Response.json({error: "A extensão PC não respondeu. Confira se ela está ativa no Chrome.", code: "pc_extension_unavailable"}, {status: 409});
+  }
   if (payload.action === "catalog_page" && !desktop?.pagination) {
     return Response.json({error: "Atualize a extensão do Chrome para continuar pela Central.", code: "pc_pagination_unavailable"},
       {status: 409});
-  }
-  if (!desktop && desktopSeen) {
-    return Response.json({error: "A extensão PC deixou de responder. Abra o painel da extensão e confira o diagnóstico.", code: "pc_extension_unavailable"}, {status: 409});
   }
   if (!desktop) return request(payload);
   const operation = payload.action === "refresh_catalog" && desktop.pagination ? "catalog_page" : payload.action;
@@ -98,9 +119,9 @@ export async function requestCatalogBrowser(
   signal.throwIfAborted();
   const started = await contactExtension({...job, type: "catalog_pc_start"}, 4_000);
   let result: unknown = {status: "extension_unavailable"};
-  if (started?.accepted === true) {
+  if (started?.accepted !== false) {
     const deadline = Date.now() + 47_000;
-    result = {status: "central_unavailable"};
+    if (started?.accepted) result = {status: "central_unavailable"};
     while (Date.now() < deadline) {
       signal.throwIfAborted();
       const status = await contactExtension({type: "catalog_pc_status", id: job.id});
@@ -108,10 +129,15 @@ export async function requestCatalogBrowser(
         result = status.result;
         break;
       }
-      if (status?.expired) break;
+      if (status?.expired) {
+        if (started?.accepted) break;
+        // The worker may still be preparing the dedicated tab after the reply timed out.
+        if (Date.now() >= deadline - 39_000) break;
+      }
       await new Promise((resolve) => window.setTimeout(resolve, 650));
     }
-  } else if (started?.accepted !== false) {
+  }
+  if (!started && (result as {status?: string})?.status === "extension_unavailable") {
     // A lost response can leave a live operation. Let its bounded lock expire.
     throw new Error("O Chrome não confirmou o recebimento. Aguarde antes de tentar novamente.");
   }
