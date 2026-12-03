@@ -1,3 +1,11 @@
+## 03/12/2026 — Histórias: revisão editorial automática e provedores alternativos
+
+- Implementação isolada na branch `feat/historias-qualidade-multiprovedor`, código validado até `5efa3d4`; CI [47064072022](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/47064072022) concluído com sucesso.
+- Diretor recebe fichas visuais; fichas genéricas são reavaliadas; roteirista não repete fichas na saída; auditor retorna apenas correções. Fiscal devolve motivo de reprovação ao auditor, limitado a duas rodadas (6500+650 tokens de saída na primeira, 3000+650 adicionais na segunda). Sem aprovação automática de conteúdo não verificado. Cenas já salvas são preservadas em falha.
+- Provedores textuais alternativos: Groq GPT-OSS 120B, OpenRouter com preço máximo zero e Gemini; alternância limitada a rejeições explícitas. Análise de imagem permanece Gemini. Limites anteriores por etapa preservados; segunda correção editorial tem teto adicional explícito. Nenhum valor de credencial registrado. Custo real do Groq depende da conta.
+- Prompts de Flow recebem continuidade e referências textuais; verificação local de falas; recuperação automática de prompt reprovado e geração apenas de prompts faltantes ainda pendentes. Fallback multimodal, orçamento persistente e verificação semântica de vídeo também pendentes. Teste real de geração ainda não realizado.
+- Publicação autorizada pelo responsável; confirmar efetivamente versão da Edge Function e execução do Cloudflare. Nenhuma alteração de banco, executor Modal/Flow, treinamentos ou outros módulos.
+
 ## 02/12/2026 — Histórias: confirmação direta ao excluir roteiros (continuação)
 
 - Relato persistente de botão **Excluir selecionados** sem ação perceptível. O código anterior preparava confirmação inline dentro do painel, exigindo segundo clique.
