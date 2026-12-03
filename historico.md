@@ -2909,3 +2909,7 @@ A foto da extensão continua sendo a primeira opção. Quando ela falta ou falha
 | MLB64883205 | Aparelho Ryo Maresia 10 peças, [Oxford](https://www.oxfordporcelanas.com.br/aparelho-de-jantar-e-lanche-10-pecas-ryo-maresia/p) |
 | MLB79391617 | Ar TCL BreezeIN frio 12.000 BTU 220 V, [Fujioka](https://www.fujiokadistribuidor.com.br/ar-condicionado-split-hw-inverter-12000-btuh-frio-tcl-breezein-ai-com-filtro-6x1-funcao-brisa-wifi-220vbranco/p) |
 | MLB84366653 | PLA Dourado Ultra V-Silk 1 kg, [Boreal 3D](https://boreal3d.com.br/produtos/filamento-pla-dourado-ultra-v-silk-1-kg-ctofi/) |
+
+## 03/12/2026 — Chrome compartilhado e ação Gerar link
+
+Enquanto Produtos → Mercado Livre está visível, o Meu Vendedor renova a permanência do Chrome oculto existente por uma chamada autenticada. Ao ocultar a aba ou sair da seção, a renovação cessa, e o Modal encerra a sessão após o prazo de inatividade. O clique em Gerar link durante a atualização é registrado e enviado assim que a tentativa de catálogo termina. Links válidos já salvos podem ser compartilhados enquanto o catálogo atualiza. Os testes de tipo, lint dos componentes e a suíte do catálogo passaram. A geração com a Central real depende da validação após publicação.

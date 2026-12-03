@@ -29,6 +29,7 @@ function Catalog({ userId }: { userId: string }) {
   const [refreshNotice, setRefreshNotice] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const [visit, setVisit] = useState(0);
+  const catalogVisit = useRef<{done: Promise<void>; signal: AbortSignal; restricted: () => boolean} | null>(null);
 
   useEffect(() => {
     function onPageShow(event: PageTransitionEvent) {
@@ -41,7 +42,8 @@ function Catalog({ userId }: { userId: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const client = getSupabase();
-    void (async () => {
+    let sourceRestricted = false;
+    const done = (async () => {
       if (!client) throw new Error("Catálogo indisponível.");
       const session = await client.auth.getSession();
       if (controller.signal.aborted) return;
@@ -87,6 +89,7 @@ function Catalog({ userId }: { userId: string }) {
         });
         const result = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
+        sourceRestricted = result?.code === "restricted";
         if (!response.ok || !result?.stored) {
           setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
           return;
@@ -100,7 +103,36 @@ function Catalog({ userId }: { userId: string }) {
     }).finally(() => {
       if (!controller.signal.aborted) setRefreshing(false);
     });
-    return () => controller.abort();
+    catalogVisit.current = {done, signal: controller.signal, restricted: () => sourceRestricted};
+
+    async function renewBrowser() {
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (!base || !client || document.visibilityState !== "visible" || controller.signal.aborted) return;
+      try {
+        const {data, error} = await client.auth.getSession();
+        if (error || data.session?.user.id !== userId || controller.signal.aborted) return;
+        await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+          method: "POST", redirect: "error", cache: "no-store",
+          headers: {
+            apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+            Authorization: `Bearer ${data.session.access_token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({action: "catalog_keepalive"}),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+        });
+      } catch {
+        // The next explicit action can reopen a stopped browser.
+      }
+    }
+    const renew = () => { void renewBrowser(); };
+    const interval = window.setInterval(renew, 35_000);
+    document.addEventListener("visibilitychange", renew);
+    return () => {
+      controller.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", renew);
+    };
   }, [userId, visit]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
@@ -202,18 +234,25 @@ function Catalog({ userId }: { userId: string }) {
   }
 
   async function generateLink(sourceId: string) {
-    if (generation.current || refreshing) return;
+    if (generation.current) return;
     generation.current = true;
     setGenerating(sourceId);
     setNotice("");
     try {
+      const visit = catalogVisit.current;
+      await visit?.done;
+      if (visit?.signal.aborted) return;
+      if (visit?.restricted()) throw new Error("O Mercado Livre restringiu a operação nesta sessão.");
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const session = await getSupabase()?.auth.getSession();
       if (!base || session?.error || session?.data.session?.user.id !== userId) {
         throw new Error("Entre no Meu Vendedor para gerar o link.");
       }
+      if (visit?.signal.aborted) return;
+      const timeout = AbortSignal.timeout(130_000);
       const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
-        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(115_000),
+        method: "POST", redirect: "error", cache: "no-store",
+        signal: visit ? AbortSignal.any([visit.signal, timeout]) : timeout,
         headers: {
           apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
           Authorization: `Bearer ${session.data.session.access_token}`,

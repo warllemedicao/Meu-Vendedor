@@ -38,12 +38,12 @@ export function MercadoLivreProductCard({ product, affiliateUrl, generating, ref
         {product.price !== null && <p className="break-words text-lg font-semibold leading-6 sm:text-xl">{currency.format(product.price)}</p>}
         {product.discount && <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{product.discount}</p>}
       </div>
-      {refreshing
-        ? <button type="button" className={actionClass} disabled>Aguardando atualização…</button>
-        : affiliateUrl
+      {affiliateUrl
         ? <button type="button" className={actionClass} onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>
         : product.productUrl && <button type="button" className={actionClass} disabled={generationBusy} aria-busy={generating}
-          onClick={() => void onGenerate(product.id)}>{generating ? "Gerando link…" : "Gerar link de afiliado"}</button>}
+          onClick={() => void onGenerate(product.id)}>{generating
+            ? (refreshing ? "Aguardando atualização…" : "Gerando link…")
+            : "Gerar link de afiliado"}</button>}
     </div>
   </article>;
 }
