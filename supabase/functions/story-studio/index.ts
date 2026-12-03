@@ -421,36 +421,45 @@ Deno.serve(async (request) => {
         },required:["scene","description","severity"]},maxItems:24},
         corrections:{type:"array",items:sceneSchema,maxItems:count},
       },required:["approved","issues","corrections"] };
-      const pass = await storyText("review",
-        "Você é um Auditor de Continuidade independente e corretor de histórias animadas. Examine todas as cenas de 10 segundos como UMA narrativa. Encontre inconsistências entre ambiente, ação, fala, objetos, temperatura, cenário, posições, tempo, motivação, personalidade e causalidade. Compare com a ficha visual: anatomia, roupa e acessórios não mudam sem causa visível. Verifique posições, trajetória de objetos, motivação, diálogos naturais e estado final. Corrija somente cenas com defeito real, mantendo a linha narrativa. Uma ação principal, até três personagens visíveis, até 22 palavras faladas (sem mínimo). A última cena resolve o conflito. Reporte issues e devolva corrections apenas com cenas alteradas, cada uma completa com number original; corrections=[] quando não houver erro. approved=true somente se a narrativa resultante não tiver falha crítica. Retorne apenas JSON.",
-        { title, plan, script, totalScenes:count, secondsPerScene:10 }, 6500, auditSchema);
-      if (!record(pass) || pass.approved !== true || !Array.isArray(pass.corrections) || pass.corrections.length > count) throw new Error("director_review_failed");
-      const corrections = new Map<number, ReturnType<typeof normalizeScene>>();
-      for (const item of pass.corrections) {
-        if (!record(item) || typeof item.number !== "number" || !Number.isInteger(item.number) || item.number < 1 || item.number > count || corrections.has(item.number)) throw new Error("director_review_failed");
-        corrections.set(item.number, normalizeScene(item,item.number-1));
-      }
-      const candidate = script.scenes.map((scene,i)=>corrections.get(i+1)||scene);
       const names = new Set(script.characters.map(c=>c.name.toLowerCase()));
-      const valid = candidate.every(scene => scene.setting && scene.action &&
-        scene.characters.length >= 1 && scene.characters.length <= 3 && scene.characters.every(c=>names.has(c.toLowerCase())) &&
-        scene.dialogue.length <= 2 && scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||scene.characters.some(c=>c.toLowerCase()===d.speaker.toLowerCase())) &&
-        scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0) <= 22);
-      if (!valid) throw new Error("director_review_failed");
-      // Second, independent verification assesses the corrected story, not the
-      // model's self-reported approval. Fail closed when it detects a contradiction.
-      const verification = await storyText("verification",
-        "Você é o Fiscal Final do roteiro. Avalie a história corrigida com rigor e independência. Reprove quando existir incompatibilidade entre falas, cenário, causa e consequência, continuidade física, ritmo de 10 segundos, elenco, ou resolução. Verifique se ações respeitam a anatomia e identidade da ficha visual, se o estado final de uma cena explica o início da seguinte, se os diálogos são naturais e se a solução decorre dos acontecimentos. Não confunda mistério intencional com contradição. Responda APENAS JSON {approved:boolean, reason:string}. Nunca aceite por cortesia.",
-        { title, plan, characters:script.characters, scenes:candidate }, 650, {
-          type:"object",properties:{approved:{type:"boolean"},reason:{type:"string"}},
-          required:["approved","reason"],
-        });
-      if (!record(verification) || verification.approved !== true)
-        throw new Error("director_review_failed");
-      const issues = Array.isArray(pass.issues) ? pass.issues.filter(record).slice(0,24).map(issue=>({
-        scene:Number(issue.scene),severity:clean(issue.severity,32),description:clean(issue.description,300),
-      })).filter(issue=>Number.isInteger(issue.scene)&&issue.scene>=1&&issue.scene<=count) : [];
-      return json({ approved:true, scenes:candidate, issues },200,origin);
+      let candidate = script.scenes;
+      let feedback = "";
+      // At most two editorial passes and two fiscal checks. The second pass repairs
+      // only remaining defects, using the first candidate rather than regenerating.
+      for (let round = 0; round < 2; round++) {
+        const pass = await storyText("review",
+          "Você é um Auditor de Continuidade independente e CORRETOR de histórias animadas. Sua obrigação é entregar cenas corrigidas, não apenas apontar erros. Examine a narrativa inteira: causa e efeito, estado inicial/final, geografia, objetos, anatomia e roupa conforme ficha visual, diálogos naturais, motivação, câmera e resolução. Uma ação principal, até três personagens visíveis, até duas falas e 22 palavras faladas por cena. Corrija somente cenas com defeito real. Retorne corrections com cada cena alterada completa e number original; corrections=[] se nenhuma alteração for necessária. Resolva também todos os problemas indicados pelo fiscal anterior, preservando cenas válidas. approved significa que a história resultante não tem falha crítica. Retorne apenas JSON.",
+          {title,plan,script:{characters:script.characters,scenes:candidate},totalScenes:count,secondsPerScene:10,feedback},
+          round === 0 ? 6500 : 3000,auditSchema);
+        if (!record(pass) || !Array.isArray(pass.corrections) || pass.corrections.length > count) throw new Error("director_review_failed");
+        const corrections = new Map<number, ReturnType<typeof normalizeScene>>();
+        const invalidCorrections:number[] = [];
+        for (const item of pass.corrections) {
+          if (!record(item) || typeof item.number !== "number" || !Number.isInteger(item.number) || item.number < 1 || item.number > count || corrections.has(item.number)) throw new Error("director_review_failed");
+          try { corrections.set(item.number,normalizeScene(item,item.number-1)); }
+          catch { invalidCorrections.push(item.number); }
+        }
+        candidate = candidate.map((scene,i)=>corrections.get(i+1)||scene);
+        const invalidScenes = candidate.filter(scene => !(scene.setting && scene.action &&
+          scene.characters.length >= 1 && scene.characters.length <= 3 && scene.characters.every(c=>names.has(c.toLowerCase())) &&
+          scene.dialogue.length <= 2 && scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||scene.characters.some(c=>c.toLowerCase()===d.speaker.toLowerCase())) &&
+          scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0) <= 22)).map(scene=>scene.number);
+        if (invalidScenes.length || invalidCorrections.length || pass.approved !== true) {
+          const issues = Array.isArray(pass.issues) ? pass.issues.filter(record).slice(0,12).map(issue=>({scene:Number(issue.scene),description:clean(issue.description,300)})) : [];
+          feedback = JSON.stringify({invalidScenes,invalidCorrections,issues,requirement:"Corrija estas falhas; não altere cenas válidas."}).slice(0,4000);
+          continue;
+        }
+        const verification = await storyText("verification",
+          "Você é o Fiscal Final do roteiro. Valide somente defeitos materiais: incoerência física, causalidade, fala incompatível com a imagem ou cena, identidade, transição, ritmo e resolução. Não reprove por preferência subjetiva. Se houver falha, informe o número da cena e a correção concreta em reason; o auditor vai resolvê-la internamente. Responda apenas JSON {approved:boolean,reason:string}.",
+          {title,plan,characters:script.characters,scenes:candidate},650,{
+            type:"object",properties:{approved:{type:"boolean"},reason:{type:"string"}},required:["approved","reason"],
+          });
+        if (!record(verification)) throw new Error("director_review_failed");
+        if (verification.approved === true) return json({approved:true,scenes:candidate,issues:[]},200,origin);
+        feedback = clean(verification.reason,2000) || "Fiscal reprovou a continuidade; corrija apenas defeitos materiais.";
+      }
+      // Never release an unverified story or loop until quota exhaustion.
+      throw new Error("director_review_failed");
     }
     if (body.action === "script_block") {
       const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
