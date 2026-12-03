@@ -2943,3 +2943,9 @@ O catálogo mostra mais 24 cards ao aproximar-se do fim. Após os 144 recibos in
 ## 2026-12-03 — Próximas páginas da Central pela rolagem
 
 Quando a rolagem chega ao fim dos produtos salvos, a interface pode pedir a próxima página à extensão do PC 1.1.0. O backend assina o cursor para o vínculo autenticado e guarda cada lote antes de devolver a próxima posição. A rolagem só envia uma operação de cada vez e interrompe a coleta ao receber restrição. O teste integrado com o build estático e Chromium percorreu três páginas e mostrou 72 anúncios simulados, inclusive o fim da lista quando o cursor deixou de avançar.
+
+
+## 2026-12-03 — Mercado Livre PC: reserva de catálogo
+- Branch `fix/mercado-livre-pc-prefetch-20261203`; commit de código `a94b36bc8ec1b3d4032ca725d355e10814f030e4`.
+- Escopo: somente MercadoLivreWorkspace, reserva de 48 cards no desktop, até quatro tentativas por avanço visual, preservação da ordem e atualização de dados por ID. Sem mudanças no Modal, extensão instalada, links, Shopee, Histórias, Edge Function ou schema.
+- Reutiliza paginação assinada e persistência existente; SQL possui upsert por conexão e source_id. Produção e testes reais ainda não validados; não publicar sem regressão aprovada. Próximo passo: validar rolagem, persistência, preços, sessão e links no PC.
