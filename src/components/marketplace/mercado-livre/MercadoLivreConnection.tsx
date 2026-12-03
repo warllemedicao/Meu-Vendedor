@@ -18,7 +18,7 @@ export function MercadoLivreConnection({ central = false }: { central?: boolean 
 }
 
 function Connection({ userId, central }: { userId: string; central: boolean }) {
-  const [mode, setMode] = useState<CollectorMode>("auto");
+  const [mode, setMode] = useState<CollectorMode>(() => collectorMode(userId));
   const [modeError, setModeError] = useState(false);
   const [state, setState] = useState<ConnectionState | null>(null);
   const [busy, setBusy] = useState(true);
@@ -39,7 +39,6 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
   }
 
   useEffect(() => {
-    setMode(collectorMode(userId));
     active.current = true;
     let current = true;
     connectionRequest(userId).then((data) => {
@@ -165,7 +164,7 @@ function Connection({ userId, central }: { userId: string; central: boolean }) {
         </select>
       </label>
       {modeError && <p role="alert">Não foi possível salvar a preferência neste navegador.</p>}
-    </div>
+    </div>}
     <p>{confirmed ? "Login confirmado pelo titular. A sessão pode expirar."
       : state ? "Conta do Mercado Livre desconectada." : busy ? "Consultando conexão…" : "Estado da conexão indisponível."}</p>
     {state?.connection && !enabled && <p>Aguardando autorização do navegador. Identificador do vínculo: <code className="break-all">{state.connection.id}</code></p>}

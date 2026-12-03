@@ -203,7 +203,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       if (event.persisted) onVisible();
     }
     catalogVisit.current = visit;
-    setVisiblePage(document.visibilityState === "visible");
     refresh();
     const refreshTimer = window.setInterval(refresh, refreshIntervalMs);
     const renewTimer = window.setInterval(renew, 35_000);
@@ -355,7 +354,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       observer.disconnect();
       document.removeEventListener("visibilitychange", schedule);
     };
-  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
+  }, [filtered, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
       desktopReady, limit, refreshing, generating]);
 
   useEffect(() => {
