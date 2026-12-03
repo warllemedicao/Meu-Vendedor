@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
-import { catalogProducts, privateAffiliateLinks } from "./catalog";
+import { catalogProducts, mergeCatalogProducts, privateAffiliateLinks } from "./catalog";
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
@@ -20,6 +20,9 @@ function Catalog({ userId }: { userId: string }) {
   const [products, setProducts] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
+  const [savedQuery, setSavedQuery] = useState<{term: string} | null>(null);
+  const [savedResults, setSavedResults] = useState<ReturnType<typeof catalogProducts>>([]);
+  const [searchingSaved, setSearchingSaved] = useState(false);
   const [remoteResults, setRemoteResults] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
@@ -49,22 +52,20 @@ function Catalog({ userId }: { userId: string }) {
 
       async function loadSaved() {
         if (!client) return;
-        const {data: snapshots, error} = await client.from("vitrine_private_catalog_refreshes")
-          .select("products").order("refreshed_at", {ascending: false}).limit(3)
-          .abortSignal(browserSignal());
+        const [receipts, snapshots] = await Promise.all([
+          client.from("vitrine_private_catalog_receipts").select("product")
+            .order("source_fetched_at", {ascending: false}).order("source_id").limit(144)
+            .abortSignal(browserSignal()),
+          client.from("vitrine_private_catalog_refreshes").select("products")
+            .order("refreshed_at", {ascending: false}).limit(3).abortSignal(browserSignal()),
+        ]);
         if (controller.signal.aborted) return;
-        if (!error && snapshots?.length) {
-          const rows: unknown[] = snapshots.flatMap((snapshot) => Array.isArray(snapshot.products) ? snapshot.products : []);
-          setProducts(catalogProducts({products: rows}));
-          setFailed(false);
-          return;
-        }
-        const {data: receipts, error: fallbackError} = await client.from("vitrine_private_catalog_receipts")
-          .select("product").order("source_fetched_at", {ascending: false}).limit(144)
-          .abortSignal(browserSignal());
-        if (controller.signal.aborted) return;
-        if (fallbackError) throw fallbackError;
-        setProducts(catalogProducts({products: (receipts ?? []).map((row) => row.product)}));
+        if (receipts.error && snapshots.error) throw receipts.error;
+        const current = catalogProducts({products: (receipts.data ?? []).map((row) => row.product)});
+        const historical = catalogProducts({products: (snapshots.data ?? []).flatMap(
+          (snapshot) => Array.isArray(snapshot.products) ? snapshot.products : [],
+        )});
+        setProducts(mergeCatalogProducts(current, historical));
         setFailed(false);
       }
 
@@ -109,9 +110,36 @@ function Catalog({ userId }: { userId: string }) {
   const filtered = useMemo(() => {
     if (remoteResults) return remoteResults;
     const term = query.trim().toLocaleLowerCase("pt-BR");
-    return products?.filter((product) => product.title.toLocaleLowerCase("pt-BR").includes(term));
-  }, [products, query, remoteResults]);
+    const local = products?.filter((product) => product.id.toLowerCase() === term.replace("-", "") ||
+      product.title.toLocaleLowerCase("pt-BR").includes(term));
+    return local && mergeCatalogProducts(savedResults, local);
+  }, [products, query, remoteResults, savedResults]);
   const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
+
+  useEffect(() => {
+    const client = getSupabase();
+    if (!savedQuery) return;
+    const controller = new AbortController();
+    void (async () => {
+      if (!client) throw new Error("Catálogo indisponível.");
+      const session = await client.auth.getSession();
+      if (controller.signal.aborted || session.error || session.data.session?.user.id !== userId) return;
+      const receipts = client.from("vitrine_private_catalog_receipts").select("product");
+      const id = /^mlb-?[0-9]{6,15}$/i.test(savedQuery.term) ? savedQuery.term.toUpperCase().replace("-", "") : null;
+      const term = savedQuery.term.replaceAll("*", "%").replace(/[\\%_]/g, "\\$&");
+      const lookup = id ? receipts.eq("source_id", id) : receipts.ilike("product->>title", `%${term}%`);
+      const {data, error} = await lookup.order("source_fetched_at", {ascending: false}).order("source_id").limit(144)
+        .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
+      if (controller.signal.aborted) return;
+      if (error) throw error;
+      setSavedResults(catalogProducts({products: data.map((row) => row.product)}));
+    })().catch(() => {
+      if (!controller.signal.aborted) setNotice("A busca no Supabase está indisponível. Mostrando os resultados já carregados.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setSearchingSaved(false);
+    });
+    return () => controller.abort();
+  }, [savedQuery, userId]);
 
   useEffect(() => {
     const client = getSupabase();
@@ -160,8 +188,9 @@ function Catalog({ userId }: { userId: string }) {
       const payload = await response.json().catch(() => null);
       if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
       const found = catalogProducts(payload);
-      setProducts((current) => [...new Map([...(current ?? []), ...found].map((product) => [product.id, product])).values()]);
-      setRemoteResults(found);
+      setProducts((current) => mergeCatalogProducts(found, current ?? []));
+      const foundById = new Set(found.map((product) => product.id));
+      setRemoteResults(mergeCatalogProducts(found, (products ?? []).filter((product) => foundById.has(product.id))));
       setFailed(false);
       setLimit(pageSize);
     } catch (error) {
@@ -231,20 +260,38 @@ function Catalog({ userId }: { userId: string }) {
       {refreshing && <p role="status" className="text-sm text-muted">Atualizando produtos em segundo plano…</p>}
       {refreshNotice && <p role="status" className="text-sm text-muted">{refreshNotice}</p>}
       {notice && <p role="status">{notice}</p>}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void searchCentral(); }}>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        const term = query.trim();
+        setRemoteResults(null);
+        if (term) {
+          setNotice("");
+          setSearchingSaved(true);
+          setSavedQuery({term});
+        }
+      }}>
         <label className="block min-w-[10rem] flex-1 text-sm">Pesquisar produtos
           <input type="search" className="mt-1 block w-full rounded border border-border bg-background p-2"
             value={query} maxLength={100} disabled={searching}
-            onChange={(event) => { setQuery(event.target.value); setRemoteResults(null); setLimit(pageSize); }} />
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSavedQuery(null);
+              setSavedResults([]);
+              setSearchingSaved(false);
+              setRemoteResults(null);
+              setLimit(pageSize);
+            }} />
         </label>
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
+          disabled={!query.trim() || searchingSaved || searching}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
+        <button type="button" onClick={() => void searchCentral()} className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
           disabled={refreshing || searching || generating !== null}>{searching ? "Consultando a Central…" : query.trim() ? "Buscar na Central" : "Atualizar da Central"}</button>
       </form>
       {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
-        : products.length === 0 ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
+        : products.length === 0 && !filtered?.length && !query.trim() ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
         : <>
-          {filtered?.length === 0 && <p role="status">Nenhum produto encontrado.</p>}
+          {filtered?.length === 0 && !searchingSaved && <p role="status">Nenhum produto encontrado.</p>}
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
               <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} generating={generating === product.id}

@@ -35,6 +35,18 @@ export function catalogProducts(payload: unknown) {
   });
 }
 
+type CatalogProduct = ReturnType<typeof catalogProducts>[number];
+
+export function mergeCatalogProducts(current: CatalogProduct[], saved: CatalogProduct[]) {
+  const products = new Map(current.map((product) => [product.id, product]));
+  for (const product of saved) {
+    const latest = products.get(product.id);
+    if (!latest) products.set(product.id, product);
+    else if (!latest.imageUrl && product.imageUrl) products.set(product.id, { ...latest, imageUrl: product.imageUrl });
+  }
+  return [...products.values()];
+}
+
 export function privateAffiliateLinks(rows: { source_id: string; affiliate_url: string }[]) {
   const links = new Map<string, string>();
   for (const row of rows) {

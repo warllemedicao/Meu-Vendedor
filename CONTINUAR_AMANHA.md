@@ -1139,3 +1139,7 @@ O JPEG equivalente da Hype Games para o cartão de R$ 300 foi incluído como arq
 ## 02/12/2026 — atualização ao entrar e três versões do catálogo
 
 Ao abrir Produtos → Mercado Livre, a interface lê as três atualizações privadas mais recentes e apresenta os anúncios sem duplicação. Enquanto solicita a atualização, os cards ficam visíveis com a ação de compartilhamento aguardando. O gateway usa um Chrome temporário no Modal ou uma aba inativa no Chrome já aberto com a extensão atualizada. A coleta segue até duas páginas quando a Central informa o próximo offset, com teto de 48 anúncios. A primeira versão histórica foi preenchida com 18 anúncios reais. Os testes locais de paginação, encerramento em HTTP 429 e renderização passaram. O lote ampliado exige teste real.
+
+## 03/12/2026 — catálogo acumulado e pesquisa Mercado Livre
+
+A aba reúne os anúncios privados da tabela permanente e das três últimas atualizações, mantendo dados comerciais recentes e reaproveitando a imagem validada do mesmo anúncio quando disponível no histórico. O botão Pesquisar consulta os produtos já armazenados por título ou ID. Buscar na Central continua sendo uma ação independente. A consulta ao Supabase confirmou 36 anúncios distintos elegíveis entre as duas fontes. Apenas um registro tem URL de imagem, e o JPEG local correspondente ao cartão PlayStation respondeu HTTP 200. Testes do catálogo verificaram deduplicação, conservação da foto e atualização do preço.

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { remoteGrant } from "../src/components/marketplace/mercado-livre/grant.ts";
-import { catalogProducts } from "../src/components/marketplace/mercado-livre/catalog.ts";
+import { catalogProducts, mergeCatalogProducts } from "../src/components/marketplace/mercado-livre/catalog.ts";
 
 test("grants are short-lived HTTPS Modal URLs with an exact token parameter", () => {
   const valid = "https://sandbox.w.modal.host/?_modal_connect_token=fixture";
@@ -37,6 +37,20 @@ test("sharing accepts only genuine short links from the private result", async (
   assert.deepEqual([...links], [["real", "https://meli.la/A1-b"]]);
 });
 
+test("saved catalog keeps new prices, distinct historical offers and the latest available image", () => {
+  const image = "https://http2.mlstatic.com/catalog.webp";
+  const listing = {marketplace: "mercado_livre", source_id: "MLB12345678", title: "Caderno", currency: "BRL"};
+  const current = catalogProducts({products: [{...listing, price: 90}]});
+  const history = catalogProducts({products: [
+    {...listing, price: 100, image_url: image},
+    {...listing, source_id: "MLB87654321", title: "Mochila", price: 110},
+  ]});
+  const merged = mergeCatalogProducts(current, history);
+  assert.deepEqual(merged.map(({title}) => title), ["Caderno", "Mochila"]);
+  assert.equal(merged[0].price, 90);
+  assert.equal(merged[0].imageUrl, image);
+});
+
 
 test("workspace contains only catalog and keeps private catalog sharing", async () => {
   const { readFileSync } = await import("node:fs");
@@ -45,6 +59,7 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   assert.doesNotMatch(workspace, /MercadoLivreConnection|Abrir Central/);
   assert.match(workspace, /privateAffiliateLinks/);
   assert.match(workspace, /vitrine_private_catalog_receipts/);
+  assert.match(workspace, /receipts\.ilike\("product->>title"/);
   assert.match(workspace, /vitrine_private_catalog_refreshes/);
   assert.match(workspace, /\.limit\(3\)/);
   assert.match(workspace, /action: "refresh_catalog"/);
