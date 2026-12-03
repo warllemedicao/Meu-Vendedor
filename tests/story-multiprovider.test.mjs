@@ -1,7 +1,9 @@
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { generateStoryText, providerOrder } from "../supabase/functions/story-studio/_shared/providers.ts";
 import { verifyPromptDialogue, isUnverifiedVisual } from "../supabase/functions/story-studio/_shared/editorial.ts";
+import { characterIdentityForPlanning, settingLeakedFromReference } from "../supabase/functions/story-studio/_shared/scene-context.ts";
 const fakeKey=()=> "fake-test-key";
 const success=()=>new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:'{"ok":true}'}}],usage:{prompt_tokens:12,completion_tokens:3,total_tokens:15}}),{status:200});
 test("fallback only for explicit rejection; OpenRouter free route is bounded",async()=>{
@@ -36,4 +38,25 @@ test("prompt dialogue and visual placeholders validated without tokens",()=>{
   assert.equal(verifyPromptDialogue('Ana: "Oi!" Beto: "Tudo bom?"',dialogue),false);
   assert.equal(isUnverifiedVisual("Personagem Ana conforme imagem de referência privada salva."),true);
   assert.equal(isUnverifiedVisual("Tatu de casco marrom, camisa azul."),false);
+});
+
+test("character photos do not dictate the story setting", () => {
+  const strawberry = "3D animated strawberry-headed character, goggles, blue denim jumpsuit. Standing inside a laboratory setting with equipment.";
+  const donkey = "Anthropomorphic donkey with gray fur and a leather vest, set in a lush forest with tall trees.";
+  assert.match(characterIdentityForPlanning(strawberry), /blue denim jumpsuit/);
+  assert.doesNotMatch(characterIdentityForPlanning(strawberry), /laboratory|equipment/i);
+  assert.match(characterIdentityForPlanning(donkey), /leather vest/);
+  assert.doesNotMatch(characterIdentityForPlanning(donkey), /forest/i);
+  assert.equal(settingLeakedFromReference("Cozinha de laboratório sci-fi", "Visita para o café", "Mineiro recebe visita para café coado", [strawberry, donkey]), true);
+  assert.equal(settingLeakedFromReference("Sala de uma casa mineira", "Visita para o café", "Mineiro recebe visita para café coado", [strawberry, donkey]), false);
+  assert.equal(settingLeakedFromReference("Laboratório da cidade", "A experiência no laboratório", "Experimentos num laboratório", [strawberry]), false);
+});
+
+test("director validates and repairs reference background drift before storing a plan", () => {
+  const code = readFileSync(new URL("../supabase/functions/story-studio/index.ts", import.meta.url), "utf8");
+  const block = code.split('if (body.action === "director_plan")')[1]?.split('if (body.action === "director_review")')[0] || "";
+  assert.match(block, /characterIdentityForPlanning/);
+  assert.match(block, /settingLeakedFromReference/);
+  assert.match(block, /story_setting_drift/);
+  assert.ok(block.indexOf('settingLeakedFromReference') < block.lastIndexOf('return json({ plan }'));
 });
