@@ -27,13 +27,11 @@ export function catalogProducts(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("products" in payload) || !Array.isArray(payload.products)) {
     throw new Error("Catálogo indisponível.");
   }
-  const seen = new Set<string>();
-  return payload.products.flatMap((entry: unknown) => {
+  const parsed = payload.products.flatMap((entry: unknown) => {
     if (!entry || typeof entry !== "object") return [];
     const product = entry as Record<string, unknown>;
     if (product.marketplace !== "mercado_livre" || typeof product.source_id !== "string" || !product.source_id ||
-        seen.has(product.source_id) || typeof product.title !== "string" || !product.title.trim()) return [];
-    seen.add(product.source_id);
+        typeof product.title !== "string" || !product.title.trim()) return [];
     const image = parseUrl(product.image_url);
     const imageUrl = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
       (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com")) ? image.href : null;
@@ -59,6 +57,19 @@ export function catalogProducts(payload: unknown) {
       rating: label(product.rating_label),
     }];
   });
+  // Snapshots can repeat an announcement. Keep the first record's fields,
+  // but recover a known image from a later snapshot of the same announcement.
+  const unique = new Map<string, (typeof parsed)[number]>();
+  for (const product of parsed) {
+    const first = unique.get(product.id);
+    if (!first) unique.set(product.id, product);
+    else unique.set(product.id, {
+      ...first,
+      imageUrl: first.imageUrl ?? product.imageUrl,
+      fallbackImageUrl: first.fallbackImageUrl ?? product.fallbackImageUrl,
+    });
+  }
+  return [...unique.values()];
 }
 
 type CatalogProduct = ReturnType<typeof catalogProducts>[number];
