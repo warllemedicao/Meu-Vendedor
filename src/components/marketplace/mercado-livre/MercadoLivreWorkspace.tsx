@@ -60,7 +60,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const centralPagingStarted = useRef(false);
   const paginationPending = useRef(false);
   const loadMoreAnchor = useRef<HTMLDivElement>(null);
-  const lastAutomaticCentralCount = useRef<number | null>(null);
+  const consumedCentralCursors = useRef(new Set<string>());
   const generation = useRef(false);
   const pageOperation = useRef<Promise<void> | null>(null);
   const catalogVisit = useRef<CatalogVisit | null>(null);
@@ -269,7 +269,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
             return;
           }
           if (!response.ok) throw new Error("A próxima página da Central está indisponível.");
-          setCentralCursor(typeof result?.next_cursor === "string" ? result.next_cursor : null);
+          consumedCentralCursors.current.add(centralCursor);
+          const next = result?.next_cursor;
+          setCentralCursor(typeof next === "string" && next && !consumedCentralCursors.current.has(next) ? next : null);
           const page = catalogProducts(result);
           setProducts((current) => {
             const existing = current ?? [];
@@ -325,42 +327,28 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
     if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || (paginationFailed && !(desktopReady && filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
+    if (needsCentral && (refreshing || generating !== null)) return;
     let nearEnd = false;
-    let lastScroll = window.scrollY;
-    let scrolledDown = false;
-    const loadFromScroll = () => {
-      if (!nearEnd || !scrolledDown || document.visibilityState !== "visible" ||
-        catalogVisit.current?.done || generation.current || lastAutomaticCentralCount.current === filtered?.length) return;
-      lastAutomaticCentralCount.current = filtered?.length ?? 0;
-      observer.disconnect();
-      void loadMore();
-    };
-    const onScroll = () => {
-      scrolledDown = window.scrollY > lastScroll;
-      lastScroll = window.scrollY;
-      loadFromScroll();
+    let timer: number | undefined;
+    const cancel = () => window.clearTimeout(timer);
+    const schedule = () => {
+      cancel();
+      if (!nearEnd || document.visibilityState !== "visible") return;
+      timer = window.setTimeout(() => void loadMore(), needsCentral ? 900 : 0);
     };
     const observer = new IntersectionObserver(([entry]) => {
       nearEnd = entry.isIntersecting;
-      if (!nearEnd) {
-        if (needsCentral) lastAutomaticCentralCount.current = null;
-        return;
-      }
-      if (needsCentral) {
-        loadFromScroll();
-        return;
-      }
-      if (document.visibilityState !== "visible") return;
-      observer.disconnect();
-      void loadMore();
+      schedule();
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
-    if (needsCentral) window.addEventListener("scroll", onScroll, {passive: true});
+    document.addEventListener("visibilitychange", schedule);
     return () => {
+      cancel();
       observer.disconnect();
-      window.removeEventListener("scroll", onScroll);
+      document.removeEventListener("visibilitychange", schedule);
     };
-  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed, desktopReady, limit]);
+  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
+      desktopReady, limit, refreshing, generating]);
 
   useEffect(() => {
     const client = getSupabase();
