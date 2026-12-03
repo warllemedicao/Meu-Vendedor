@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, mergeCatalogProducts, privateAffiliateLinks } from "./catalog";
+import { desktopCatalogAvailable, requestCatalogBrowser } from "./catalog-browser";
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
@@ -81,23 +82,17 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       if (!base || controller.signal.aborted || visit.restricted || document.visibilityState !== "visible") return;
       setRefreshNotice("");
       try {
-        const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
-          method: "POST",
-          headers: {
-            apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
-            Authorization: `Bearer ${session.data.session.access_token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({action: "refresh_catalog"}),
-          redirect: "error",
-          cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(130_000)]),
-        });
+        const response = await requestCatalogBrowser(base, session.data.session.access_token,
+          {action: "refresh_catalog"}, AbortSignal.any([controller.signal, AbortSignal.timeout(130_000)]));
         const result = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
         if (isCatalogRestricted(response.status, result?.code)) {
           visit.restricted = true;
           setRefreshNotice("A atualização da Central foi pausada. Mostrando os produtos salvos.");
+          return;
+        }
+        if (result?.code === "pc_central_unavailable" && typeof result.error === "string") {
+          setRefreshNotice(result.error);
           return;
         }
         if (!response.ok || !result?.stored) {
@@ -126,6 +121,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (!base || !client || visit.restricted || document.visibilityState !== "visible" || controller.signal.aborted) return;
       try {
+        if (await desktopCatalogAvailable()) return;
         const {data, error} = await client.auth.getSession();
         if (error || data.session?.user.id !== userId || controller.signal.aborted) return;
         await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
@@ -251,15 +247,10 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       if (!base || session?.error || session?.data.session?.user.id !== userId) {
         throw new Error("Entre no Meu Vendedor para pesquisar na Central de Afiliados.");
       }
-      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
-        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(100_000),
-        headers: {
-          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
-          Authorization: `Bearer ${session.data.session.access_token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({action: "search_catalog", query: query.trim()}),
-      });
+      const timeout = AbortSignal.timeout(100_000);
+      const response = await requestCatalogBrowser(base, session.data.session.access_token,
+        {action: "search_catalog", query: query.trim()},
+        visit ? AbortSignal.any([visit.signal, timeout]) : timeout);
       const payload = await response.json().catch(() => null);
       if (visit && isCatalogRestricted(response.status, payload?.code)) visit.restricted = true;
       if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
@@ -294,16 +285,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       }
       if (visit?.signal.aborted) return;
       const timeout = AbortSignal.timeout(130_000);
-      const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
-        method: "POST", redirect: "error", cache: "no-store",
-        signal: visit ? AbortSignal.any([visit.signal, timeout]) : timeout,
-        headers: {
-          apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
-          Authorization: `Bearer ${session.data.session.access_token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ action: "generate_link", source_id: sourceId }),
-      });
+      const response = await requestCatalogBrowser(base, session.data.session.access_token,
+        {action: "generate_link", source_id: sourceId},
+        visit ? AbortSignal.any([visit.signal, timeout]) : timeout);
       const data = await response.json().catch(() => null);
       if (visit && isCatalogRestricted(response.status, data?.code)) visit.restricted = true;
       if (!response.ok || typeof data?.affiliate_url !== "string") {

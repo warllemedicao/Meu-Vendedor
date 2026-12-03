@@ -1165,3 +1165,7 @@ Enquanto Produtos → Mercado Livre está visível, o Meu Vendedor renova a perm
 A aba Produtos → Mercado Livre consulta o catálogo ao abrir e a cada 60 segundos enquanto estiver visível. Clicar novamente em Mercado Livre ou usar Atualizar catálogo ao lado da aba solicita a mesma atualização. O ciclo ignora disparos durante uma coleta, busca na Central ou geração de link. Ao ocultar a aba ou sair da seção, os pedidos à Central são suspensos. Em HTTP 401, 403, 429 ou restrição explícita da Central, o Meu Vendedor mantém a leitura dos produtos salvos e pausa a coleta automática na visita.
 
 No Chromium, com respostas controladas, foram verificados abertura, minuto seguinte, os dois botões, pausa e retomada por visibilidade, saída, ausência de sobreposição, link em espera e suspensão por restrição. A verificação local não comprova uma nova coleta com a Central real.
+
+## 2026-12-03 — Aceite da extensão local do Mercado Livre
+
+O ZIP da `extensao_pc` pode ser instalado em Chrome com **Carregar sem compactação**. Após disponibilizar a versão compatível, validar uma sessão de afiliado do titular no mesmo perfil do Chrome. Conferir uma atualização com produto real gravado, leitura no celular a partir do catálogo salvo e retorno ao Modal quando a extensão local estiver ausente.

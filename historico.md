@@ -2927,3 +2927,7 @@ Enquanto Produtos → Mercado Livre está visível, o Meu Vendedor renova a perm
 A aba Produtos → Mercado Livre consulta o catálogo ao abrir e a cada 60 segundos enquanto estiver visível. Clicar novamente em Mercado Livre ou usar Atualizar catálogo ao lado da aba solicita a mesma atualização. O ciclo ignora disparos durante uma coleta, busca na Central ou geração de link. Ao ocultar a aba ou sair da seção, os pedidos à Central são suspensos. Em HTTP 401, 403, 429 ou restrição explícita da Central, o Meu Vendedor mantém a leitura dos produtos salvos e pausa a coleta automática na visita.
 
 No Chromium, com respostas controladas, foram verificados abertura, minuto seguinte, os dois botões, pausa e retomada por visibilidade, saída, ausência de sobreposição, link em espera e suspensão por restrição. A verificação local não comprova uma nova coleta com a Central real.
+
+## 2026-12-03 — Chrome do computador para o Mercado Livre
+
+Produtos → Mercado Livre passou a detectar a `extensao_pc`. A página mantém o acesso ao Supabase, solicita a operação ao Chrome e envia o resultado à função autenticada do catálogo privado. A extensão usa a sessão local do Mercado Livre. Se a extensão estiver ausente, o pedido segue pelo Modal. O teste controlado cobriu prioridade do PC, ausência de credenciais nas mensagens ao Chrome e interrupção em resposta restrita. A leitura na conta real depende de instalação e da versão publicada do aplicativo.
