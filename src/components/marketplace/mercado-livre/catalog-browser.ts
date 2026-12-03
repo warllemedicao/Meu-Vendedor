@@ -2,6 +2,7 @@ const extensionId = "ccnhieaanjejflfpfkmpnbpmcfeiljjl";
 
 type ExtensionReply = {
   ready?: boolean;
+  version?: string;
   protocol?: number;
   pagination?: boolean;
   accepted?: boolean;
@@ -37,9 +38,22 @@ function contactExtension(message: object, timeout = 900): Promise<ExtensionRepl
   });
 }
 
+let desktopSeen = false;
+let pendingProbe: Promise<ExtensionReply | undefined> | undefined;
 async function desktopCatalog() {
-  const response = await contactExtension({type: "catalog_pc_ping"});
-  return response?.ready === true && response.protocol === 1 ? response : undefined;
+  if (pendingProbe) return pendingProbe;
+  pendingProbe = (async () => {
+    for (const timeout of [1500, 3000, 4500]) {
+      const response = await contactExtension({type: "catalog_pc_ping"}, timeout);
+      if (response?.ready === true && response.protocol === 1) {
+        desktopSeen = true;
+        return response;
+      }
+      if (!(window as Window & {chrome?: {runtime?: ChromeRuntime}}).chrome?.runtime?.sendMessage) break;
+    }
+    return undefined;
+  })();
+  try { return await pendingProbe; } finally { pendingProbe = undefined; }
 }
 
 export async function desktopCatalogAvailable() {
@@ -69,6 +83,9 @@ export async function requestCatalogBrowser(
   if (payload.action === "catalog_page" && !desktop?.pagination) {
     return Response.json({error: "Atualize a extensão do Chrome para continuar pela Central.", code: "pc_pagination_unavailable"},
       {status: 409});
+  }
+  if (!desktop && desktopSeen) {
+    return Response.json({error: "A extensão PC deixou de responder. Abra o painel da extensão e confira o diagnóstico.", code: "pc_extension_unavailable"}, {status: 409});
   }
   if (!desktop) return request(payload);
   const operation = payload.action === "refresh_catalog" && desktop.pagination ? "catalog_page" : payload.action;
