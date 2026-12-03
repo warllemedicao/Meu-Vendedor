@@ -1,6 +1,7 @@
 import { storyPromptAgents as RULES } from "./_shared/agents/index.ts";
 import { generateStoryText } from "./_shared/providers.ts";
 import { verifyPromptDialogue, isUnverifiedVisual } from "./_shared/editorial.ts";
+import { characterIdentityForPlanning, settingLeakedFromReference } from "./_shared/scene-context.ts";
 // Histórias: Gemini for themes/images; bounded multi-provider fallback for story text.
 const TOPICS_MODEL = "gemini-3.5-flash-lite";
 const SCRIPT_MODEL = "gemini-3.5-flash-lite";
@@ -380,7 +381,7 @@ Deno.serve(async (request) => {
         if (!record(ch) || !clean(ch.name, 100) || !clean(ch.role, 180)) throw new Error("character_invalid");
         const visual = clean(ch.visual,1100);
         if (isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
-        return { name: clean(ch.name, 100), role: clean(ch.role, 180), visual, voice: clean(ch.voice,450) };
+        return { name: clean(ch.name, 100), role: clean(ch.role, 180), visual: characterIdentityForPlanning(visual) || visual, voice: clean(ch.voice,450) };
       });
       const planSchema = { type: "object", properties: {
         conflict: { type: "string" }, objective: { type: "string" }, setting: { type: "string" },
@@ -388,8 +389,8 @@ Deno.serve(async (request) => {
         beats: { type: "array", items: { type: "string" }, minItems: totalScenes, maxItems: totalScenes },
         continuityRules: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
       }, required: ["conflict","objective","setting","cause","resolution","beats","continuityRules"] };
-      const plan = await storyText("creative",
-        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível. A ficha individual é soberana: escolha ações compatíveis com a anatomia, roupa e acessórios, sem deduzir profissão ou personalidade da aparência. Cada beat indica estado inicial, ação filmável, consequência e estado final; no máximo três personagens visíveis por cena. Evite diálogos expositivos e conflitos artificiais. Adapte o ritmo ao gênero. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
+      let plan = await storyText("creative",
+        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível. A ficha individual é soberana: escolha ações compatíveis com a anatomia, roupa e acessórios, sem deduzir profissão ou personalidade da aparência. O FUNDO da imagem do personagem não define o cenário da história; cenário e acontecimentos são determinados SOMENTE pelo título e sinopse. Uma visita mineira para café não acontece em laboratório por um personagem ter sido fotografado lá. Cada beat indica estado inicial, ação filmável, consequência e estado final; no máximo três personagens visíveis por cena. Evite diálogos expositivos e conflitos artificiais. Adapte o ritmo ao gênero. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
         { title, synopsis, genre: clean(body.genre,80), totalScenes, characters, durationSeconds: 10,
           characterStyle: characterStyleRule(body.characterStyle) }, 2300, planSchema);
       if (!record(plan) || !string(plan.conflict,600) || !string(plan.objective,600) ||
@@ -398,6 +399,24 @@ Deno.serve(async (request) => {
           plan.beats.some(beat => !string(beat,600)) ||
           !Array.isArray(plan.continuityRules) || plan.continuityRules.length < 2 ||
           plan.continuityRules.some(rule => !string(rule,350))) throw new Error("script_invalid");
+      // A visual reference can depict a lab/forest/desert without authorizing that story setting.
+      // One bounded correction is allowed; never persist or generate scenes from a contaminated plan.
+      if (settingLeakedFromReference(String(plan.setting), title, synopsis,
+          rawCharacters.map((item: unknown) => record(item) ? clean(item.visual, 1100) : ""))) {
+        plan = await storyText("creative",
+          "Corrija SOMENTE o cenário e os beats deste planejamento. O cenário anterior foi copiado indevidamente do FUNDO de uma fotografia de personagem. Use exclusivamente o título e a sinopse para definir o local, mantendo identidade física e elenco. Preserve a causa, consequência e desfecho. Responda no mesmo JSON estruturado.",
+          { title, synopsis, genre: clean(body.genre,80), totalScenes,
+            characters, rejectedPlan: plan, durationSeconds: 10 }, 2300, planSchema);
+        if (!record(plan) || !string(plan.setting,600) || !string(plan.conflict,600) ||
+            !string(plan.objective,600) || !string(plan.cause,600) ||
+            !string(plan.resolution,600) || !Array.isArray(plan.beats) ||
+            plan.beats.length !== totalScenes || plan.beats.some(beat => !string(beat,600)) ||
+            !Array.isArray(plan.continuityRules) || plan.continuityRules.length < 2 ||
+            plan.continuityRules.some(rule => !string(rule,350)) ||
+            settingLeakedFromReference(String(plan.setting), title, synopsis,
+              rawCharacters.map((item: unknown) => record(item) ? clean(item.visual,1100) : "")))
+          throw new Error("story_setting_drift");
+      }
       return json({ plan }, 200, origin);
     }
     if (body.action === "director_review") {
