@@ -8,15 +8,27 @@ import { catalogProducts, mergeCatalogProducts, privateAffiliateLinks } from "./
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
+const refreshIntervalMs = 60_000;
 
-export function MercadoLivreWorkspace() {
+type CatalogVisit = {
+  done: Promise<void> | null;
+  signal: AbortSignal;
+  restricted: boolean;
+  refresh: () => void;
+};
+
+function isCatalogRestricted(status: number, code: unknown) {
+  return [401, 403, 429].includes(status) || code === "restricted";
+}
+
+export function MercadoLivreWorkspace({refreshRequest}: {refreshRequest: number}) {
   const { user, loading } = useAuth();
   if (loading) return <p role="status">Consultando sua sessão…</p>;
   if (!user) return <p role="status">Entre no Meu Vendedor para consultar seus produtos do Mercado Livre.</p>;
-  return <Catalog key={user.id} userId={user.id} />;
+  return <Catalog key={user.id} userId={user.id} refreshRequest={refreshRequest} />;
 }
 
-function Catalog({ userId }: { userId: string }) {
+function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: number}) {
   const [products, setProducts] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -28,52 +40,46 @@ function Catalog({ userId }: { userId: string }) {
   const [refreshing, setRefreshing] = useState(true);
   const [refreshNotice, setRefreshNotice] = useState("");
   const [limit, setLimit] = useState(pageSize);
-  const [visit, setVisit] = useState(0);
-  const catalogVisit = useRef<{done: Promise<void>; signal: AbortSignal; restricted: () => boolean} | null>(null);
-
-  useEffect(() => {
-    function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) setVisit((current) => current + 1);
-    }
-    window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("pageshow", onPageShow);
-  }, []);
+  const generation = useRef(false);
+  const catalogVisit = useRef<CatalogVisit | null>(null);
+  const handledRefreshRequest = useRef(refreshRequest);
 
   useEffect(() => {
     const controller = new AbortController();
     const client = getSupabase();
-    let sourceRestricted = false;
-    const done = (async () => {
+    const visit: CatalogVisit = {done: null, signal: controller.signal, restricted: false, refresh};
+    let lastRefresh = 0;
+    const browserSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+
+    async function loadSaved() {
+      if (!client) return;
+      const [receipts, snapshots] = await Promise.all([
+        client.from("vitrine_private_catalog_receipts").select("product")
+          .order("source_fetched_at", {ascending: false}).order("source_id").limit(144)
+          .abortSignal(browserSignal()),
+        client.from("vitrine_private_catalog_refreshes").select("products")
+          .order("refreshed_at", {ascending: false}).limit(3).abortSignal(browserSignal()),
+      ]);
+      if (controller.signal.aborted) return;
+      if (receipts.error && snapshots.error) throw receipts.error;
+      const current = catalogProducts({products: (receipts.data ?? []).map((row) => row.product)});
+      const historical = catalogProducts({products: (snapshots.data ?? []).flatMap(
+        (snapshot) => Array.isArray(snapshot.products) ? snapshot.products : [],
+      )});
+      setProducts(mergeCatalogProducts(current, historical));
+      setFailed(false);
+    }
+
+    async function refreshCatalog() {
       if (!client) throw new Error("Catálogo indisponível.");
       const session = await client.auth.getSession();
       if (controller.signal.aborted) return;
       if (session.error || session.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
-      setRefreshing(true);
-      setRefreshNotice("");
-      const browserSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
-
-      async function loadSaved() {
-        if (!client) return;
-        const [receipts, snapshots] = await Promise.all([
-          client.from("vitrine_private_catalog_receipts").select("product")
-            .order("source_fetched_at", {ascending: false}).order("source_id").limit(144)
-            .abortSignal(browserSignal()),
-          client.from("vitrine_private_catalog_refreshes").select("products")
-            .order("refreshed_at", {ascending: false}).limit(3).abortSignal(browserSignal()),
-        ]);
-        if (controller.signal.aborted) return;
-        if (receipts.error && snapshots.error) throw receipts.error;
-        const current = catalogProducts({products: (receipts.data ?? []).map((row) => row.product)});
-        const historical = catalogProducts({products: (snapshots.data ?? []).flatMap(
-          (snapshot) => Array.isArray(snapshot.products) ? snapshot.products : [],
-        )});
-        setProducts(mergeCatalogProducts(current, historical));
-        setFailed(false);
-      }
 
       await loadSaved();
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (!base || controller.signal.aborted) return;
+      if (!base || controller.signal.aborted || visit.restricted || document.visibilityState !== "visible") return;
+      setRefreshNotice("");
       try {
         const response = await fetch(`${base}/functions/v1/vitrine-private-catalog`, {
           method: "POST",
@@ -89,7 +95,11 @@ function Catalog({ userId }: { userId: string }) {
         });
         const result = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
-        sourceRestricted = result?.code === "restricted";
+        if (isCatalogRestricted(response.status, result?.code)) {
+          visit.restricted = true;
+          setRefreshNotice("A atualização da Central foi pausada. Mostrando os produtos salvos.");
+          return;
+        }
         if (!response.ok || !result?.stored) {
           setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
           return;
@@ -98,16 +108,23 @@ function Catalog({ userId }: { userId: string }) {
       } catch {
         if (!controller.signal.aborted) setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
       }
-    })().catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
-    }).finally(() => {
-      if (!controller.signal.aborted) setRefreshing(false);
-    });
-    catalogVisit.current = {done, signal: controller.signal, restricted: () => sourceRestricted};
+    }
+
+    function refresh() {
+      if (visit.done || generation.current || controller.signal.aborted || document.visibilityState !== "visible") return;
+      lastRefresh = Date.now();
+      if (!visit.restricted) setRefreshing(true);
+      visit.done = refreshCatalog().catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      }).finally(() => {
+        visit.done = null;
+        if (!controller.signal.aborted) setRefreshing(false);
+      });
+    }
 
     async function renewBrowser() {
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (!base || !client || document.visibilityState !== "visible" || controller.signal.aborted) return;
+      if (!base || !client || visit.restricted || document.visibilityState !== "visible" || controller.signal.aborted) return;
       try {
         const {data, error} = await client.auth.getSession();
         if (error || data.session?.user.id !== userId || controller.signal.aborted) return;
@@ -126,19 +143,40 @@ function Catalog({ userId }: { userId: string }) {
       }
     }
     const renew = () => { void renewBrowser(); };
-    const interval = window.setInterval(renew, 35_000);
-    document.addEventListener("visibilitychange", renew);
+    function refreshIfDue() {
+      if (Date.now() - lastRefresh >= refreshIntervalMs) refresh();
+    }
+    function onVisible() {
+      refreshIfDue();
+      renew();
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) onVisible();
+    }
+    catalogVisit.current = visit;
+    refresh();
+    const refreshTimer = window.setInterval(refresh, refreshIntervalMs);
+    const renewTimer = window.setInterval(renew, 35_000);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       controller.abort();
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", renew);
+      window.clearInterval(refreshTimer);
+      window.clearInterval(renewTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onPageShow);
     };
-  }, [userId, visit]);
+  }, [userId]);
+
+  useEffect(() => {
+    if (handledRefreshRequest.current === refreshRequest) return;
+    handledRefreshRequest.current = refreshRequest;
+    catalogVisit.current?.refresh();
+  }, [refreshRequest]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
   const [notice, setNotice] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
-  const generation = useRef(false);
   const filtered = useMemo(() => {
     if (remoteResults) return remoteResults;
     const term = query.trim().toLocaleLowerCase("pt-BR");
@@ -198,7 +236,12 @@ function Catalog({ userId }: { userId: string }) {
   }, [userId, visible]);
 
   async function searchCentral() {
-    if (generation.current || refreshing) return;
+    if (generation.current || catalogVisit.current?.done || !query.trim()) return;
+    const visit = catalogVisit.current;
+    if (visit?.restricted) {
+      setNotice("A atualização da Central foi pausada nesta visita.");
+      return;
+    }
     generation.current = true;
     setSearching(true);
     setNotice("");
@@ -218,6 +261,7 @@ function Catalog({ userId }: { userId: string }) {
         body: JSON.stringify({action: "search_catalog", query: query.trim()}),
       });
       const payload = await response.json().catch(() => null);
+      if (visit && isCatalogRestricted(response.status, payload?.code)) visit.restricted = true;
       if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
       const found = catalogProducts(payload);
       setProducts((current) => mergeCatalogProducts(found, current ?? []));
@@ -242,7 +286,7 @@ function Catalog({ userId }: { userId: string }) {
       const visit = catalogVisit.current;
       await visit?.done;
       if (visit?.signal.aborted) return;
-      if (visit?.restricted()) throw new Error("O Mercado Livre restringiu a operação nesta sessão.");
+      if (visit?.restricted) throw new Error("O Mercado Livre restringiu a operação nesta sessão.");
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       const session = await getSupabase()?.auth.getSession();
       if (!base || session?.error || session?.data.session?.user.id !== userId) {
@@ -261,6 +305,7 @@ function Catalog({ userId }: { userId: string }) {
         body: JSON.stringify({ action: "generate_link", source_id: sourceId }),
       });
       const data = await response.json().catch(() => null);
+      if (visit && isCatalogRestricted(response.status, data?.code)) visit.restricted = true;
       if (!response.ok || typeof data?.affiliate_url !== "string") {
         throw new Error(typeof data?.error === "string" ? data.error : "Não foi possível gerar o link de afiliado.");
       }
@@ -324,9 +369,9 @@ function Catalog({ userId }: { userId: string }) {
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
           disabled={!query.trim() || searchingSaved || searching}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
         <button type="button" onClick={() => void searchCentral()} className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          disabled={refreshing || searching || generating !== null}>{searching ? "Consultando a Central…" : query.trim() ? "Buscar na Central" : "Atualizar da Central"}</button>
+          disabled={!query.trim() || refreshing || searching || generating !== null}>{searching ? "Consultando a Central…" : "Buscar na Central"}</button>
       </form>
-      {failed || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
+      {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
         : products.length === 0 && !filtered?.length && !query.trim() ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
         : <>
