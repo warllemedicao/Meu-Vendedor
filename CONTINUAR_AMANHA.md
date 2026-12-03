@@ -1165,3 +1165,15 @@ Enquanto Produtos → Mercado Livre está visível, o Meu Vendedor renova a perm
 A aba Produtos → Mercado Livre consulta o catálogo ao abrir e a cada 60 segundos enquanto estiver visível. Clicar novamente em Mercado Livre ou usar Atualizar catálogo ao lado da aba solicita a mesma atualização. O ciclo ignora disparos durante uma coleta, busca na Central ou geração de link. Ao ocultar a aba ou sair da seção, os pedidos à Central são suspensos. Em HTTP 401, 403, 429 ou restrição explícita da Central, o Meu Vendedor mantém a leitura dos produtos salvos e pausa a coleta automática na visita.
 
 No Chromium, com respostas controladas, foram verificados abertura, minuto seguinte, os dois botões, pausa e retomada por visibilidade, saída, ausência de sobreposição, link em espera e suspensão por restrição. A verificação local não comprova uma nova coleta com a Central real.
+
+## 2026-12-03 — Aceite da extensão local do Mercado Livre
+
+O ZIP da `extensao_pc` pode ser instalado em Chrome com **Carregar sem compactação**. Após disponibilizar a versão compatível, validar uma sessão de afiliado do titular no mesmo perfil do Chrome. Conferir uma atualização com produto real gravado, leitura no celular a partir do catálogo salvo e retorno ao Modal quando a extensão local estiver ausente.
+
+## 2026-12-03 — Controles do catálogo Mercado Livre
+
+O PR da extensão local também remove os dois controles separados do catálogo. A atualização usa a aba Mercado Livre e o intervalo de 60 segundos com a página visível. O botão Pesquisar integra a consulta do Supabase com a Central. A publicação da interface e a comprovação de uma coleta real com o Chrome do titular continuam pendentes. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
+
+## 2026-12-03 — Validação da extensão e da rolagem
+
+A rolagem carrega mais recibos do catálogo privado conforme o usuário avança. O teste controlado no tamanho de celular cobriu 180 produtos e a mudança de página do Supabase. Publicar pelo PR e confirmar, com o Chrome do titular autenticado e a aba Produtos em Mercado Livre, o horário do novo lote e o número de anúncios gravados. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)

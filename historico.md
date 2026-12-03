@@ -2927,3 +2927,15 @@ Enquanto Produtos → Mercado Livre está visível, o Meu Vendedor renova a perm
 A aba Produtos → Mercado Livre consulta o catálogo ao abrir e a cada 60 segundos enquanto estiver visível. Clicar novamente em Mercado Livre ou usar Atualizar catálogo ao lado da aba solicita a mesma atualização. O ciclo ignora disparos durante uma coleta, busca na Central ou geração de link. Ao ocultar a aba ou sair da seção, os pedidos à Central são suspensos. Em HTTP 401, 403, 429 ou restrição explícita da Central, o Meu Vendedor mantém a leitura dos produtos salvos e pausa a coleta automática na visita.
 
 No Chromium, com respostas controladas, foram verificados abertura, minuto seguinte, os dois botões, pausa e retomada por visibilidade, saída, ausência de sobreposição, link em espera e suspensão por restrição. A verificação local não comprova uma nova coleta com a Central real.
+
+## 2026-12-03 — Chrome do computador para o Mercado Livre
+
+Produtos → Mercado Livre passou a detectar a `extensao_pc`. A página mantém o acesso ao Supabase, solicita a operação ao Chrome e envia o resultado à função autenticada do catálogo privado. A extensão usa a sessão local do Mercado Livre. Se a extensão estiver ausente, o pedido segue pelo Modal. O teste controlado cobriu prioridade do PC, ausência de credenciais nas mensagens ao Chrome e interrupção em resposta restrita. A leitura na conta real depende de instalação e da versão publicada do aplicativo.
+
+## 2026-12-03 — Atualização e pesquisa na aba Mercado Livre
+
+Removidos os botões Atualizar catálogo e Buscar na Central. A coleta continua ao abrir ou tocar na aba Mercado Livre e a cada 60 segundos enquanto ela estiver visível. Pesquisar consulta os produtos salvos e recorre à Central quando o Supabase não encontra correspondência. O teste com Chromium em viewport de celular confirmou os gatilhos, a pesquisa única, a pausa por visibilidade e restrição e a fila de geração de links. A checagem direta do Supabase às 11h17 (Bahia) encontrou 36 registros, sem nova coleta desde 2 de dezembro às 20h48. A interface da extensão do PC ainda depende de publicação. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
+
+## 2026-12-03 — Catálogo Mercado Livre com rolagem automática
+
+O catálogo mostra mais 24 cards ao aproximar-se do fim. Após os 144 recibos iniciais, a interface busca mais recibos do vínculo por data e identificador do anúncio, sem repetir produtos. A atualização da Central continua na entrada e a cada 60 segundos com a aba visível. No teste do Chromium com viewport móvel, 180 produtos simulados foram exibidos em sequência, com uma consulta adicional ao Supabase. Em teste separado, a extensão do PC devolveu 48 produtos simulados em duas páginas e respeitou HTTP 429. Os testes de tipos, lint dos arquivos alterados e catálogo passaram. A coleta real depende da sessão de afiliado no Chrome do titular. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)

@@ -1,0 +1,88 @@
+const extensionId = "ccnhieaanjejflfpfkmpnbpmcfeiljjl";
+
+type ExtensionReply = {
+  ready?: boolean;
+  protocol?: number;
+  accepted?: boolean;
+  expired?: boolean;
+  result?: unknown;
+};
+
+type ChromeRuntime = {
+  lastError?: { message?: string };
+  sendMessage?: (id: string, message: object, callback: (reply?: ExtensionReply) => void) => void;
+};
+
+type CatalogAction =
+  | {action: "refresh_catalog"}
+  | {action: "search_catalog"; query: string}
+  | {action: "generate_link"; source_id: string};
+
+function contactExtension(message: object, timeout = 900): Promise<ExtensionReply | undefined> {
+  const runtime = (window as Window & {chrome?: { runtime?: ChromeRuntime }}).chrome?.runtime;
+  if (!runtime?.sendMessage) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, timeout);
+    try {
+      runtime.sendMessage?.(extensionId, message, (reply) => {
+        window.clearTimeout(timer);
+        resolve(runtime.lastError ? undefined : reply);
+      });
+    } catch {
+      window.clearTimeout(timer);
+      resolve(undefined);
+    }
+  });
+}
+
+export async function desktopCatalogAvailable() {
+  const response = await contactExtension({type: "catalog_pc_ping"});
+  return response?.ready === true && response.protocol === 1;
+}
+
+export async function requestCatalogBrowser(
+  base: string, accessToken: string, payload: CatalogAction, signal: AbortSignal,
+) {
+  function request(body: object) {
+    return fetch(`${base}/functions/v1/vitrine-private-catalog`, {
+      method: "POST", redirect: "error", cache: "no-store", signal,
+      headers: {
+        apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  if (!await desktopCatalogAvailable()) return request(payload);
+  const operation = payload.action;
+  const begin = await request({...payload, action: "catalog_pc_begin", operation});
+  if (!begin.ok) return begin;
+  const permission = await begin.clone().json();
+  if (!permission?.job) return begin;
+
+  const {job, proof} = permission;
+  signal.throwIfAborted();
+  const started = await contactExtension({...job, type: "catalog_pc_start"}, 4_000);
+  let result: unknown = {status: "extension_unavailable"};
+  if (started?.accepted === true) {
+    const deadline = Date.now() + 47_000;
+    result = {status: "central_unavailable"};
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      const status = await contactExtension({type: "catalog_pc_status", id: job.id});
+      if (status?.result) {
+        result = status.result;
+        break;
+      }
+      if (status?.expired) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 650));
+    }
+  } else if (started?.accepted !== false) {
+    // A lost response can leave a live operation. Let its bounded lock expire.
+    throw new Error("O Chrome não confirmou o recebimento. Aguarde antes de tentar novamente.");
+  }
+
+  return request({...payload, action: "catalog_pc_complete", operation, id: job.id, proof, result});
+}
