@@ -6,7 +6,7 @@ const body = {action: "generate_link", source_id: "MLB12345678"};
 const job = {id: crypto.randomUUID(), action: body.action, value: "https://www.mercadolivre.com.br/p/MLB12345678"};
 const base = "https://test.invalid";
 
-async function usingBrowser(t, exchange, handler, action = body) {
+async function usingBrowser(t, exchange, handler, action = body, mode = null) {
   const fetches = [];
   const messages = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -16,7 +16,7 @@ async function usingBrowser(t, exchange, handler, action = body) {
     fetches.push(request);
     return Response.json(exchange(request));
   });
-  const browser = {setTimeout, clearTimeout};
+  const browser = {setTimeout, clearTimeout, localStorage: {getItem: () => mode}};
   if (handler) browser.chrome = {runtime: {
     sendMessage(id, message, callback) {
       messages.push(message);
@@ -27,7 +27,7 @@ async function usingBrowser(t, exchange, handler, action = body) {
   const previous = globalThis.window;
   globalThis.window = browser;
   try {
-    const response = await requestCatalogBrowser(base, "app-session", action, new AbortController().signal);
+    const response = await requestCatalogBrowser(base, "app-session", action, new AbortController().signal, "fixture-user");
     return {response, fetches, messages};
   } finally {
     if (previous) globalThis.window = previous;
@@ -105,10 +105,24 @@ test("prefetch is enabled only for a desktop with pagination capability", async 
   try {
     for (const [reply, expected] of [[undefined, false], [{ready: true, protocol: 1}, false], [{ready: true, protocol: 1, pagination: true}, true]]) {
       globalThis.window = {setTimeout, clearTimeout, chrome: {runtime: {sendMessage(id, message, callback) {callback(reply);}}}};
-      assert.equal(await desktopPaginationAvailable(), expected);
+      assert.equal(await desktopPaginationAvailable("fixture-user"), expected);
     }
   } finally {
     if (previous) globalThis.window = previous;
     else delete globalThis.window;
   }
+});
+
+test("PC mode preserves the catalog without attempting Modal when the extension is absent", async (t) => {
+  const {response, fetches} = await usingBrowser(t, () => ({}), undefined, body, "pc");
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).code, "pc_extension_unavailable");
+  assert.deepEqual(fetches, []);
+});
+
+test("Modal mode does not probe the extension even after the PC was recognized", async (t) => {
+  const {fetches, messages} = await usingBrowser(t, () => ({}),
+    () => ({ready: true, protocol: 1}), body, "modal");
+  assert.deepEqual(messages, []);
+  assert.deepEqual(fetches, [body]);
 });
