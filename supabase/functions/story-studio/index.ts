@@ -1,5 +1,7 @@
 import { storyPromptAgents as RULES } from "./_shared/agents/index.ts";
-// Histórias uses Gemini for topics, scripts and optional per-scene prompts; separate secrets isolate quotas.
+import { generateStoryText } from "./_shared/providers.ts";
+import { verifyPromptDialogue, isUnverifiedVisual } from "./_shared/editorial.ts";
+// Histórias: Gemini for themes/images; bounded multi-provider fallback for story text.
 const TOPICS_MODEL = "gemini-3.5-flash-lite";
 const SCRIPT_MODEL = "gemini-3.5-flash-lite";
 // Nano Banana 2 Lite uses an independent key: never borrow topic/script quotas silently.
@@ -178,6 +180,10 @@ async function gemini(systemInstruction: string, payload: unknown, maxTokens = 8
     throw error;
   } finally { clearTimeout(timeout); }
 }
+function storyText(role: "creative" | "review" | "verification", instruction: string, payload: unknown, maxTokens: number, schema?: unknown) {
+  return generateStoryText({env:key=>Deno.env.get(key),gemini,request:fetch},role,instruction,payload,maxTokens,schema);
+}
+
 async function generateCharacterImage(prompt: string): Promise<{ mimeType: string; data: string; model: string }> {
   // Google lists no free API tier for this image model. Never incur charges by key presence alone.
   if (Deno.env.get("HIST_IMAGEM_API_PAGA_AUTORIZADA") !== "true")
@@ -372,7 +378,9 @@ Deno.serve(async (request) => {
           !rawCharacters.length || rawCharacters.length > 4) return json({ error: "invalid_script_input" }, 400, origin);
       const characters = rawCharacters.map((ch: unknown) => {
         if (!record(ch) || !clean(ch.name, 100) || !clean(ch.role, 180)) throw new Error("character_invalid");
-        return { name: clean(ch.name, 100), role: clean(ch.role, 180) };
+        const visual = clean(ch.visual,1100);
+        if (isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
+        return { name: clean(ch.name, 100), role: clean(ch.role, 180), visual, voice: clean(ch.voice,450) };
       });
       const planSchema = { type: "object", properties: {
         conflict: { type: "string" }, objective: { type: "string" }, setting: { type: "string" },
@@ -380,10 +388,10 @@ Deno.serve(async (request) => {
         beats: { type: "array", items: { type: "string" }, minItems: totalScenes, maxItems: totalScenes },
         continuityRules: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
       }, required: ["conflict","objective","setting","cause","resolution","beats","continuityRules"] };
-      const plan = await gemini(
-        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível: se o ambiente esquenta e o forno foi desligado, explique calor residual ou outra fonte de calor explicitamente; não trate isso como fato resolvido. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
+      const plan = await storyText("creative",
+        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível. A ficha individual é soberana: escolha ações compatíveis com a anatomia, roupa e acessórios, sem deduzir profissão ou personalidade da aparência. Cada beat indica estado inicial, ação filmável, consequência e estado final; no máximo três personagens visíveis por cena. Evite diálogos expositivos e conflitos artificiais. Adapte o ritmo ao gênero. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
         { title, synopsis, genre: clean(body.genre,80), totalScenes, characters, durationSeconds: 10,
-          characterStyle: characterStyleRule(body.characterStyle) }, 2300, "script", planSchema);
+          characterStyle: characterStyleRule(body.characterStyle) }, 2300, planSchema);
       if (!record(plan) || !string(plan.conflict,600) || !string(plan.objective,600) ||
           !string(plan.setting,600) || !string(plan.cause,600) || !string(plan.resolution,600) ||
           !Array.isArray(plan.beats) || plan.beats.length !== totalScenes ||
@@ -402,34 +410,38 @@ Deno.serve(async (request) => {
         speaker:{type:"string"}, text:{type:"string"},
       }, required:["speaker","text"] };
       const sceneSchema = { type:"object", properties: {
-        title:{type:"string"}, setting:{type:"string"}, action:{type:"string"},
-        characters:{type:"array",items:{type:"string"}},
+        number:{type:"integer"}, title:{type:"string"}, setting:{type:"string"}, action:{type:"string"},
+        characters:{type:"array",items:{type:"string"},maxItems:3},
         dialogue:{type:"array",items:dialogueSchema,maxItems:2}, transition:{type:"string"},
-      }, required:["title","setting","action","characters","dialogue","transition"] };
+      }, required:["number","title","setting","action","characters","dialogue","transition"] };
       const auditSchema = { type:"object",properties:{
         approved:{type:"boolean"},
         issues:{type:"array",items:{type:"object",properties:{
           scene:{type:"integer"},description:{type:"string"},severity:{type:"string"},
         },required:["scene","description","severity"]},maxItems:24},
-        scenes:{type:"array",items:sceneSchema,minItems:count,maxItems:count},
-      },required:["approved","issues","scenes"] };
-      const pass = await gemini(
-        "Você é um Auditor de Continuidade independente e corretor de histórias animadas. Examine todas as cenas de 10 segundos como UMA narrativa. Encontre inconsistências entre ambiente, ação, fala, objetos, temperatura, cenário, posições, tempo, motivação, personalidade e causalidade. Exemplo: se o calor aumenta e o forno desligou, explicite por que o calor persiste; não deixe uma contradição sem explicação. Corrija as cenas necessárias preservando elenco fixo e linha central. Uma ação visual principal e até 22 palavras faladas por cena (sem mínimo). A última cena resolve o conflito. Reporte problemas em issues e devolva TODAS as cenas já corrigidas. approved=true somente se não permanecer nenhuma falha crítica. Não reescreva cenas boas desnecessariamente. Retorne apenas JSON.",
-        { title, plan, script, totalScenes:count, secondsPerScene:10 }, 6500, "script", auditSchema);
-      if (!record(pass) || pass.approved !== true || !Array.isArray(pass.scenes) ||
-          pass.scenes.length !== count) throw new Error("director_review_failed");
-      const candidate = pass.scenes.map((item,i)=>normalizeScene(item,i));
+        corrections:{type:"array",items:sceneSchema,maxItems:count},
+      },required:["approved","issues","corrections"] };
+      const pass = await storyText("review",
+        "Você é um Auditor de Continuidade independente e corretor de histórias animadas. Examine todas as cenas de 10 segundos como UMA narrativa. Encontre inconsistências entre ambiente, ação, fala, objetos, temperatura, cenário, posições, tempo, motivação, personalidade e causalidade. Compare com a ficha visual: anatomia, roupa e acessórios não mudam sem causa visível. Verifique posições, trajetória de objetos, motivação, diálogos naturais e estado final. Corrija somente cenas com defeito real, mantendo a linha narrativa. Uma ação principal, até três personagens visíveis, até 22 palavras faladas (sem mínimo). A última cena resolve o conflito. Reporte issues e devolva corrections apenas com cenas alteradas, cada uma completa com number original; corrections=[] quando não houver erro. approved=true somente se a narrativa resultante não tiver falha crítica. Retorne apenas JSON.",
+        { title, plan, script, totalScenes:count, secondsPerScene:10 }, 6500, auditSchema);
+      if (!record(pass) || pass.approved !== true || !Array.isArray(pass.corrections) || pass.corrections.length > count) throw new Error("director_review_failed");
+      const corrections = new Map<number, ReturnType<typeof normalizeScene>>();
+      for (const item of pass.corrections) {
+        if (!record(item) || typeof item.number !== "number" || !Number.isInteger(item.number) || item.number < 1 || item.number > count || corrections.has(item.number)) throw new Error("director_review_failed");
+        corrections.set(item.number, normalizeScene(item,item.number-1));
+      }
+      const candidate = script.scenes.map((scene,i)=>corrections.get(i+1)||scene);
       const names = new Set(script.characters.map(c=>c.name.toLowerCase()));
       const valid = candidate.every(scene => scene.setting && scene.action &&
-        scene.characters.every(c=>names.has(c.toLowerCase())) &&
-        scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||names.has(d.speaker.toLowerCase())) &&
+        scene.characters.length >= 1 && scene.characters.length <= 3 && scene.characters.every(c=>names.has(c.toLowerCase())) &&
+        scene.dialogue.length <= 2 && scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||scene.characters.some(c=>c.toLowerCase()===d.speaker.toLowerCase())) &&
         scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0) <= 22);
       if (!valid) throw new Error("director_review_failed");
       // Second, independent verification assesses the corrected story, not the
       // model's self-reported approval. Fail closed when it detects a contradiction.
-      const verification = await gemini(
-        "Você é o Fiscal Final do roteiro. Avalie a história corrigida com rigor e independência. Reprove quando existir incompatibilidade entre falas, cenário, causa e consequência, continuidade física, ritmo de 10 segundos, elenco, ou resolução. Não confunda mistério intencional com contradição: a fonte do fenômeno precisa ser investigada e explicada até o fim. Responda APENAS JSON {approved:boolean, reason:string}. Nunca aceite por cortesia.",
-        { title, plan, characters:script.characters, scenes:candidate }, 650, "script", {
+      const verification = await storyText("verification",
+        "Você é o Fiscal Final do roteiro. Avalie a história corrigida com rigor e independência. Reprove quando existir incompatibilidade entre falas, cenário, causa e consequência, continuidade física, ritmo de 10 segundos, elenco, ou resolução. Verifique se ações respeitam a anatomia e identidade da ficha visual, se o estado final de uma cena explica o início da seguinte, se os diálogos são naturais e se a solução decorre dos acontecimentos. Não confunda mistério intencional com contradição. Responda APENAS JSON {approved:boolean, reason:string}. Nunca aceite por cortesia.",
+        { title, plan, characters:script.characters, scenes:candidate }, 650, {
           type:"object",properties:{approved:{type:"boolean"},reason:{type:"string"}},
           required:["approved","reason"],
         });
@@ -462,54 +474,51 @@ Deno.serve(async (request) => {
         const name = clean(item.name, 100), role = clean(item.role, 180);
         const visual = clean(item.visual, 1100), voice = clean(item.voice, 450);
         if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
+        if (isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
         return { name, role, visual, voice };
       });
       if (new Set(characters.map(ch => ch.name.toLocaleLowerCase("pt-BR"))).size !== characters.length)
         return json({ error: "character_invalid" }, 400, origin);
       const objectProps = (properties: AnyRecord, required: string[]) =>
         ({ type: "object", properties, required });
-      const characterSchema = objectProps({
-        name: { type: "string" }, role: { type: "string" }, visual: { type: "string" }, voice: { type: "string" },
-      }, ["name","role","visual","voice"]);
       const dialogueSchema = objectProps({ speaker: { type: "string" }, text: { type: "string" } }, ["speaker","text"]);
       const sceneSchema = objectProps({
         title: { type: "string" }, setting: { type: "string" }, action: { type: "string" },
-        characters: { type: "array", items: { type: "string" } },
+        characters: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
         dialogue: { type: "array", items: dialogueSchema, maxItems: 2 }, transition: { type: "string" },
       }, ["title","setting","action","characters","dialogue","transition"]);
       const responseSchema = objectProps({
-        characters: { type: "array", items: characterSchema, minItems: 1, maxItems: 4 },
         scenes: { type: "array", items: sceneSchema, minItems: blockSize, maxItems: blockSize },
-      }, ["characters","scenes"]);
+      }, ["scenes"]);
       const instruction = [
         "Você é roteirista de histórias animadas curtas, divertidas e com continuidade. Crie exatamente " + blockSize + " cenas consecutivas de 10 segundos em português brasileiro.",
-        "Planeje um arco coerente de " + totalScenes + " cenas, com conflito identificável, causa e consequência, personagens consistentes e final satisfatório. Cada cena deve continuar os acontecimentos e objetivos da anterior, ter ação visual clara, até 2 falas com até 22 palavras somadas e um gancho concreto até a penúltima cena. Não introduza novas tramas desnecessárias para aumentar o número de cenas.",
-        "Não exagere no realismo técnico: histórias de frutinhas são ficção. Evite retratar improvisos perigosos como procedimentos recomendados.",
+        "Planeje um arco coerente de " + totalScenes + " cenas, com conflito identificável, causa e consequência, personagens consistentes e final satisfatório. Cada cena continua os acontecimentos anteriores, tem uma ação visual principal, até 2 falas com até 22 palavras somadas e consequência concreta. Nem toda cena precisa de suspense; use o ritmo do gênero. No máximo três personagens visíveis por cena. Não introduza novas tramas desnecessárias para aumentar o número de cenas.",
+        "Escreva ações que a anatomia real das fichas permite executar. Não acrescente acessórios, ferramentas ou mudanças de roupa sem introdução visível. Evite apresentar improvisos perigosos como procedimentos recomendados.",
         "Identidade, roupas, voz, objetos e personagens das cenas anteriores devem permanecer iguais. Falas naturais em português brasileiro, sem repetição mecânica.",
-        "Use campos EXATOS characters:[{name,role,visual,voice}], scenes:[{title,setting,action,characters,dialogue:[{speaker,text}],transition}]. Não acrescente campos extras. Responda só JSON.",
+        "Use somente JSON {scenes:[{title,setting,action,characters,dialogue:[{speaker,text}],transition}]}. Não devolva fichas de personagens. setting: local, iluminação, objetos e posição inicial; action: ação visível, trajetória, reação, enquadramento e estado final, sem saltos; transition: estado concreto que continua na próxima cena (ou corte motivado). Diálogos curtos, naturais, com intenção e reação; não narre o que já se vê.",
         "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas " + totalScenes + " cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
         "Este bloco contém somente cenas " + startScene + " a " + (startScene + blockSize - 1) + " de " + totalScenes + ". " +
           (startScene === 1 ? "Introduza um conflito concreto e defina o objetivo dos personagens." : startScene + blockSize - 1 === totalScenes ? "Resolva o conflito até a última cena sem cortar abruptamente o desfecho." : "Prossiga os acontecimentos anteriores e prepare o clímax."),
-        "Use obrigatoriamente o mapa narrativo integral (beats) recebido e respeite o beat de cada cena. A fala precisa descrever corretamente o ambiente e a situação presente. Toda causa nova precisa ser apresentada ou investigada; não contradiga estados anteriores. O gancho da cena anterior deve se transformar na primeira ação da cena seguinte.",
+        "Use obrigatoriamente o mapa narrativo integral (beats) recebido e respeite o beat de cada cena. A fala precisa descrever corretamente o ambiente e a situação presente. Toda causa nova precisa ser apresentada ou investigada; não contradiga estados anteriores. O estado final da cena anterior deve ser o estado inicial da seguinte, salvo transição explícita e motivada.",
         "O estilo visual é uma orientação geral, MAS a imagem/ficha individual de cada personagem prevalece em caso de conflito de aparência, roupas, corpo ou acessórios. Nunca adapte a anatomia do personagem salvo só para combinar com o estilo.",
         "Estilo visual de referência: " + styleRule,
       ].join(" ");
-      const result = await gemini(instruction, {
+      const result = await storyText("creative", instruction, {
         title, synopsis, genre, characterStyle: body.characterStyle, startScene,
         totalScenes, durationSeconds: 10, characters, previousScenes,
         narrativePlan: record(body.narrativePlan) ? body.narrativePlan : null,
-      }, SCRIPT_MAX_TOKENS, "script", responseSchema);
-      if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== blockSize ||
-          !Array.isArray(result.characters) || result.characters.length < 1 || result.characters.length > 4)
+      }, SCRIPT_MAX_TOKENS, responseSchema);
+      if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== blockSize)
         throw new Error("script_invalid");
       // Characters selected before generation are authoritative, including for the first block.
       // A generative model cannot rename the chosen cast or overwrite their character bible.
       const roster = characters;
       const names = new Set(roster.map(ch => ch.name.toLowerCase()));
       const scenes = result.scenes.map((item, i) => normalizeScene(item, startScene - 1 + i));
-      if (scenes.some(scene => !scene.setting || !scene.action ||
+      if (scenes.some(scene => !scene.setting || !scene.action || scene.characters.length < 1 || scene.characters.length > 3 || scene.dialogue.length > 2 ||
           scene.characters.some(name => !names.has(name.toLowerCase())) ||
-          scene.dialogue.some(line => line.speaker.toLowerCase() !== "narrador" && !names.has(line.speaker.toLowerCase()))))
+          scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0)>22 ||
+          scene.dialogue.some(line => line.speaker.toLowerCase() !== "narrador" && !scene.characters.some(c=>c.toLowerCase()===line.speaker.toLowerCase()))))
         throw new Error("scene_incomplete");
       return json({ characters: roster, scenes }, 200, origin);
     }
@@ -550,14 +559,16 @@ Deno.serve(async (request) => {
         attachedImage: "Image " + (index + 1),
         
       }));
-      const result = await gemini(
+      const result = await storyText("creative",
         "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Para YouTube Create, escreva TODAS as instruções visuais, ambiente, ações, câmera e descrições em INGLÊS; mantenha SOMENTE as falas entre aspas em português brasileiro, literalmente, sem tradução. Para as demais plataformas, preserve a linguagem original das descrições e mantenha as falas literalmente em português brasileiro. Não invente nem substitua ações, cenário, personagens ou falas. Preserve a sequência integral da ação desta cena, sem trocar por outra cena. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
-        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para YouTube Create, NÃO descreva aparência, roupas, cor, espécie, idade ou características físicas dos personagens; NÃO invente tais descrições. Use SOMENTE name e attachedImage para identificar cada personagem da cena, escrevendo em inglês: References: Image 1 = [first character name]; Image 2 = [second character name]; Image 3 = [third character name, only if present]. Use only the actual attached-image order. Do not include file names or character appearance descriptions. Respeite a ordem do elenco recebido e preserve as ações e falas originais. As imagens anexadas pelo usuário definem a aparência. Não presuma associação automática por nome de arquivo. Para outras plataformas, mantenha as fichas completas. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas.",
-        { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster },
-        platform === "youtube-create" ? 2800 : 3200, "script");
+        " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para YouTube Create, NÃO descreva aparência, roupas, cor, espécie, idade ou características físicas dos personagens; NÃO invente tais descrições. Use SOMENTE name e attachedImage para identificar cada personagem da cena, escrevendo em inglês: References: Image 1 = [first character name]; Image 2 = [second character name]; Image 3 = [third character name, only if present]. Use only the actual attached-image order. Do not include file names or character appearance descriptions. Respeite a ordem do elenco recebido e preserve as ações e falas originais. As imagens anexadas pelo usuário definem a aparência. Não presuma associação automática por nome de arquivo. Para outras plataformas, mantenha as fichas completas. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas. Para Flow, use contexto vizinho apenas para conservar estado inicial/final, sem encenar acontecimentos futuros; explicite ação filmável, relação espacial, câmera e luz. A referência anexada prevalece sobre estilo genérico. Não presuma elementos @ cadastrados. Associe as falas literais ao falante e à ordem exata.",
+        { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster,
+          continuity: platform === "google-flow" && record(body.continuity) ? {previousEnd:clean(body.continuity.previousEnd,500),nextStart:clean(body.continuity.nextStart,1000)} : undefined },
+        platform === "youtube-create" ? 2800 : 3200);
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
+      if (!verifyPromptDialogue(result.text,scene.dialogue)) throw new Error("prompt_dialogue_mismatch");
       return json({ prompt: { scene: sceneNumber, platform, text: result.text.trim() } }, 200, origin);
     }
     if (body.action === "prompts") {
@@ -567,15 +578,17 @@ Deno.serve(async (request) => {
       const script = normalizeScript(body.script);
       const rule = RULES[platform];
       const styleRule = characterStyleRule(body.characterStyle);
-      const result = await gemini(
+      const result = await storyText("creative",
         "Você transforma roteiros APROVADOS em prompts de geração de vídeo, sem mudar o enredo, personagem ou fala. Responda APENAS JSON com prompts de cena 1 a " + script.scenes.length + ": {prompts:[{scene:1,text:'...'},...]}. Um prompt por cena, mesma ordem. Preservar a ficha dos personagens em cada cena, voz, função e aparência. Indicar fala em português brasileiro. Alvo máximo de caracteres por prompt: " + rule.target + ". Limite absoluto: " + rule.maximum + ". Plataforma: " + rule.name + ". Duração: " + rule.duration + ". " + rule.notes + " Tipo visual: " + styleRule + ". Nunca exponha links privados. As falas são literais, não reescreva nem traduza. Não invente recursos incompatíveis.",
         { platform, script, characterStyle: body.characterStyle }, PROMPTS_MAX_TOKENS);
-      return json({ prompts: normalizePrompts(result, platform, script.scenes.length) }, 200, origin);
+      const prompts = normalizePrompts(result, platform, script.scenes.length);
+      if (prompts.some((p,i)=>!verifyPromptDialogue(p.text,script.scenes[i].dialogue))) throw new Error("prompt_dialogue_mismatch");
+      return json({ prompts }, 200, origin);
     }
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_error";
-    const acceptable = new Set(["director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
+    const acceptable = new Set(["character_visual_unverified","prompt_dialogue_mismatch","story_providers_exhausted","story_provider_request_failed","story_provider_invalid_response","story_provider_output_truncated","director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
     return json({ error: acceptable.has(code) ? code : "generation_failed" }, code === "gemini_not_configured" || code === "gemini_service_unavailable" || code === "gemini_timeout" ? 503 : 502, origin);
   }
 });
