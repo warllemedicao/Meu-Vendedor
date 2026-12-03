@@ -1181,3 +1181,9 @@ A rolagem carrega mais recibos do catálogo privado conforme o usuário avança.
 ## 2026-12-03 — Continuação pelo Chrome do PC
 
 A interface responde à rolagem consumindo primeiro o catálogo salvo. A extensão 1.1.0 permite solicitar páginas adicionais quando houver cursor da Central. Para validar com a conta do titular, publicar a função do catálogo e depois a interface. Usar a versão atualizada da extensão e conferir no Supabase o aparecimento dos anúncios em páginas seguintes.
+
+
+## 2026-12-03 — Mercado Livre PC: reserva de catálogo
+- Branch `fix/mercado-livre-pc-prefetch-20261203`; commit de código `a94b36bc8ec1b3d4032ca725d355e10814f030e4`.
+- Escopo: somente MercadoLivreWorkspace, reserva de 48 cards no desktop, até quatro tentativas por avanço visual, preservação da ordem e atualização de dados por ID. Sem mudanças no Modal, extensão instalada, links, Shopee, Histórias, Edge Function ou schema.
+- Reutiliza paginação assinada e persistência existente; SQL possui upsert por conexão e source_id. Produção e testes reais ainda não validados; não publicar sem regressão aprovada. Próximo passo: validar rolagem, persistência, preços, sessão e links no PC.

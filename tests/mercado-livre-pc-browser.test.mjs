@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {requestCatalogBrowser} from "../src/components/marketplace/mercado-livre/catalog-browser.ts";
+import {requestCatalogBrowser, desktopPaginationAvailable} from "../src/components/marketplace/mercado-livre/catalog-browser.ts";
 
 const body = {action: "generate_link", source_id: "MLB12345678"};
 const job = {id: crypto.randomUUID(), action: body.action, value: "https://www.mercadolivre.com.br/p/MLB12345678"};
@@ -97,4 +97,18 @@ test("a continuation never switches to Modal or an old Chrome extension", async 
     {action: "catalog_page", cursor: "server-cursor"});
   assert.equal(response.status, 409);
   assert.deepEqual(fetches, []);
+});
+
+
+test("prefetch is enabled only for a desktop with pagination capability", async () => {
+  const previous = globalThis.window;
+  try {
+    for (const [reply, expected] of [[undefined, false], [{ready: true, protocol: 1}, false], [{ready: true, protocol: 1, pagination: true}, true]]) {
+      globalThis.window = {setTimeout, clearTimeout, chrome: {runtime: {sendMessage(id, message, callback) {callback(reply);}}}};
+      assert.equal(await desktopPaginationAvailable(), expected);
+    }
+  } finally {
+    if (previous) globalThis.window = previous;
+    else delete globalThis.window;
+  }
 });
