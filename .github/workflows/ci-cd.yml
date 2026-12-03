@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - fix/ml-scroll-normal-20261203
   workflow_dispatch:
     inputs:
       frontend_only:
