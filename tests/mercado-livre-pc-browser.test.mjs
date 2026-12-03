@@ -6,7 +6,7 @@ const body = {action: "generate_link", source_id: "MLB12345678"};
 const job = {id: crypto.randomUUID(), action: body.action, value: "https://www.mercadolivre.com.br/p/MLB12345678"};
 const base = "https://test.invalid";
 
-async function usingBrowser(t, exchange, handler) {
+async function usingBrowser(t, exchange, handler, action = body) {
   const fetches = [];
   const messages = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
@@ -27,7 +27,7 @@ async function usingBrowser(t, exchange, handler) {
   const previous = globalThis.window;
   globalThis.window = browser;
   try {
-    const response = await requestCatalogBrowser(base, "app-session", body, new AbortController().signal);
+    const response = await requestCatalogBrowser(base, "app-session", action, new AbortController().signal);
     return {response, fetches, messages};
   } finally {
     if (previous) globalThis.window = previous;
@@ -59,4 +59,42 @@ test("uses the PC exclusively and never sends the app session or proof to the ex
     {...job, type: "catalog_pc_start"},
     {type: "catalog_pc_status", id: job.id},
   ]);
+});
+
+test("continues through the capable desktop extension with a server-issued cursor", async (t) => {
+  const desktopJob = {id: crypto.randomUUID(), action: "catalog_page", value: "", offset: 48};
+  const payload = {action: "catalog_page", cursor: "server-cursor"};
+  const result = {status: "collected", products: [], next_offset: 72};
+  const trail = {
+    catalog_pc_ping: {ready: true, protocol: 1, pagination: true},
+    catalog_pc_start: {accepted: true},
+    catalog_pc_status: {result},
+  };
+  const {fetches, messages} = await usingBrowser(t, () => ({job: desktopJob, proof: "proof"}),
+    (type) => trail[type], payload);
+  assert.deepEqual(fetches, [
+    {...payload, action: "catalog_pc_begin", operation: "catalog_page"},
+    {...payload, action: "catalog_pc_complete", operation: "catalog_page", id: desktopJob.id, proof: "proof", result, offset: 48},
+  ]);
+  assert.deepEqual(messages[1], {...desktopJob, type: "catalog_pc_start"});
+});
+
+test("a newer desktop starts one page on refresh, while old readers retain refresh compatibility", async (t) => {
+  const desktopJob = {id: crypto.randomUUID(), action: "catalog_page", value: "", offset: 0};
+  const trail = {
+    catalog_pc_ping: {ready: true, protocol: 1, pagination: true},
+    catalog_pc_start: {accepted: true},
+    catalog_pc_status: {result: {status: "empty"}},
+  };
+  const {fetches} = await usingBrowser(t, () => ({job: desktopJob, proof: "proof"}),
+    (type) => trail[type], {action: "refresh_catalog"});
+  assert.deepEqual(fetches[0], {action: "catalog_pc_begin", operation: "catalog_page"});
+  assert.equal(fetches[1].offset, 0);
+});
+
+test("a continuation never switches to Modal or an old Chrome extension", async (t) => {
+  const {response, fetches} = await usingBrowser(t, () => ({}), () => ({ready: true, protocol: 1}),
+    {action: "catalog_page", cursor: "server-cursor"});
+  assert.equal(response.status, 409);
+  assert.deepEqual(fetches, []);
 });

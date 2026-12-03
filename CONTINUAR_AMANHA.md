@@ -1177,3 +1177,7 @@ O PR da extensão local também remove os dois controles separados do catálogo.
 ## 2026-12-03 — Validação da extensão e da rolagem
 
 A rolagem carrega mais recibos do catálogo privado conforme o usuário avança. O teste controlado no tamanho de celular cobriu 180 produtos e a mudança de página do Supabase. Publicar pelo PR e confirmar, com o Chrome do titular autenticado e a aba Produtos em Mercado Livre, o horário do novo lote e o número de anúncios gravados. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
+
+## 2026-12-03 — Continuação pelo Chrome do PC
+
+A interface responde à rolagem consumindo primeiro o catálogo salvo. A extensão 1.1.0 permite solicitar páginas adicionais quando houver cursor da Central. Para validar com a conta do titular, publicar a função do catálogo e depois a interface. Usar a versão atualizada da extensão e conferir no Supabase o aparecimento dos anúncios em páginas seguintes.

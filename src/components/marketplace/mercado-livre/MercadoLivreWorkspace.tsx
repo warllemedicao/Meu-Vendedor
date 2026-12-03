@@ -49,10 +49,13 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [limit, setLimit] = useState(pageSize);
   const [olderCursor, setOlderCursor] = useState<ReceiptCursor | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [centralCursor, setCentralCursor] = useState<string | null>();
   const [paginationFailed, setPaginationFailed] = useState(false);
   const paginationStarted = useRef(false);
+  const centralPagingStarted = useRef(false);
   const paginationPending = useRef(false);
   const loadMoreAnchor = useRef<HTMLDivElement>(null);
+  const lastAutomaticCentralCount = useRef<number | null>(null);
   const generation = useRef(false);
   const catalogVisit = useRef<CatalogVisit | null>(null);
   const handledRefreshRequest = useRef(refreshRequest);
@@ -105,12 +108,17 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         if (controller.signal.aborted) return;
         if (isCatalogRestricted(response.status, result?.code)) {
           visit.restricted = true;
+          setCentralCursor(null);
           setRefreshNotice("A atualização da Central foi pausada. Mostrando os produtos salvos.");
           return;
         }
         if (result?.code === "pc_central_unavailable" && typeof result.error === "string") {
           setRefreshNotice(result.error);
           return;
+        }
+        if (response.ok && (typeof result?.next_cursor === "string" || result?.next_cursor === null)) {
+          const cursor = result.next_cursor;
+          setCentralCursor((previous) => centralPagingStarted.current ? previous : cursor);
         }
         if (!response.ok || !result?.stored) {
           setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
@@ -197,7 +205,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     return local && mergeCatalogProducts(savedResults, local);
   }, [products, query, savedResults]);
   const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
-  const hasMore = Boolean(filtered && (filtered.length > limit || (!query.trim() && olderCursor)));
+  const needsCentral = Boolean(filtered && filtered.length <= limit && !query.trim() && !olderCursor && centralCursor);
+  const hasMore = Boolean(filtered && (filtered.length > limit || (!query.trim() && olderCursor) || needsCentral));
 
   const loadMore = useCallback(async () => {
     if (filtered && filtered.length > limit) {
@@ -206,12 +215,47 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
     const visit = catalogVisit.current;
     const client = getSupabase();
-    if (query.trim() || !olderCursor || !visit || visit.signal.aborted || !client || paginationPending.current) return;
+    if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
+    if (!olderCursor && (visit.restricted || generation.current || visit.done)) return;
     paginationStarted.current = true;
     paginationPending.current = true;
     setLoadingOlder(true);
     setPaginationFailed(false);
     try {
+      if (!olderCursor && centralCursor) {
+        centralPagingStarted.current = true;
+        generation.current = true;
+        try {
+          const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+          const session = await client.auth.getSession();
+          if (visit.signal.aborted) return;
+          if (!base || session.error || session.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
+          const response = await requestCatalogBrowser(base, session.data.session.access_token,
+            {action: "catalog_page", cursor: centralCursor},
+            AbortSignal.any([visit.signal, AbortSignal.timeout(100_000)]));
+          const result = await response.json().catch(() => null);
+          if (visit.signal.aborted) return;
+          if (isCatalogRestricted(response.status, result?.code)) {
+            visit.restricted = true;
+            setCentralCursor(null);
+            setRefreshNotice("A atualização da Central foi pausada. Mostrando os produtos salvos.");
+            return;
+          }
+          if (result?.code === "pc_pagination_unavailable") {
+            setCentralCursor(null);
+            setRefreshNotice(result.error);
+            return;
+          }
+          if (!response.ok) throw new Error("A próxima página da Central está indisponível.");
+          setCentralCursor(typeof result?.next_cursor === "string" ? result.next_cursor : null);
+          const page = catalogProducts(result);
+          setProducts((current) => mergeCatalogProducts(current ?? [], page));
+        } finally {
+          generation.current = false;
+        }
+        return;
+      }
+      if (!olderCursor) return;
       const {source_fetched_at: fetchedAt, source_id: sourceId} = olderCursor;
       const {data, error} = await client.from("vitrine_private_catalog_receipts")
         .select("source_fetched_at,source_id,product")
@@ -229,19 +273,47 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       paginationPending.current = false;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
-  }, [filtered, limit, olderCursor, query]);
+  }, [centralCursor, filtered, limit, olderCursor, query, userId]);
 
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
     if (!anchor || !hasMore || loadingOlder || paginationFailed || typeof IntersectionObserver === "undefined") return;
+    let nearEnd = false;
+    let lastScroll = window.scrollY;
+    let scrolledDown = false;
+    const loadFromScroll = () => {
+      if (!nearEnd || !scrolledDown || document.visibilityState !== "visible" ||
+        catalogVisit.current?.done || generation.current || lastAutomaticCentralCount.current === filtered?.length) return;
+      lastAutomaticCentralCount.current = filtered?.length ?? 0;
+      observer.disconnect();
+      void loadMore();
+    };
+    const onScroll = () => {
+      scrolledDown = window.scrollY > lastScroll;
+      lastScroll = window.scrollY;
+      loadFromScroll();
+    };
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || document.visibilityState !== "visible") return;
+      nearEnd = entry.isIntersecting;
+      if (!nearEnd) {
+        if (needsCentral) lastAutomaticCentralCount.current = null;
+        return;
+      }
+      if (needsCentral) {
+        loadFromScroll();
+        return;
+      }
+      if (document.visibilityState !== "visible") return;
       observer.disconnect();
       void loadMore();
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
-    return () => observer.disconnect();
-  }, [hasMore, loadMore, loadingOlder, paginationFailed]);
+    if (needsCentral) window.addEventListener("scroll", onScroll, {passive: true});
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed]);
 
   useEffect(() => {
     const client = getSupabase();
@@ -275,7 +347,10 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           AbortSignal.any([controller.signal, visit.signal, AbortSignal.timeout(100_000)]));
         const payload = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
-        if (isCatalogRestricted(response.status, payload?.code)) visit.restricted = true;
+        if (isCatalogRestricted(response.status, payload?.code)) {
+          visit.restricted = true;
+          setCentralCursor(null);
+        }
         if (!response.ok) {
           setNotice(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
           return;
@@ -343,7 +418,10 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         {action: "generate_link", source_id: sourceId},
         visit ? AbortSignal.any([visit.signal, timeout]) : timeout);
       const data = await response.json().catch(() => null);
-      if (visit && isCatalogRestricted(response.status, data?.code)) visit.restricted = true;
+      if (visit && isCatalogRestricted(response.status, data?.code)) {
+        visit.restricted = true;
+        setCentralCursor(null);
+      }
       if (!response.ok || typeof data?.affiliate_url !== "string") {
         throw new Error(typeof data?.error === "string" ? data.error : "Não foi possível gerar o link de afiliado.");
       }
