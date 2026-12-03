@@ -10,6 +10,8 @@ import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
 const receiptBatchSize = 144;
+const desktopReserve = 48;
+const desktopPrefetchBudget = 4;
 const refreshIntervalMs = 60_000;
 
 type ReceiptCursor = {source_fetched_at: string; source_id: string};
@@ -51,6 +53,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [centralCursor, setCentralCursor] = useState<string | null>();
   const [paginationFailed, setPaginationFailed] = useState(false);
+  const [desktopReady, setDesktopReady] = useState(false);
+  const desktopReadyRef = useRef(false);
+  const prefetchBudget = useRef({limit: 0, attempts: 0});
   const paginationStarted = useRef(false);
   const centralPagingStarted = useRef(false);
   const paginationPending = useRef(false);
@@ -66,6 +71,13 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const visit: CatalogVisit = {done: null, signal: controller.signal, restricted: false, refresh};
     let lastRefresh = 0;
     const browserSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
+
+    void desktopCatalogAvailable().then((available) => {
+      if (!controller.signal.aborted) {
+        desktopReadyRef.current = available;
+        setDesktopReady(available);
+      }
+    });
 
     async function loadSaved() {
       if (!client) return;
@@ -85,9 +97,15 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         (snapshot) => Array.isArray(snapshot.products) ? snapshot.products : [],
       )});
       const refreshed = mergeCatalogProducts(current, historical);
-      setProducts((previous) => (paginationStarted.current || receipts.error) && refreshed.length
-        ? mergeCatalogProducts(refreshed, previous ?? [])
-        : refreshed);
+      setProducts((previous) => {
+        if (desktopReadyRef.current && previous?.length) {
+          const latest = new Map(mergeCatalogProducts(refreshed, previous).map(product => [product.id, product]));
+          const ordered = previous.map(product => { const value = latest.get(product.id) ?? product; latest.delete(product.id); return value; });
+          return [...ordered, ...latest.values()];
+        }
+        return (paginationStarted.current || receipts.error) && refreshed.length
+          ? mergeCatalogProducts(refreshed, previous ?? []) : refreshed;
+      });
       setFailed(false);
     }
 
@@ -131,7 +149,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
 
     function refresh() {
-      if (visit.done || generation.current || controller.signal.aborted || document.visibilityState !== "visible") return;
+      if (visit.done || generation.current || (desktopReadyRef.current && paginationPending.current) || controller.signal.aborted || document.visibilityState !== "visible") return;
       lastRefresh = Date.now();
       if (!visit.restricted) setRefreshing(true);
       visit.done = refreshCatalog().catch(() => {
@@ -208,15 +226,16 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const needsCentral = Boolean(filtered && filtered.length <= limit && !query.trim() && !olderCursor && centralCursor);
   const hasMore = Boolean(filtered && (filtered.length > limit || (!query.trim() && olderCursor) || needsCentral));
 
-  const loadMore = useCallback(async () => {
-    if (filtered && filtered.length > limit) {
+  const loadMore = useCallback(async (prefetch = false) => {
+    if (!prefetch && filtered && filtered.length > limit) {
       setLimit(limit + pageSize);
       return;
     }
     const visit = catalogVisit.current;
     const client = getSupabase();
     if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
-    if (!olderCursor && (visit.restricted || generation.current || visit.done)) return;
+    if ((!olderCursor || prefetch) && (visit.restricted || generation.current || visit.done)) return;
+    if (prefetch && (!desktopReadyRef.current || document.visibilityState !== "visible")) return;
     paginationStarted.current = true;
     paginationPending.current = true;
     setLoadingOlder(true);
@@ -249,7 +268,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           if (!response.ok) throw new Error("A próxima página da Central está indisponível.");
           setCentralCursor(typeof result?.next_cursor === "string" ? result.next_cursor : null);
           const page = catalogProducts(result);
-          setProducts((current) => mergeCatalogProducts(current ?? [], page));
+          setProducts((current) => {
+            const existing = current ?? [];
+            const latest = new Map(mergeCatalogProducts(page, existing).map(product => [product.id, product]));
+            const ordered = existing.map(product => { const value = latest.get(product.id) ?? product; latest.delete(product.id); return value; });
+            return [...ordered, ...latest.values()];
+          });
         } finally {
           generation.current = false;
         }
@@ -275,9 +299,27 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
   }, [centralCursor, filtered, limit, olderCursor, query, userId]);
 
+  // Desktop only: maintain a bounded reserve without advancing the visible page.
+  useEffect(() => {
+    if (!desktopReady || !filtered || query.trim() || refreshing || loadingOlder || paginationFailed ||
+        searching || searchingSaved || generating !== null || (!olderCursor && !centralCursor) ||
+        filtered.length - limit >= desktopReserve) return;
+    if (prefetchBudget.current.limit !== limit) prefetchBudget.current = {limit, attempts: 0};
+    if (prefetchBudget.current.attempts >= desktopPrefetchBudget) return;
+    const timer = window.setTimeout(() => {
+      const visit = catalogVisit.current;
+      if (!visit || visit.done || visit.restricted || visit.signal.aborted || generation.current ||
+          paginationPending.current || document.visibilityState !== "visible") return;
+      prefetchBudget.current.attempts += 1;
+      void loadMore(true);
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [desktopReady, filtered, limit, query, refreshing, loadingOlder, paginationFailed, searching,
+      searchingSaved, generating, olderCursor, centralCursor, loadMore]);
+
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
-    if (!anchor || !hasMore || loadingOlder || paginationFailed || typeof IntersectionObserver === "undefined") return;
+    if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || paginationFailed || typeof IntersectionObserver === "undefined") return;
     let nearEnd = false;
     let lastScroll = window.scrollY;
     let scrolledDown = false;
@@ -313,7 +355,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       observer.disconnect();
       window.removeEventListener("scroll", onScroll);
     };
-  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed]);
+  }, [filtered?.length, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed, desktopReady, limit]);
 
   useEffect(() => {
     const client = getSupabase();
@@ -496,7 +538,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
             ))}
           </div>
           {hasMore && <div ref={loadMoreAnchor}>
-            {loadingOlder ? <p role="status" className="text-sm text-muted">Carregando mais produtos…</p>
+            {loadingOlder && !(desktopReady && filtered && filtered.length > limit) ? <p role="status" className="text-sm text-muted">Carregando mais produtos…</p>
               : <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => void loadMore()}>
                   {paginationFailed ? "Tentar carregar mais produtos" : "Mostrar mais produtos"}
                 </button>}
