@@ -23,15 +23,11 @@ export function ProductsWorkspace() {
     <nav className="flex flex-wrap gap-2" aria-label="Catálogos de produtos">
       <button className="rounded-lg border border-border px-3 py-2 text-sm aria-pressed:bg-accent-soft"
         aria-pressed={!showMercadoLivre} onClick={() => setShowMercadoLivre(false)}>Explorar produtos</button>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm aria-pressed:bg-accent-soft"
-          aria-pressed={showMercadoLivre} onClick={() => {
-            if (showMercadoLivre) setMercadoLivreRefresh((current) => current + 1);
-            else setShowMercadoLivre(true);
-          }}>Mercado Livre</button>
-        {showMercadoLivre && user && <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm"
-          onClick={() => setMercadoLivreRefresh((current) => current + 1)}>Atualizar catálogo</button>}
-      </div>
+      <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm aria-pressed:bg-accent-soft"
+        aria-pressed={showMercadoLivre} onClick={() => {
+          if (showMercadoLivre) setMercadoLivreRefresh((current) => current + 1);
+          else setShowMercadoLivre(true);
+        }}>Mercado Livre</button>
     </nav>
     {showMercadoLivre && <MercadoLivreWorkspace refreshRequest={mercadoLivreRefresh} />}
     <section hidden={showMercadoLivre} aria-label="Produtos da vitrine pública">

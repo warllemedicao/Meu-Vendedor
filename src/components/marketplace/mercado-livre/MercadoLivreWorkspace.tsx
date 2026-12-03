@@ -36,7 +36,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [savedQuery, setSavedQuery] = useState<{term: string} | null>(null);
   const [savedResults, setSavedResults] = useState<ReturnType<typeof catalogProducts>>([]);
   const [searchingSaved, setSearchingSaved] = useState(false);
-  const [remoteResults, setRemoteResults] = useState<ReturnType<typeof catalogProducts> | null>(null);
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [refreshNotice, setRefreshNotice] = useState("");
@@ -174,12 +173,11 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [notice, setNotice] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
   const filtered = useMemo(() => {
-    if (remoteResults) return remoteResults;
     const term = query.trim().toLocaleLowerCase("pt-BR");
     const local = products?.filter((product) => product.id.toLowerCase() === term.replace("-", "") ||
       product.title.toLocaleLowerCase("pt-BR").includes(term));
     return local && mergeCatalogProducts(savedResults, local);
-  }, [products, query, remoteResults, savedResults]);
+  }, [products, query, savedResults]);
   const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
 
   useEffect(() => {
@@ -198,7 +196,37 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         .abortSignal(AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]));
       if (controller.signal.aborted) return;
       if (error) throw error;
-      setSavedResults(catalogProducts({products: data.map((row) => row.product)}));
+      const saved = catalogProducts({products: data.map((row) => row.product)});
+      setSavedResults(saved);
+      const visit = catalogVisit.current;
+      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      if (saved.length || generation.current || !visit || visit.restricted || !base) return;
+
+      generation.current = true;
+      setSearching(true);
+      try {
+        await visit.done;
+        if (controller.signal.aborted || visit.signal.aborted || visit.restricted) return;
+        const response = await requestCatalogBrowser(base, session.data.session.access_token,
+          {action: "search_catalog", query: savedQuery.term},
+          AbortSignal.any([controller.signal, visit.signal, AbortSignal.timeout(100_000)]));
+        const payload = await response.json().catch(() => null);
+        if (controller.signal.aborted) return;
+        if (isCatalogRestricted(response.status, payload?.code)) visit.restricted = true;
+        if (!response.ok) {
+          setNotice(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
+          return;
+        }
+        const found = catalogProducts(payload);
+        setSavedResults(found);
+        setProducts((current) => mergeCatalogProducts(found, current ?? []));
+        setFailed(false);
+      } catch {
+        if (!controller.signal.aborted) setNotice("A pesquisa da Central está indisponível.");
+      } finally {
+        generation.current = false;
+        if (!visit.signal.aborted) setSearching(false);
+      }
     })().catch(() => {
       if (!controller.signal.aborted) setNotice("A busca no Supabase está indisponível. Mostrando os resultados já carregados.");
     }).finally(() => {
@@ -230,43 +258,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     })();
     return () => controller.abort();
   }, [userId, visible]);
-
-  async function searchCentral() {
-    if (generation.current || catalogVisit.current?.done || !query.trim()) return;
-    const visit = catalogVisit.current;
-    if (visit?.restricted) {
-      setNotice("A atualização da Central foi pausada nesta visita.");
-      return;
-    }
-    generation.current = true;
-    setSearching(true);
-    setNotice("");
-    try {
-      const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const session = await getSupabase()?.auth.getSession();
-      if (!base || session?.error || session?.data.session?.user.id !== userId) {
-        throw new Error("Entre no Meu Vendedor para pesquisar na Central de Afiliados.");
-      }
-      const timeout = AbortSignal.timeout(100_000);
-      const response = await requestCatalogBrowser(base, session.data.session.access_token,
-        {action: "search_catalog", query: query.trim()},
-        visit ? AbortSignal.any([visit.signal, timeout]) : timeout);
-      const payload = await response.json().catch(() => null);
-      if (visit && isCatalogRestricted(response.status, payload?.code)) visit.restricted = true;
-      if (!response.ok) throw new Error(typeof payload?.error === "string" ? payload.error : "A pesquisa da Central está indisponível.");
-      const found = catalogProducts(payload);
-      setProducts((current) => mergeCatalogProducts(found, current ?? []));
-      const foundById = new Set(found.map((product) => product.id));
-      setRemoteResults(mergeCatalogProducts(found, (products ?? []).filter((product) => foundById.has(product.id))));
-      setFailed(false);
-      setLimit(pageSize);
-    } catch (error) {
-      setNotice(error instanceof Error && error.name === "Error" ? error.message : "A pesquisa da Central está indisponível.");
-    } finally {
-      generation.current = false;
-      setSearching(false);
-    }
-  }
 
   async function generateLink(sourceId: string) {
     if (generation.current) return;
@@ -331,9 +322,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
         event.preventDefault();
         const term = query.trim();
-        setRemoteResults(null);
-        if (term) {
+        if (term && !searchingSaved && generating === null) {
           setNotice("");
+          setLimit(pageSize);
           setSearchingSaved(true);
           setSavedQuery({term});
         }
@@ -346,14 +337,11 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
               setSavedQuery(null);
               setSavedResults([]);
               setSearchingSaved(false);
-              setRemoteResults(null);
               setLimit(pageSize);
             }} />
         </label>
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          disabled={!query.trim() || searchingSaved || searching}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
-        <button type="button" onClick={() => void searchCentral()} className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
-          disabled={!query.trim() || refreshing || searching || generating !== null}>{searching ? "Consultando a Central…" : "Buscar na Central"}</button>
+          disabled={!query.trim() || searchingSaved || generating !== null}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
       {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>

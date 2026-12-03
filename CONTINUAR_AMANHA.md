@@ -1169,3 +1169,7 @@ No Chromium, com respostas controladas, foram verificados abertura, minuto segui
 ## 2026-12-03 — Aceite da extensão local do Mercado Livre
 
 O ZIP da `extensao_pc` pode ser instalado em Chrome com **Carregar sem compactação**. Após disponibilizar a versão compatível, validar uma sessão de afiliado do titular no mesmo perfil do Chrome. Conferir uma atualização com produto real gravado, leitura no celular a partir do catálogo salvo e retorno ao Modal quando a extensão local estiver ausente.
+
+## 2026-12-03 — Controles do catálogo Mercado Livre
+
+O PR da extensão local também remove os dois controles separados do catálogo. A atualização usa a aba Mercado Livre e o intervalo de 60 segundos com a página visível. O botão Pesquisar integra a consulta do Supabase com a Central. A publicação da interface e a comprovação de uma coleta real com o Chrome do titular continuam pendentes. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)

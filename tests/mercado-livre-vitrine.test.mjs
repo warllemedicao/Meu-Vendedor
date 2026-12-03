@@ -81,7 +81,10 @@ test("workspace contains only catalog and keeps private catalog sharing", async 
   assert.match(workspace, /clearInterval\(refreshTimer\)/);
   assert.doesNotMatch(workspace, /Atualizar catálogo/);
   const products = readFileSync(new URL("../src/components/marketplace/ProductsWorkspace.tsx", import.meta.url), "utf8");
-  assert.match(products, /Mercado Livre<\/button>[\s\S]*Atualizar catálogo<\/button>[\s\S]*<\/nav>/);
+  assert.doesNotMatch(products, /Atualizar catálogo/);
+  assert.match(products, /if \(showMercadoLivre\) setMercadoLivreRefresh[\s\S]*Mercado Livre<\/button>/);
+  assert.doesNotMatch(workspace, /Buscar na Central/);
+  assert.match(workspace, /if \(saved.length \|\|[\s\S]*?action: "search_catalog", query: savedQuery.term/);
   assert.match(workspace, /grid-cols-2/);
   assert.match(workspace, /pageshow/);
   assert.match(workspace, /<MercadoLivreProductCard/);
