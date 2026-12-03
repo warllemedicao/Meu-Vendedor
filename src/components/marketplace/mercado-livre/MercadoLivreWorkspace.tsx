@@ -62,6 +62,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const loadMoreAnchor = useRef<HTMLDivElement>(null);
   const consumedCentralCursors = useRef(new Set<string>());
   const generation = useRef(false);
+  const linkRequested = useRef(false);
+  const remotePageOperation = useRef<Promise<void> | null>(null);
   const pageOperation = useRef<Promise<void> | null>(null);
   const catalogVisit = useRef<CatalogVisit | null>(null);
   const handledRefreshRequest = useRef(refreshRequest);
@@ -120,7 +122,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
       await loadSaved();
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (!base || controller.signal.aborted || visit.restricted || document.visibilityState !== "visible") return;
+      if (!base || controller.signal.aborted || visit.restricted || linkRequested.current || document.visibilityState !== "visible") return;
       setRefreshNotice("");
       try {
         const response = await requestCatalogBrowser(base, session.data.session.access_token,
@@ -153,7 +155,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
 
     function refresh() {
-      if (visit.done || generation.current || paginationPending.current || controller.signal.aborted || document.visibilityState !== "visible") return;
+      if (visit.done || generation.current || linkRequested.current || paginationPending.current || controller.signal.aborted || document.visibilityState !== "visible") return;
       lastRefresh = Date.now();
       if (!visit.restricted) setRefreshing(true);
       visit.done = refreshCatalog().catch(() => {
@@ -242,11 +244,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const visit = catalogVisit.current;
     const client = getSupabase();
     if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
-    if (!olderCursor && (prefetch || visit.done || visit.restricted || generation.current)) return;
+    if (!olderCursor && (prefetch || visit.done || visit.restricted || generation.current || linkRequested.current)) return;
     paginationStarted.current = true;
     paginationPending.current = true;
     let finishPage: (() => void) | undefined;
     pageOperation.current = new Promise<void>((resolve) => { finishPage = resolve; });
+    if (!olderCursor) remotePageOperation.current = pageOperation.current;
     setLoadingOlder(true);
     setPaginationFailed(false);
     try {
@@ -318,6 +321,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       paginationPending.current = false;
       finishPage?.();
       pageOperation.current = null;
+      remotePageOperation.current = null;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
   }, [centralCursor, filtered, limit, olderCursor, query, userId]);
@@ -334,7 +338,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const bufferedPage = Boolean(filtered && filtered.length > limit);
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
-    if (!anchor || !bufferedPage || !visiblePage || typeof IntersectionObserver === "undefined") return;
+    const canReadSaved = Boolean(olderCursor && !loadingOlder && savedPageFailures <= savedPageRetryLimit);
+    if (!anchor || (!bufferedPage && !canReadSaved) || !visiblePage || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting && document.visibilityState === "visible") {
         observer.disconnect();
@@ -343,7 +348,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
     return () => observer.disconnect();
-  }, [bufferedPage, visiblePage, loadMore]);
+  }, [bufferedPage, visiblePage, loadMore, olderCursor, loadingOlder, savedPageFailures]);
 
   useEffect(() => {
     const client = getSupabase();
@@ -366,7 +371,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const visit = catalogVisit.current;
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (desktopReadyRef.current && pageOperation.current) await pageOperation.current;
-      if (saved.length || controller.signal.aborted || generation.current || !visit || visit.restricted || !base) return;
+      if (saved.length || controller.signal.aborted || generation.current || linkRequested.current || !visit || visit.restricted || !base) return;
 
       generation.current = true;
       setSearching(true);
@@ -428,18 +433,19 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }, [userId, visible]);
 
   async function generateLink(sourceId: string) {
-    if (desktopReadyRef.current && pageOperation.current) {
-      setGenerating(sourceId);
-      await pageOperation.current;
-      setGenerating(null);
-    }
-    if (generation.current || catalogVisit.current?.signal.aborted) return;
-    generation.current = true;
+    if (linkRequested.current || catalogVisit.current?.signal.aborted) return;
+    linkRequested.current = true;
     setGenerating(sourceId);
     setNotice("");
+    let ownsGeneration = false;
     try {
       const visit = catalogVisit.current;
+      // A local database read never holds the browser. Let only an active remote page finish.
+      await remotePageOperation.current;
       await visit?.done;
+      if (generation.current) throw new Error("Outra operação da Central está em andamento. Tente novamente.");
+      generation.current = true;
+      ownsGeneration = true;
       if (visit?.signal.aborted) return;
       if (visit?.restricted) throw new Error("O Mercado Livre restringiu a operação nesta sessão.");
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -467,7 +473,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     } catch (error) {
       setNotice(error instanceof Error && error.name === "Error" ? error.message : "Não foi possível gerar o link de afiliado.");
     } finally {
-      generation.current = false;
+      if (ownsGeneration) generation.current = false;
+      linkRequested.current = false;
       setGenerating(null);
     }
   }
