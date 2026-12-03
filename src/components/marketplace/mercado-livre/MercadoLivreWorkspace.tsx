@@ -224,6 +224,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }, [refreshRequest]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
+  const linkConnection = useRef<string | null>(null);
   const [notice, setNotice] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
   const filtered = useMemo(() => {
@@ -419,14 +420,25 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const { data: connection, error } = await client.from("vitrine_private_connections")
         .select("id,updated_at").eq("marketplace", "mercado_livre").eq("status", "manual_confirmed")
         .abortSignal(controller.signal).maybeSingle();
-      if (controller.signal.aborted || error || !connection) return;
+      if (controller.signal.aborted || error) return;
+      if (!connection) {
+        linkConnection.current = null;
+        setLinks(new Map());
+        return;
+      }
+      const connectionKey = connection.id + ":" + connection.updated_at;
+      if (linkConnection.current !== connectionKey) {
+        linkConnection.current = connectionKey;
+        setLinks(new Map());
+      }
       const batches = Array.from({ length: Math.ceil(visible.length / 50) }, (_, index) =>
         visible.slice(index * 50, (index + 1) * 50).map((product) => product.id));
       const results = await Promise.all(batches.map((ids) => client.from("vitrine_private_product_links")
         .select("source_id,affiliate_url").eq("connection_id", connection.id)
         .gte("updated_at", connection.updated_at).in("source_id", ids).abortSignal(controller.signal)));
       if (!controller.signal.aborted) {
-        setLinks(privateAffiliateLinks(results.flatMap(({ data, error }) => error || !data ? [] : data)));
+        const fresh = privateAffiliateLinks(results.flatMap(({ data, error }) => error || !data ? [] : data));
+        setLinks((current) => new Map([...current, ...fresh]));
       }
     })();
     return () => controller.abort();
@@ -526,7 +538,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
           disabled={!query.trim() || searchingSaved || generating !== null}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
-      <a className="inline-block text-sm underline" href="https://www.mercadolivre.com.br/" target="_blank" rel="noopener noreferrer">
+      <a className="inline-block text-sm underline" href={query.trim() ? "https://lista.mercadolivre.com.br/" + encodeURIComponent(query.trim()) : "https://www.mercadolivre.com.br/"} target="_blank" rel="noopener noreferrer">
         Buscar no Mercado Livre
       </a>
       {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
