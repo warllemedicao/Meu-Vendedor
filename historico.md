@@ -2939,3 +2939,7 @@ Removidos os botões Atualizar catálogo e Buscar na Central. A coleta continua 
 ## 2026-12-03 — Catálogo Mercado Livre com rolagem automática
 
 O catálogo mostra mais 24 cards ao aproximar-se do fim. Após os 144 recibos iniciais, a interface busca mais recibos do vínculo por data e identificador do anúncio, sem repetir produtos. A atualização da Central continua na entrada e a cada 60 segundos com a aba visível. No teste do Chromium com viewport móvel, 180 produtos simulados foram exibidos em sequência, com uma consulta adicional ao Supabase. Em teste separado, a extensão do PC devolveu 48 produtos simulados em duas páginas e respeitou HTTP 429. Os testes de tipos, lint dos arquivos alterados e catálogo passaram. A coleta real depende da sessão de afiliado no Chrome do titular. [PR de integração](https://github.com/warllemedicao/Meu-Vendedor/pull/41)
+
+## 2026-12-03 — Próximas páginas da Central pela rolagem
+
+Quando a rolagem chega ao fim dos produtos salvos, a interface pode pedir a próxima página à extensão do PC 1.1.0. O backend assina o cursor para o vínculo autenticado e guarda cada lote antes de devolver a próxima posição. A rolagem só envia uma operação de cada vez e interrompe a coleta ao receber restrição. O teste integrado com o build estático e Chromium percorreu três páginas e mostrou 72 anúncios simulados, inclusive o fim da lista quando o cursor deixou de avançar.

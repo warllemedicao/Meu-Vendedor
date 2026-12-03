@@ -3,6 +3,7 @@ const extensionId = "ccnhieaanjejflfpfkmpnbpmcfeiljjl";
 type ExtensionReply = {
   ready?: boolean;
   protocol?: number;
+  pagination?: boolean;
   accepted?: boolean;
   expired?: boolean;
   result?: unknown;
@@ -15,6 +16,7 @@ type ChromeRuntime = {
 
 type CatalogAction =
   | {action: "refresh_catalog"}
+  | {action: "catalog_page"; cursor: string}
   | {action: "search_catalog"; query: string}
   | {action: "generate_link"; source_id: string};
 
@@ -35,9 +37,13 @@ function contactExtension(message: object, timeout = 900): Promise<ExtensionRepl
   });
 }
 
-export async function desktopCatalogAvailable() {
+async function desktopCatalog() {
   const response = await contactExtension({type: "catalog_pc_ping"});
-  return response?.ready === true && response.protocol === 1;
+  return response?.ready === true && response.protocol === 1 ? response : undefined;
+}
+
+export async function desktopCatalogAvailable() {
+  return Boolean(await desktopCatalog());
 }
 
 export async function requestCatalogBrowser(
@@ -55,8 +61,13 @@ export async function requestCatalogBrowser(
     });
   }
 
-  if (!await desktopCatalogAvailable()) return request(payload);
-  const operation = payload.action;
+  const desktop = await desktopCatalog();
+  if (payload.action === "catalog_page" && !desktop?.pagination) {
+    return Response.json({error: "Atualize a extensão do Chrome para continuar pela Central.", code: "pc_pagination_unavailable"},
+      {status: 409});
+  }
+  if (!desktop) return request(payload);
+  const operation = payload.action === "refresh_catalog" && desktop.pagination ? "catalog_page" : payload.action;
   const begin = await request({...payload, action: "catalog_pc_begin", operation});
   if (!begin.ok) return begin;
   const permission = await begin.clone().json();
@@ -84,5 +95,6 @@ export async function requestCatalogBrowser(
     throw new Error("O Chrome não confirmou o recebimento. Aguarde antes de tentar novamente.");
   }
 
-  return request({...payload, action: "catalog_pc_complete", operation, id: job.id, proof, result});
+  return request({...payload, action: "catalog_pc_complete", operation, id: job.id, proof, result,
+    ...(operation === "catalog_page" ? {offset: job.offset} : {})});
 }
