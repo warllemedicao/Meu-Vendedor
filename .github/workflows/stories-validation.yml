@@ -5,6 +5,7 @@ on:
       - feat/historias-gemini-studio
       - feat/historias-editorial-completo
       - feat/historias-wizard-interface
+      - feat/historias-qualidade-multiprovedor
       - main
     paths:
       - "src/components/stories/**"

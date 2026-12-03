@@ -8,14 +8,17 @@ const studio = read("src/components/stories/StoriesStudio.tsx");
 const workflow = read("src/lib/stories/workflow.ts");
 const schema = read("supabase/migrations/20261119061633_stories_studio.sql");
 
-test("Histórias uses Gemini exclusively for themes, scripts and optional prompts", () => {
+test("Histórias keeps Gemini isolated for themes and enables configured text providers", () => {
   assert.match(edge, /const TOPICS_MODEL = "gemini-3[.]5-flash-lite"/);
   assert.match(edge, /const SCRIPT_MODEL = "gemini-3[.]5-flash-lite"/);
   assert.match(edge, /HIST_TEMA_GEMINI_API_KEY/);
   assert.match(edge, /HIST_ROTEIRO_GEMINI_API_KEY/);
   assert.match(edge, /purpose === "script" \? "HIST_ROTEIRO_GEMINI_API_KEY" : "HIST_TEMA_GEMINI_API_KEY"/);
-  assert.doesNotMatch(edge, /openrouter/i);
-  assert.doesNotMatch(studio, /openrouter/i);
+  const providers = read("supabase/functions/story-studio/_shared/providers.ts");
+  assert.match(providers, /HIST_ROTEIRO__OPENROUTER/);
+  assert.match(providers, /HIST_ROTEIRO_GROQ_API_KEY/);
+  assert.match(providers, /openrouter\/free/);
+  assert.doesNotMatch(studio, /HIST_ROTEIRO__OPENROUTER|HIST_ROTEIRO_GROQ_API_KEY/);
   assert.doesNotMatch(edge, /Deno[.]env[.]get\("GEMINI_API_KEY"\)|Deno[.]env[.]get\("GOOGLE_API_KEY"\)/);
 });
 
@@ -38,7 +41,7 @@ test("story block supports variable-size blocks for six/eight/twelve scene scrip
 });
 
 test("Gemini structured schema retains speaker, cast, setting and action", () => {
-  for (const token of ["characterSchema", "dialogueSchema", "sceneSchema",
+  for (const token of ["dialogueSchema", "sceneSchema",
     "title", "setting", "action", "characters", "dialogue", "transition"]) assert.ok(edge.includes(token));
   assert.match(edge, /responseMimeType: "application\/json"/);
   assert.match(edge, /thinkingLevel: "LOW"/);

@@ -94,7 +94,7 @@ test("creating an additional Gemini script requires a separate explicit confirma
   assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
   assert.match(code, /window\.confirm\("Criar uma nova versão do roteiro\?/);
   assert.match(code, /void generateScript\(t, true\)/);
-  assert.match(code, /Nova versão \(Gemini\)/);
+  assert.match(code, /Nova versão \(IA\)/);
 });
 
 test("dialogue editing retains raw whitespace and checks incomplete lines before saving", () => {
@@ -158,7 +158,7 @@ test("every completed scene supports separate video provider, prompt and downloa
   assert.doesNotMatch(code, />Salvar prompt<\/button>/);
   assert.doesNotMatch(code, /Baixar prompt [.]txt/);
   assert.match(code, /downloadReference\(char\.referenceImagePath!/);
-  assert.match(code, /Gerar bloco a partir da cena \{s\.number\} · Gemini/);
+  assert.match(code, /Gerar bloco a partir da cena \{s\.number\} · IA/);
   assert.match(code, /Falha ao consultar prompt anterior. Nenhum crédito de IA foi utilizado/);
 });
 
@@ -196,7 +196,7 @@ test("advanced generation section contains no incomplete legacy Flash-Lite butto
 
 test("saved prompts can be reused or explicitly regenerated with Gemini", () => {
   assert.match(code, /if \(existing\?\.prompt && useGemini\)/);
-  assert.match(code, /window\.confirm\("Já existe um prompt salvo nesta cena\. Gerar uma nova versão com Gemini\?/);
+  assert.match(code, /window\.confirm\("Já existe um prompt salvo nesta cena\. Gerar uma nova versão com IA\?/);
   assert.match(code, /Prompt salvo recuperado sem gastar créditos de IA/);
   assert.match(code, /setSceneWorkbenchStep\("prompt"\)/);
 });
@@ -248,7 +248,7 @@ test("prompt stage stays compact with visual providers and two explicit generati
   assert.match(code, /aria-pressed=\{chosenPlatform === item\.value\}/);
   assert.match(code, /"\/stories\/tools\/" \+ item\.value \+ "\.svg"/);
   assert.match(code, /Gerar prompt sem IA/);
-  assert.match(code, /Gerar prompt com Gemini/);
+  assert.match(code, /Gerar prompt com IA/);
   assert.match(code, /\{scenePromptText\.trim\(\) && <>/);
   assert.match(code, /sceneWorkbenchStep !== "prompt" && <nav/);
   assert.doesNotMatch(code, /Outras opções e imagens para baixar/);

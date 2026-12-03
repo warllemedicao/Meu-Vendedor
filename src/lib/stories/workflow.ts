@@ -83,10 +83,10 @@ export const PLATFORM_GUIDES: Record<StoryPlatform, {
     reminder: "900 caracteres confirmados pelo YouTube; contamos unidades UTF-16 sem presumir normalização. Vídeos aceitam vários idiomas; imagens Nano Banana exigem inglês ou hindi.",
   },
   "google-flow": {
-    name: "Google Flow", targetChars: 300, absoluteChars: 1600,
+    name: "Google Flow", targetChars: 750, absoluteChars: 1600,
     duration: "Omni Flash 1.2: até 10s em modos compatíveis; Veo 3.1 Lite: 4, 6 ou 8s",
-    workflow: "Use instruções de identidade no Agente; prompt de cena curto, elementos @ cadastrados e frames configurados no Flow.",
-    reminder: "Meta editorial de 30 palavras para cenas simples, não limite oficial. Falas exatas podem exigir mais; 1.600 caracteres é teto interno.",
+    workflow: "Associe imagens por ordem real, preserve identidade, ação, cenário e falas; o Flow recebe referências anexadas.",
+    reminder: "Meta editorial flexível, não limite oficial. Ação e falas exatas têm prioridade; 1.600 caracteres é teto interno.",
   },
   dreamina: {
     name: "Dreamina", targetChars: 650, absoluteChars: 1200,
@@ -115,12 +115,6 @@ export function countStoryPromptCharacters(text: string): number {
 }
 function cleanStoryText(value: string): string {
   return value.trim().replace(/\s+/g, " ");
-}
-function storyWords(value: string): number {
-  return cleanStoryText(value).split(/\s+/).filter(Boolean).length;
-}
-function storyAssetName(value: string): string {
-  return value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 48) || "Personagem";
 }
 function pickStoryCandidate(platform: StoryPlatform, scene: StoryScene, texts: string[]): string {
   const cap = PLATFORM_GUIDES[platform].absoluteChars;
@@ -260,20 +254,18 @@ export function makeLocalPromptDrafts(
       text = clips[0].text;
       notice = clips.map(clip => clip.notice).filter(Boolean).join(" ");
     } else if (platform === "google-flow") {
-      const mentions = cast.map(ch => "@" + storyAssetName(ch.name)).join(" ");
-      const subject = mentions || cast.map(ch => ch.name).join(", ");
+      const subject = scene.characters.join(", ");
       const dialogue = speech ? speechDirection : "";
       const variants = [220, 130, 65].map(limit => [
         styleLine,
-        subject,
+        "Personagens: " + subject + ". Preserve a anatomia, cores, roupas e acessórios das imagens anexadas acima de qualquer estilo geral.",
         "Identidades das imagens aprovadas: " + identityLines(limit),
         "Ação do roteiro: " + action,
         "Ambiente do roteiro: " + setting,
         dialogue,
       ].filter(Boolean).join("\n"));
       text = pickStoryCandidate(platform, scene, variants);
-      notice = "No Flow, crie os personagens como Elementos/Ingredientes com os mesmos nomes das menções @. As menções não vinculam imagens automaticamente.";
-      if (storyWords(text) > 30) notice += " O prompt excede a meta editorial de 30 palavras porque mantém a ação e as falas; revise se desejar encurtar.";
+      notice = "O Flow recebe a associação real entre nomes e imagens anexadas; preserve a ordem do elenco. Não presuma elementos @ cadastrados.";
     } else {
       const labeledAction = cast.reduce((value, ch, i) =>
         value.replaceAll(ch.name, "Sujeito " + (i + 1)), action);

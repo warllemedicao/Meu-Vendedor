@@ -82,10 +82,11 @@ test("platform-specific target does not silently substitute Flow or Dreamina lim
 
 test("Flow puts persistent character identity in separate agent instructions", () => {
   const [prompt] = makeLocalPromptDrafts("google-flow", characters, [scene], "frutinhas");
-  assert.match(prompt.text, /@Limonada/);
-  assert.match(prompt.text, /@Morcegao/);
+  assert.match(prompt.text, /Limonada/);
+  assert.match(prompt.text, /Morcegão/);
+  assert.doesNotMatch(prompt.text, /@Limonada|@Morcegao/);
   assert.ok(countStoryPromptCharacters(prompt.text) <= PLATFORM_GUIDES["google-flow"].absoluteChars);
-  assert.match(prompt.notice || "", /não vinculam imagens automaticamente/);
+  assert.match(prompt.notice || "", /associação real/);
   const fruit = makeStoryFlowAgentInstructions(characters,"frutinhas");
   const people = makeStoryFlowAgentInstructions(characters,"pessoas_cabeca_fruta");
   assert.match(fruit, /Estilo visual:/);
