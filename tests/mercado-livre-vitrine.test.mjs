@@ -22,7 +22,7 @@ test("catalog deduplicates rows and keeps absent commercial data absent", () => 
   const item = { marketplace: "mercado_livre", source_id: "fixture", title: "Produto de teste", image_url: "https://mlstatic.com.example/photo", affiliate_url: "https://meli.la/fixture" };
   assert.deepEqual(catalogProducts({ products: [] }), []);
   assert.deepEqual(catalogProducts({ products: [null, item, item, { ...item, marketplace: "shopee" }] }),
-    [{ id: "fixture", title: "Produto de teste", imageUrl: null, productUrl: null, price: null, sold: "", originalPrice: null, discount: "", commission: "", rating: "" }]);
+    [{ id: "fixture", title: "Produto de teste", imageUrl: null, fallbackImageUrl: null, productUrl: null, price: null, sold: "", originalPrice: null, discount: "", commission: "", rating: "" }]);
   assert.deepEqual(catalogProducts({ products: [{ ...item, currency: "BRL", price: 51.25, sold_label: "+100 vendidos" }] })[0]?.price, 51.25);
 });
 
@@ -49,6 +49,19 @@ test("saved catalog keeps new prices, distinct historical offers and the latest 
   assert.deepEqual(merged.map(({title}) => title), ["Caderno", "Mochila"]);
   assert.equal(merged[0].price, 90);
   assert.equal(merged[0].imageUrl, image);
+});
+
+test("verified fallback photos are served only for the corresponding product identifier", async () => {
+  const { existsSync } = await import("node:fs");
+  const description = {marketplace: "mercado_livre", title: "Creatina Soldiers 500g", image_url: "https://http2.mlstatic.com/collected.webp"};
+  const [known, unknown] = catalogProducts({products: [
+    {...description, source_id: "MLB2794699684", product_id: "MLB18725308"},
+    {...description, source_id: "MLB1234567890", product_id: "MLB99999999"},
+  ]});
+  assert.equal(known.imageUrl, description.image_url);
+  assert.equal(known.fallbackImageUrl, "/mercado-livre/fotos/MLB18725308.webp");
+  assert.ok(existsSync(new URL("../public" + known.fallbackImageUrl, import.meta.url)));
+  assert.equal(unknown.fallbackImageUrl, null);
 });
 
 

@@ -17,15 +17,16 @@ type Props = {
 };
 
 export function MercadoLivreProductCard({ product, affiliateUrl, generating, refreshing, generationBusy, onGenerate, onShare }: Props) {
-  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<string[]>([]);
+  const imageUrl = [product.imageUrl, product.fallbackImageUrl].find((url) => url && !failedImages.includes(url));
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
   const actionClass = "mt-auto inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:bg-accent-soft sm:text-sm";
 
   return <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
     <div className="relative aspect-square bg-surface-muted">
-      {product.imageUrl && product.imageUrl !== failedImage
-        ? <Image src={product.imageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" unoptimized className="object-contain p-1.5"
-          onError={() => setFailedImage(product.imageUrl)} />
+      {imageUrl
+        ? <Image key={imageUrl} src={imageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" unoptimized className="object-contain p-1.5"
+          onError={() => setFailedImages((current) => [...current, imageUrl])} />
         : <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted">Imagem indisponível</div>}
     </div>
     <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">

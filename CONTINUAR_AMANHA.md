@@ -1143,3 +1143,7 @@ Ao abrir Produtos → Mercado Livre, a interface lê as três atualizações pri
 ## 03/12/2026 — catálogo acumulado e pesquisa Mercado Livre
 
 A aba reúne os anúncios privados da tabela permanente e das três últimas atualizações, mantendo dados comerciais recentes e reaproveitando a imagem validada do mesmo anúncio quando disponível no histórico. O botão Pesquisar consulta os produtos já armazenados por título ou ID. Buscar na Central continua sendo uma ação independente. A consulta ao Supabase confirmou 36 anúncios distintos elegíveis entre as duas fontes. Apenas um registro tem URL de imagem, e o JPEG local correspondente ao cartão PlayStation respondeu HTTP 200. Testes do catálogo verificaram deduplicação, conservação da foto e atualização do preço.
+
+## 03/12/2026 — fotos recuperadas do catálogo Mercado Livre
+
+A foto da extensão continua sendo a primeira opção. Quando ela falta ou falha ao carregar, o card tenta um arquivo estático do mesmo anúncio ou produto, associado pelo identificador. Foram confirmadas 14 fotos novas com fabricantes e lojas públicas por modelo, cor, tamanho ou sabor, conforme o produto. Somadas ao cartão PlayStation, há 15 referências para 36 anúncios. Os arquivos são servidos no domínio do Meu Vendedor. Nenhuma escrita no Supabase foi necessária.

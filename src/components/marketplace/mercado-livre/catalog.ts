@@ -1,5 +1,23 @@
 const label = (value: unknown) => typeof value === "string" ? value.trim().slice(0, 300) : "";
 
+const verifiedPhotos = new Map([
+  ["MLB18725308", "/mercado-livre/fotos/MLB18725308.webp"],
+  ["MLB19506691", "/mercado-livre/fotos/MLB19506691.webp"],
+  ["MLB19605864", "/mercado-livre/fotos/MLB19605864.webp"],
+  ["MLB24741981", "/mercado-livre/fotos/MLB24741981.webp"],
+  ["MLB25371983", "/mercado-livre/fotos/MLB25371983.webp"],
+  ["MLB40183187", "/mercado-livre/fotos/MLB40183187.webp"],
+  ["MLB40367994", "/mercado-livre/fotos/MLB40367994.webp"],
+  ["MLB44748387", "/mercado-livre/fotos/MLB44748387.webp"],
+  ["MLB50196683", "/mercado-livre/playstation-300.jpg"],
+  ["MLB5249237701", "/mercado-livre/fotos/MLB5249237701.webp"],
+  ["MLB54961455", "/mercado-livre/fotos/MLB54961455.webp"],
+  ["MLB58885190", "/mercado-livre/fotos/MLB58885190.webp"],
+  ["MLB64883205", "/mercado-livre/fotos/MLB64883205.webp"],
+  ["MLB79391617", "/mercado-livre/fotos/MLB79391617.webp"],
+  ["MLB84366653", "/mercado-livre/fotos/MLB84366653.webp"],
+]);
+
 export function catalogProducts(payload: unknown) {
   if (!payload || typeof payload !== "object" || !("products" in payload) || !Array.isArray(payload.products)) {
     throw new Error("Catálogo indisponível.");
@@ -12,9 +30,10 @@ export function catalogProducts(payload: unknown) {
         seen.has(product.source_id) || typeof product.title !== "string" || !product.title.trim()) return [];
     seen.add(product.source_id);
     const image = typeof product.image_url === "string" ? URL.parse(product.image_url) : null;
-    const marketplaceImage = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
+    const imageUrl = image && image.protocol === "https:" && !image.username && !image.password && !image.port &&
       (image.hostname === "mlstatic.com" || image.hostname.endsWith(".mlstatic.com")) ? image.href : null;
-    const imageUrl = marketplaceImage ?? (product.product_id === "MLB50196683" ? "/mercado-livre/playstation-300.jpg" : null);
+    const fallbackImageUrl = (typeof product.product_id === "string" ? verifiedPhotos.get(product.product_id) : undefined)
+      ?? verifiedPhotos.get(product.source_id) ?? null;
     const originalUrl = typeof product.product_url === "string" ? URL.parse(product.product_url) : null;
     const productUrl = originalUrl && originalUrl.protocol === "https:" && !originalUrl.username && !originalUrl.password && !originalUrl.port &&
       (originalUrl.hostname === "mercadolivre.com.br" || originalUrl.hostname.endsWith(".mercadolivre.com.br")) ? originalUrl.href : null;
@@ -24,6 +43,7 @@ export function catalogProducts(payload: unknown) {
       id: product.source_id,
       title: product.title,
       imageUrl,
+      fallbackImageUrl,
       productUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
       sold: label(product.sold_label),
@@ -42,7 +62,11 @@ export function mergeCatalogProducts(current: CatalogProduct[], saved: CatalogPr
   for (const product of saved) {
     const latest = products.get(product.id);
     if (!latest) products.set(product.id, product);
-    else if (!latest.imageUrl && product.imageUrl) products.set(product.id, { ...latest, imageUrl: product.imageUrl });
+    else products.set(product.id, {
+      ...latest,
+      imageUrl: latest.imageUrl ?? product.imageUrl,
+      fallbackImageUrl: latest.fallbackImageUrl ?? product.fallbackImageUrl,
+    });
   }
   return [...products.values()];
 }

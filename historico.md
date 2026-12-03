@@ -2888,3 +2888,24 @@ Ao abrir Produtos → Mercado Livre, a interface lê as três atualizações pri
 ## 03/12/2026 — catálogo acumulado e pesquisa Mercado Livre
 
 A aba reúne os anúncios privados da tabela permanente e das três últimas atualizações, mantendo dados comerciais recentes e reaproveitando a imagem validada do mesmo anúncio quando disponível no histórico. O botão Pesquisar consulta os produtos já armazenados por título ou ID. Buscar na Central continua sendo uma ação independente. A consulta ao Supabase confirmou 36 anúncios distintos elegíveis entre as duas fontes. Apenas um registro tem URL de imagem, e o JPEG local correspondente ao cartão PlayStation respondeu HTTP 200. Testes do catálogo verificaram deduplicação, conservação da foto e atualização do preço.
+
+## 03/12/2026 — fotos recuperadas do catálogo Mercado Livre
+
+A foto da extensão continua sendo a primeira opção. Quando ela falta ou falha ao carregar, o card tenta um arquivo estático do mesmo anúncio ou produto, associado pelo identificador. Foram confirmadas 14 fotos novas com fabricantes e lojas públicas por modelo, cor, tamanho ou sabor, conforme o produto. Somadas ao cartão PlayStation, há 15 referências para 36 anúncios. Os arquivos são servidos no domínio do Meu Vendedor. Nenhuma escrita no Supabase foi necessária.
+
+| Identificador | Produto e origem |
+| --- | --- |
+| MLB18725308 | Creatina 500 g, [Soldiers Nutrition](https://soldiersnutrition.com.br/products/creatina-monohidratada-100-pura-importada-soldiers-nutrition-tamanho-500g) |
+| MLB19506691 | Pure Creatine sem sabor 300 g, [Netshoes](https://clube.netshoes.com.br/p/creatina-100-pura-monoidratada-300g-dark-lab-sem%2Bsabor-LWF-0050-289) |
+| MLB19605864 | Máscara Nutri-Enrich 500 ml, [Loja Wella](https://loja.wella.com.br/invigo-nutri-enrich-mascara-enrichmask/p?skuId=145) |
+| MLB24741981 | PLA Velvet Voolt3D bege caucasiano 1 kg, [Oficina dos Bits](https://www.oficinadosbits.com.br/produto/filamento-para-impressora-3d-pla-bege-caucasiano-velvet-1kg-1-75mm-voolt3d-pl-cc-ve-1/) |
+| MLB25371983 | Lavadora Compacta 1500 PSI, [Kärcher](https://loja.karcher.com.br/lavadora-de-alta-pressao-karcher-compacta/p) |
+| MLB40183187 | Whey Dark Lab Cookies & Cream 1 kg, [Netshoes](https://www.netshoes.com.br/p/whey-protein-concentrado-1kg-dark-lab-cookies%2B%2Bcream-LWF-0401-E00) |
+| MLB40367994 | Whey Dark Lab banana 1 kg, [Magazine Luiza](https://www.magazineluiza.com.br/whey-protein-concentrado-1kg-dark-lab/p/bbafj40ff4/sa/wpcc/) |
+| MLB44748387 | Kit Champion dourado CH40142B, [Magazine Luiza](https://www.magazineluiza.com.br/relogio-feminino-champion-digital-espelhado-dourado-ch40142b/p/cgfedcg3b1/re/rgfe/) |
+| MLB5249237701 | Espelho Mirano Berlim oval 100 × 40 cm, [Baixou](https://baixou.io/oferta/espelho-oval-mirano-berlim-100x40-cm-lapidado-por-r-8690) |
+| MLB54961455 | Galaxy A17 5G preto 256 GB e 8 GB RAM, [Agaval](https://www.agaval.com/samsung-galaxy-a17-5g-de-256gb-8gb-ram---negro-281402/p) |
+| MLB58885190 | Creatina Hardcore morango 350 g, [Centauro](https://www.centauro.com.br/creatina-integral-hardcore-morango-350g-9973FF.html) |
+| MLB64883205 | Aparelho Ryo Maresia 10 peças, [Oxford](https://www.oxfordporcelanas.com.br/aparelho-de-jantar-e-lanche-10-pecas-ryo-maresia/p) |
+| MLB79391617 | Ar TCL BreezeIN frio 12.000 BTU 220 V, [Fujioka](https://www.fujiokadistribuidor.com.br/ar-condicionado-split-hw-inverter-12000-btuh-frio-tcl-breezein-ai-com-filtro-6x1-funcao-brisa-wifi-220vbranco/p) |
+| MLB84366653 | PLA Dourado Ultra V-Silk 1 kg, [Boreal 3D](https://boreal3d.com.br/produtos/filamento-pla-dourado-ultra-v-silk-1-kg-ctofi/) |
