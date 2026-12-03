@@ -20,6 +20,8 @@ export function MercadoLivreProductCard({ product, affiliateUrl, generating, ref
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const imageUrl = [product.imageUrl, product.fallbackImageUrl].find((url) => url && !failedImages.includes(url));
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
+  const officialProductUrl = product.productUrl && /\/up\/MLBU[0-9]+\/?$/.test(new URL(product.productUrl).pathname)
+    ? product.productUrl : null;
   const actionClass = "mt-auto inline-flex min-h-10 items-center justify-center rounded-lg border border-border px-2 py-2 text-center text-xs font-semibold hover:bg-accent-soft sm:text-sm";
 
   return <article className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface">
@@ -40,7 +42,9 @@ export function MercadoLivreProductCard({ product, affiliateUrl, generating, ref
       </div>
       {affiliateUrl
         ? <button type="button" className={actionClass} onClick={() => void onShare(product.title, affiliateUrl)}>Compartilhar</button>
-        : product.productUrl && <button type="button" className={actionClass} disabled={generationBusy} aria-busy={generating}
+        : officialProductUrl
+          ? <a className={actionClass} href={officialProductUrl} target="_blank" rel="noopener noreferrer">Abrir anúncio no Mercado Livre</a>
+          : product.productUrl && <button type="button" className={actionClass} disabled={generationBusy} aria-busy={generating}
           onClick={() => void onGenerate(product.id)}>{generating
             ? (refreshing ? "Aguardando atualização…" : "Gerando link…")
             : "Gerar link de afiliado"}</button>}

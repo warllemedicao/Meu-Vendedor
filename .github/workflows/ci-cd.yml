@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/ml-scroll-normal-20261203
+      - fix/mercado-livre-catalogo-salvo
   workflow_dispatch:
     inputs:
       frontend_only:

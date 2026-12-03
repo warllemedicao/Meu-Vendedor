@@ -1,3 +1,16 @@
+## 03/12/2026 — Validação da Edge v14 e anúncios com URL de produto de usuário
+
+- Edge `vitrine-private-catalog` v14 publicada seletivamente. Link salvo tem prioridade sobre recibo ausente. Recibo ausente responde 404 e endereço incompleto responde 422 com mensagem específica.
+- O Chrome confirmou 18 imagens do CDN nos primeiros 24 cards. No Supabase, 18 dos 235 anúncios ativos tinham imagem e nenhum dos 217 restantes tinha foto confirmada em snapshot histórico. A função de gravação já preservava as fotos.
+- O link salvo do ventilador Britânia reapareceu. A lavadora Soarfly devolveu a mensagem de endereço incompleto em cerca de 2,2 segundos, sem gerar link. A lavadora e o copo térmico têm URL oficial `/up/MLBU…` e não têm ID de catálogo nos recibos. O card passa a oferecer a página oficial para esse formato quando não há link salvo. A geração direta no site depende da confirmação do anúncio e da elegibilidade.
+
+## 03/12/2026 — Mercado Livre: reserva do catálogo salvo e preservação de fotos
+
+- No Chrome autenticado, o site publicado mostrou 21 fotos indisponíveis nos primeiros 24 cards. A rolagem avançou para 48 cards, com 45 fotos indisponíveis, e o app exibiu aviso de que a Central não retornou atualização. A Central exibiu fotos do CDN e links com ID de catálogo no caminho e ID de anúncio em `wid`.
+- O pré-carregamento de 48 resultados agora usa somente os recibos privados já armazenados e independe da extensão PC. O sentinela revela os resultados em lotes de 24 mesmo durante a atualização da Central. Falhas na leitura salva admitem duas novas tentativas automáticas e depois uma tentativa manual. O caminho existente para solicitar outra página da Central fica explícito ao final da reserva.
+- Os resultados da pesquisa da Central ficam na busca. A busca geral abre o Mercado Livre em outra aba, onde se aplica o fluxo oficial de compartilhamento para anúncios elegíveis. Integração nativa de busca geral depende de fonte autorizada.
+- Em validação local, 469 testes passaram, lint retornou zero erros, tipos da Edge passaram e a exportação estática terminou com credenciais fictícias. As mudanças aguardam a validação da nova extensão no Chrome real antes da publicação.
+
 Warning: truncated output (original token count: 121961)
 Total output lines: 2957
 

@@ -10,8 +10,8 @@ import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
 const receiptBatchSize = 144;
-const desktopReserve = 48;
-const desktopPrefetchBudget = 4;
+const savedReserve = pageSize * 2;
+const savedPageRetryLimit = 2;
 const refreshIntervalMs = 60_000;
 
 type ReceiptCursor = {source_fetched_at: string; source_id: string};
@@ -54,15 +54,16 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [centralCursor, setCentralCursor] = useState<string | null>();
   const [paginationFailed, setPaginationFailed] = useState(false);
   const [visiblePage, setVisiblePage] = useState(true);
-  const [desktopReady, setDesktopReady] = useState(false);
+  const [savedPageFailures, setSavedPageFailures] = useState(0);
   const desktopReadyRef = useRef(false);
-  const prefetchBudget = useRef({limit: 0, attempts: 0});
   const paginationStarted = useRef(false);
   const centralPagingStarted = useRef(false);
   const paginationPending = useRef(false);
   const loadMoreAnchor = useRef<HTMLDivElement>(null);
   const consumedCentralCursors = useRef(new Set<string>());
   const generation = useRef(false);
+  const linkRequested = useRef(false);
+  const remotePageOperation = useRef<Promise<void> | null>(null);
   const pageOperation = useRef<Promise<void> | null>(null);
   const catalogVisit = useRef<CatalogVisit | null>(null);
   const handledRefreshRequest = useRef(refreshRequest);
@@ -78,7 +79,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       void desktopPaginationAvailable(userId).then((available) => {
         if (!controller.signal.aborted) {
           desktopReadyRef.current = available;
-          setDesktopReady(available);
         }
       });
     }
@@ -122,7 +122,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
       await loadSaved();
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (!base || controller.signal.aborted || visit.restricted || document.visibilityState !== "visible") return;
+      if (!base || controller.signal.aborted || visit.restricted || linkRequested.current || document.visibilityState !== "visible") return;
       setRefreshNotice("");
       try {
         const response = await requestCatalogBrowser(base, session.data.session.access_token,
@@ -155,7 +155,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
 
     function refresh() {
-      if (visit.done || generation.current || paginationPending.current || controller.signal.aborted || document.visibilityState !== "visible") return;
+      if (visit.done || generation.current || linkRequested.current || paginationPending.current || controller.signal.aborted || document.visibilityState !== "visible") return;
       lastRefresh = Date.now();
       if (!visit.restricted) setRefreshing(true);
       visit.done = refreshCatalog().catch(() => {
@@ -224,6 +224,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }, [refreshRequest]);
 
   const [links, setLinks] = useState(() => new Map<string, string>());
+  const linkConnection = useRef<string | null>(null);
   const [notice, setNotice] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
   const filtered = useMemo(() => {
@@ -244,12 +245,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const visit = catalogVisit.current;
     const client = getSupabase();
     if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
-    if (visit.done || ((!olderCursor || prefetch) && (visit.restricted || generation.current))) return;
-    if (prefetch && (!desktopReadyRef.current || document.visibilityState !== "visible")) return;
+    if (!olderCursor && (prefetch || visit.done || visit.restricted || generation.current || linkRequested.current)) return;
     paginationStarted.current = true;
     paginationPending.current = true;
     let finishPage: (() => void) | undefined;
     pageOperation.current = new Promise<void>((resolve) => { finishPage = resolve; });
+    if (!olderCursor) remotePageOperation.current = pageOperation.current;
     setLoadingOlder(true);
     setPaginationFailed(false);
     try {
@@ -276,10 +277,14 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
             setRefreshNotice(result.error);
           }
           if (!response.ok) throw new Error("A próxima página da Central está indisponível.");
-          consumedCentralCursors.current.add(centralCursor);
           const next = result?.next_cursor;
-          setCentralCursor(typeof next === "string" && next && !consumedCentralCursors.current.has(next) ? next : null);
+          if (next !== null && (typeof next !== "string" || !next || next === centralCursor || consumedCentralCursors.current.has(next))) {
+            setRefreshNotice("A Central repetiu a paginação ou não informou a próxima página. Os produtos salvos continuam disponíveis.");
+            throw new Error("Cursor inválido.");
+          }
           const page = catalogProducts(result);
+          consumedCentralCursors.current.add(centralCursor);
+          setCentralCursor(next);
           setProducts((current) => {
             const existing = current ?? [];
             const latest = new Map(mergeCatalogProducts(page, existing).map(product => [product.id, product]));
@@ -300,62 +305,51 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         .abortSignal(AbortSignal.any([visit.signal, AbortSignal.timeout(15_000)]));
       if (visit.signal.aborted) return;
       if (error) throw error;
-      setOlderCursor(nextReceiptCursor(data));
+      const next = nextReceiptCursor(data);
+      if (next?.source_id === sourceId && next.source_fetched_at === fetchedAt) {
+        throw new Error("O catálogo salvo repetiu a página.");
+      }
+      setOlderCursor(next);
+      setSavedPageFailures(0);
       const page = catalogProducts({products: data.slice(0, receiptBatchSize).map((row) => row.product)});
       setProducts((current) => mergeCatalogProducts(current ?? [], page));
     } catch {
-      if (!visit.signal.aborted) setPaginationFailed(true);
+      if (!visit.signal.aborted) {
+        if (olderCursor) setSavedPageFailures((failures) => failures + 1);
+        setPaginationFailed(true);
+      }
     } finally {
       paginationPending.current = false;
       finishPage?.();
       pageOperation.current = null;
+      remotePageOperation.current = null;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
   }, [centralCursor, filtered, limit, olderCursor, query, userId]);
 
-  // Desktop only: maintain a bounded reserve without advancing the visible page.
   useEffect(() => {
-    if (!visiblePage || !desktopReady || !filtered || query.trim() || refreshing || loadingOlder || paginationFailed ||
-        searching || searchingSaved || generating !== null || (!olderCursor && !centralCursor) ||
-        filtered.length - limit >= desktopReserve) return;
-    if (prefetchBudget.current.limit !== limit) prefetchBudget.current = {limit, attempts: 0};
-    if (prefetchBudget.current.attempts >= desktopPrefetchBudget) return;
+    if (!visiblePage || !filtered || query.trim() || loadingOlder || !olderCursor ||
+        filtered.length - limit >= savedReserve || savedPageFailures > savedPageRetryLimit) return;
     const timer = window.setTimeout(() => {
-      const visit = catalogVisit.current;
-      if (!visit || visit.done || visit.restricted || visit.signal.aborted || generation.current ||
-          paginationPending.current || document.visibilityState !== "visible") return;
-      prefetchBudget.current.attempts += 1;
-      void loadMore(true);
-    }, 900);
+      if (document.visibilityState === "visible") void loadMore(true);
+    }, savedPageFailures ? 1000 * savedPageFailures : 0);
     return () => window.clearTimeout(timer);
-  }, [visiblePage, desktopReady, filtered, limit, query, refreshing, loadingOlder, paginationFailed, searching,
-      searchingSaved, generating, olderCursor, centralCursor, loadMore]);
+  }, [visiblePage, filtered, limit, query, loadingOlder, olderCursor, savedPageFailures, loadMore]);
 
+  const bufferedPage = Boolean(filtered && filtered.length > limit);
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
-    if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || (paginationFailed && !(desktopReady && filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
-    if (refreshing || (needsCentral && generating !== null)) return;
-    let nearEnd = false;
-    let timer: number | undefined;
-    const cancel = () => window.clearTimeout(timer);
-    const schedule = () => {
-      cancel();
-      if (!nearEnd || document.visibilityState !== "visible") return;
-      timer = window.setTimeout(() => void loadMore(), needsCentral ? 900 : 0);
-    };
+    const canReadSaved = Boolean(olderCursor && !loadingOlder && savedPageFailures <= savedPageRetryLimit);
+    if (!anchor || (!bufferedPage && !canReadSaved) || !visiblePage || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
-      nearEnd = entry.isIntersecting;
-      schedule();
+      if (entry.isIntersecting && document.visibilityState === "visible") {
+        observer.disconnect();
+        void loadMore();
+      }
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      cancel();
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [filtered, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
-      desktopReady, limit, refreshing, generating]);
+    return () => observer.disconnect();
+  }, [bufferedPage, visiblePage, loadMore, olderCursor, loadingOlder, savedPageFailures]);
 
   useEffect(() => {
     const client = getSupabase();
@@ -378,7 +372,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const visit = catalogVisit.current;
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (desktopReadyRef.current && pageOperation.current) await pageOperation.current;
-      if (saved.length || controller.signal.aborted || generation.current || !visit || visit.restricted || !base) return;
+      if (saved.length || controller.signal.aborted || generation.current || linkRequested.current || !visit || visit.restricted || !base) return;
 
       generation.current = true;
       setSearching(true);
@@ -400,7 +394,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         }
         const found = catalogProducts(payload);
         setSavedResults(found);
-        setProducts((current) => mergeCatalogProducts(found, current ?? []));
         setFailed(false);
       } catch {
         if (!controller.signal.aborted) setNotice("A pesquisa da Central está indisponível.");
@@ -427,32 +420,66 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const { data: connection, error } = await client.from("vitrine_private_connections")
         .select("id,updated_at").eq("marketplace", "mercado_livre").eq("status", "manual_confirmed")
         .abortSignal(controller.signal).maybeSingle();
-      if (controller.signal.aborted || error || !connection) return;
+      if (controller.signal.aborted || error) return;
+      if (!connection) {
+        linkConnection.current = null;
+        setLinks(new Map());
+        return;
+      }
+      const connectionKey = connection.id + ":" + connection.updated_at;
+      if (linkConnection.current !== connectionKey) {
+        linkConnection.current = connectionKey;
+        setLinks(new Map());
+      }
       const batches = Array.from({ length: Math.ceil(visible.length / 50) }, (_, index) =>
         visible.slice(index * 50, (index + 1) * 50).map((product) => product.id));
       const results = await Promise.all(batches.map((ids) => client.from("vitrine_private_product_links")
         .select("source_id,affiliate_url").eq("connection_id", connection.id)
         .gte("updated_at", connection.updated_at).in("source_id", ids).abortSignal(controller.signal)));
       if (!controller.signal.aborted) {
-        setLinks(privateAffiliateLinks(results.flatMap(({ data, error }) => error || !data ? [] : data)));
+        const fresh = privateAffiliateLinks(results.flatMap(({ data, error }) => error || !data ? [] : data));
+        setLinks((current) => new Map([...current, ...fresh]));
       }
     })();
     return () => controller.abort();
   }, [userId, visible]);
 
   async function generateLink(sourceId: string) {
-    if (desktopReadyRef.current && pageOperation.current) {
-      setGenerating(sourceId);
-      await pageOperation.current;
-      setGenerating(null);
-    }
-    if (generation.current || catalogVisit.current?.signal.aborted) return;
-    generation.current = true;
+    if (linkRequested.current || catalogVisit.current?.signal.aborted) return;
+    linkRequested.current = true;
     setGenerating(sourceId);
     setNotice("");
+    let ownsGeneration = false;
     try {
       const visit = catalogVisit.current;
+      const client = getSupabase();
+      if (client) {
+        const signal = visit ? AbortSignal.any([visit.signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000);
+        const {data: connection} = await client.from("vitrine_private_connections")
+          .select("id,updated_at").eq("marketplace", "mercado_livre").eq("status", "manual_confirmed")
+          .abortSignal(signal).maybeSingle();
+        if (connection) {
+          const {data: existing} = await client.from("vitrine_private_product_links")
+            .select("source_id,affiliate_url").eq("connection_id", connection.id)
+            .eq("source_id", sourceId).gte("updated_at", connection.updated_at).abortSignal(signal).maybeSingle();
+          const saved = existing && privateAffiliateLinks([existing]).get(sourceId);
+          if (saved && !visit?.signal.aborted) {
+            const connectionKey = connection.id + ":" + connection.updated_at;
+            const sameConnection = linkConnection.current === connectionKey;
+            linkConnection.current = connectionKey;
+            setLinks((current) => new Map(sameConnection ? current : []).set(sourceId, saved));
+            setNotice("Link de afiliado disponível. Toque em Compartilhar.");
+            return;
+          }
+        }
+      }
+      if (visit?.signal.aborted) return;
+      // A local database read never holds the browser. Let only an active remote page finish.
+      await remotePageOperation.current;
       await visit?.done;
+      if (generation.current) throw new Error("Outra operação da Central está em andamento. Tente novamente.");
+      generation.current = true;
+      ownsGeneration = true;
       if (visit?.signal.aborted) return;
       if (visit?.restricted) throw new Error("O Mercado Livre restringiu a operação nesta sessão.");
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -480,7 +507,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     } catch (error) {
       setNotice(error instanceof Error && error.name === "Error" ? error.message : "Não foi possível gerar o link de afiliado.");
     } finally {
-      generation.current = false;
+      if (ownsGeneration) generation.current = false;
+      linkRequested.current = false;
       setGenerating(null);
     }
   }
@@ -532,6 +560,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
           disabled={!query.trim() || searchingSaved || generating !== null}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
+      <a className="inline-block text-sm underline" href={query.trim() ? "https://lista.mercadolivre.com.br/" + encodeURIComponent(query.trim()) : "https://www.mercadolivre.com.br/"} target="_blank" rel="noopener noreferrer">
+        Buscar no Mercado Livre
+      </a>
       {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
         : products.length === 0 && !filtered?.length && !query.trim() && !hasMore ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
@@ -544,7 +575,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
             ))}
           </div>
           {hasMore && <div ref={loadMoreAnchor}>
-            {loadingOlder && !(desktopReady && filtered && filtered.length > limit) ? <p role="status" className="text-sm text-muted">Carregando mais produtos…</p>
+            {loadingOlder && !bufferedPage ? <p role="status" className="text-sm text-muted">Carregando mais produtos…</p>
               : <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => void loadMore()}>
                   {paginationFailed ? "Tentar carregar mais produtos" : "Mostrar mais produtos"}
                 </button>}
