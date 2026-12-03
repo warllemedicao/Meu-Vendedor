@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { getSupabase } from "@/lib/supabase/client";
 import { catalogProducts, mergeCatalogProducts, privateAffiliateLinks } from "./catalog";
-import { desktopCatalogAvailable, requestCatalogBrowser } from "./catalog-browser";
+import { desktopCatalogAvailable, desktopPaginationAvailable, requestCatalogBrowser } from "./catalog-browser";
 import { MercadoLivreProductCard } from "./MercadoLivreProductCard";
 
 const pageSize = 24;
@@ -62,6 +62,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const loadMoreAnchor = useRef<HTMLDivElement>(null);
   const lastAutomaticCentralCount = useRef<number | null>(null);
   const generation = useRef(false);
+  const pageOperation = useRef<Promise<void> | null>(null);
   const catalogVisit = useRef<CatalogVisit | null>(null);
   const handledRefreshRequest = useRef(refreshRequest);
 
@@ -72,7 +73,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     let lastRefresh = 0;
     const browserSignal = () => AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)]);
 
-    void desktopCatalogAvailable().then((available) => {
+    void desktopPaginationAvailable().then((available) => {
       if (!controller.signal.aborted) {
         desktopReadyRef.current = available;
         setDesktopReady(available);
@@ -238,6 +239,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     if (prefetch && (!desktopReadyRef.current || document.visibilityState !== "visible")) return;
     paginationStarted.current = true;
     paginationPending.current = true;
+    let finishPage: (() => void) | undefined;
+    pageOperation.current = new Promise<void>((resolve) => { finishPage = resolve; });
     setLoadingOlder(true);
     setPaginationFailed(false);
     try {
@@ -295,6 +298,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       if (!visit.signal.aborted) setPaginationFailed(true);
     } finally {
       paginationPending.current = false;
+      finishPage?.();
+      pageOperation.current = null;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
   }, [centralCursor, filtered, limit, olderCursor, query, userId]);
@@ -319,7 +324,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
-    if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || paginationFailed || typeof IntersectionObserver === "undefined") return;
+    if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || (paginationFailed && !(desktopReady && filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
     let nearEnd = false;
     let lastScroll = window.scrollY;
     let scrolledDown = false;
@@ -377,7 +382,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       setSavedResults(saved);
       const visit = catalogVisit.current;
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      if (saved.length || generation.current || !visit || visit.restricted || !base) return;
+      if (desktopReadyRef.current && pageOperation.current) await pageOperation.current;
+      if (controller.signal.aborted || saved.length || generation.current || !visit || visit.restricted || !base) return;
 
       generation.current = true;
       setSearching(true);
@@ -440,7 +446,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }, [userId, visible]);
 
   async function generateLink(sourceId: string) {
-    if (generation.current) return;
+    if (desktopReadyRef.current && pageOperation.current) {
+      setGenerating(sourceId);
+      await pageOperation.current;
+      setGenerating(null);
+    }
+    if (generation.current || catalogVisit.current?.signal.aborted) return;
     generation.current = true;
     setGenerating(sourceId);
     setNotice("");
