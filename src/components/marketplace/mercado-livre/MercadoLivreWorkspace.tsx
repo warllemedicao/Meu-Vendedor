@@ -452,6 +452,28 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     let ownsGeneration = false;
     try {
       const visit = catalogVisit.current;
+      const client = getSupabase();
+      if (client) {
+        const signal = visit ? AbortSignal.any([visit.signal, AbortSignal.timeout(2000)]) : AbortSignal.timeout(2000);
+        const {data: connection} = await client.from("vitrine_private_connections")
+          .select("id,updated_at").eq("marketplace", "mercado_livre").eq("status", "manual_confirmed")
+          .abortSignal(signal).maybeSingle();
+        if (connection) {
+          const {data: existing} = await client.from("vitrine_private_product_links")
+            .select("source_id,affiliate_url").eq("connection_id", connection.id)
+            .eq("source_id", sourceId).gte("updated_at", connection.updated_at).abortSignal(signal).maybeSingle();
+          const saved = existing && privateAffiliateLinks([existing]).get(sourceId);
+          if (saved && !visit?.signal.aborted) {
+            const connectionKey = connection.id + ":" + connection.updated_at;
+            const sameConnection = linkConnection.current === connectionKey;
+            linkConnection.current = connectionKey;
+            setLinks((current) => new Map(sameConnection ? current : []).set(sourceId, saved));
+            setNotice("Link de afiliado disponível. Toque em Compartilhar.");
+            return;
+          }
+        }
+      }
+      if (visit?.signal.aborted) return;
       // A local database read never holds the browser. Let only an active remote page finish.
       await remotePageOperation.current;
       await visit?.done;
