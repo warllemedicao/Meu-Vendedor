@@ -383,7 +383,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const visit = catalogVisit.current;
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (desktopReadyRef.current && pageOperation.current) await pageOperation.current;
-      if (controller.signal.aborted || saved.length || generation.current || !visit || visit.restricted || !base) return;
+      if (saved.length || controller.signal.aborted || generation.current || !visit || visit.restricted || !base) return;
 
       generation.current = true;
       setSearching(true);
