@@ -108,8 +108,8 @@ test("dialogue editing retains raw whitespace and checks incomplete lines before
   assert.doesNotMatch(code, /value=\{s\.dialogue\.map\(d => d\.speaker \+ ": " \+ d\.text\)\.join\("\\n"\)\}/);
 });
 
-test("scene cast checkboxes allow choosing up to four original characters and adding their dialogue", () => {
-  const start = code.indexOf('>Personagens presentes nesta cena (até 4)');
+test("scene cast checkboxes allow choosing up to three original characters and adding their dialogue", () => {
+  const start = code.indexOf('>Personagens presentes nesta cena (até 3)');
   const end = code.indexOf('>Transição e ligação com a próxima cena', start);
   const field = code.slice(start, end);
   assert.ok(start > 0 && end > start);
