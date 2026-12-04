@@ -9,7 +9,7 @@ test("three source modes and original narrative persisted before adaptation",()=
   const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];
   assert.match(fn,/plan.sourceMode === "import" \? plan.source/);
   assert.ok(fn.indexOf("narrative_plan:plan")<fn.indexOf('invokeStory("adapt_story"'));
-  assert.match(fn,/approveLiteraryScript\(updated\)/);
+  assert.match(fn,/approveLiteraryScript\(working\)/);
   assert.doesNotMatch(fn,/directorAudit\(/);
   assert.match(fn,/result.validated!==true/);
 });
@@ -66,3 +66,5 @@ test("partial adaptation keeps accepted scenes and resumes only gaps",()=>{
   assert.match(ui,/Produzir a partir da cena/);
   assert.match(ui,/Próximo vídeo pendente/);
 });
+
+test("automatic continuation persists progress before retry and stops on stagnation",()=>{const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];assert.match(fn,/pass<3/);assert.match(fn,/ready\(working\)<=before/);assert.match(fn,/stopSceneQueue.current/);assert.ok(fn.indexOf("setProject(working)")<fn.indexOf("retomando automaticamente"));});
