@@ -1277,7 +1277,7 @@ export function StoriesStudio() {
         }
         saved++;
         setCastUploadQueue(queue => queue.filter(p => p.id !== item.id));
-        setSelectedCastIds(current => current.length < 4 ? [...current, data.id as string] : current);
+        setSelectedCastIds(current => current.includes(data.id as string) ? current : [...current, data.id as string]);
       }
       await loadCharacterLibrary();
       setMessage(saved + " imagem(ns) salva(s) na biblioteca. As descrições identificadas serão usadas nos roteiros e prompts; se o Gemini não analisar alguma foto, será usada a imagem de referência.");
@@ -1317,8 +1317,8 @@ export function StoriesStudio() {
   function selectedCastForStyle(style: StoryCharacterStyle): Character[] {
     const chosen = selectedCastIds.map(id => characterLibrary.find(entry => entry.id === id)).filter(
       (entry): entry is LibraryCharacter => Boolean(entry));
-    if (chosen.length < 1 || chosen.length > 4)
-      throw new Error("Selecione de 1 a 4 personagens salvos antes de gerar o roteiro.");
+    if (chosen.length < 1 || chosen.length !== selectedCastIds.length)
+      throw new Error("Selecione personagens salvos antes de gerar o roteiro.");
     // Saved character identity is independent of the selected story genre or visual style.
     if (new Set(chosen.map(entry => castDisplayName(entry.name).toLocaleLowerCase("pt-BR"))).size !== chosen.length)
       throw new Error("Os personagens selecionados precisam ter nomes diferentes.");
@@ -1368,7 +1368,7 @@ export function StoriesStudio() {
   function toggleCastMember(id: string) {
     setSelectedCastIds(current => current.includes(id)
       ? current.filter(value => value !== id)
-      : current.length < 4 ? [...current, id] : current);
+      : [...current, id]);
   }
   async function generateScript(topic: Topic, createNewVersion = false, sourceMode: StorySourceMode = "theme", sourceOverride?: string) {
     // Guard immediately: React state updates do not prevent very fast double clicks.
@@ -1855,8 +1855,8 @@ export function StoriesStudio() {
       s.characters.some(ch => !characterNames.has(ch.toLowerCase())) ||
       s.dialogue.some(d => d.speaker.toLowerCase() !== "narrador" && !characterNames.has(d.speaker.toLowerCase()))))
       return setError("Um personagem mencionado em uma cena preenchida não existe na Bíblia de Personagens.");
-    if (working.scenes.some(s => s.dialogue.reduce((n, d) => n + d.text.trim().split(/\s+/).filter(Boolean).length, 0) > 26))
-      return setError("Uma das cenas ultrapassa 26 palavras de fala. Reduza a fala para caber nos 10 segundos.");
+    if (working.scenes.some(s => s.dialogue.reduce((n, d) => n + d.text.trim().split(/\s+/).filter(Boolean).length, 0) > 22))
+      return setError("Uma das cenas ultrapassa 22 palavras de fala. Reduza a fala para caber nos 10 segundos.");
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError("");
     try {
@@ -2096,7 +2096,7 @@ export function StoriesStudio() {
           const thumb = libraryImageUrls[entry.storage_path];
           return <div key={entry.id} className={"w-[100px] rounded-lg border p-1.5 sm:w-28 " +
             (chosen ? "border-primary bg-primary/10" : "border-border")}>
-            <button type="button" aria-pressed={chosen} disabled={busy || (!chosen && selectedCastIds.length >= 4)}
+            <button type="button" aria-pressed={chosen} disabled={busy}
               className="w-full text-left text-xs" onClick={() => toggleCastMember(entry.id)}>
               {thumb ? <img src={thumb} alt={entry.name} className="mx-auto h-16 w-16 rounded-md object-cover"/> :
                 <div className="mx-auto h-16 w-16 rounded-md bg-surface-secondary"/>}
@@ -2122,7 +2122,7 @@ export function StoriesStudio() {
           </div>;
         })}
       </div>
-      <p className="text-xs text-muted">{selectedCastIds.length}/4 selecionados</p>
+      <p className="text-xs text-muted">{selectedCastIds.length} selecionados · até 3 por cena</p>
       <div className="space-y-3 rounded-xl border-2 border-primary/70 bg-primary/5 p-3" aria-label="Adicionar novos personagens">
         <label htmlFor="story-character-upload" className="block text-sm font-semibold">
           <span aria-hidden="true">＋ </span>Adicionar novos personagens
@@ -2614,12 +2614,12 @@ export function StoriesStudio() {
                   }}/>
               </label>
               <div className="sm:col-span-2 space-y-2">
-                <span className="block text-xs font-semibold">Personagens presentes nesta cena (até 4)</span>
+                <span className="block text-xs font-semibold">Personagens presentes nesta cena (até 3)</span>
                 <div className="flex flex-wrap gap-3">
                   {project.characters.map(ch => {
                     const selected = s.characters.includes(ch.name);
                     return <label key={ch.name} className="flex items-center gap-1.5 text-xs">
-                      <input type="checkbox" checked={selected} disabled={project.status !== "draft"}
+                      <input type="checkbox" checked={selected} disabled={project.status !== "draft" || (!selected && s.characters.length >= 3)}
                         onChange={e => {
                           const next = e.target.checked
                             ? [...s.characters, ch.name]
@@ -2645,7 +2645,7 @@ export function StoriesStudio() {
                       updateScene(i, { characters: s.characters.includes(name) ? s.characters : [...s.characters, name] });
                     }}>
                     <option value="">Escolha o personagem para adicionar uma fala</option>
-                    {project.characters.map(ch => <option key={ch.name} value={ch.name}>{ch.name}</option>)}
+                    {project.characters.map(ch => <option key={ch.name} value={ch.name} disabled={!s.characters.includes(ch.name) && s.characters.length >= 3}>{ch.name}</option>)}
                   </select>
                 </label>
               </div>
@@ -2653,7 +2653,7 @@ export function StoriesStudio() {
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
                   disabled={project.status !== "draft"} onChange={e => updateScene(i, { transition: e.target.value })}/>
               </label>
-              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords(s)}/26 palavras · 10 segundos</p>
+              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords(s)}/22 palavras · 10 segundos</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
                 <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void generateNextScene()}>Gerar bloco a partir da cena {s.number} · IA</button>
 
