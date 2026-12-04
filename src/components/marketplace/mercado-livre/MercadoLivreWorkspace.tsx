@@ -55,7 +55,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [centralCursor, setCentralCursor] = useState<string | null>();
   const [paginationFailed, setPaginationFailed] = useState(false);
   const [visiblePage, setVisiblePage] = useState(true);
-  const [desktopReady, setDesktopReady] = useState(false);
   const desktopReadyRef = useRef(false);
   const prefetchBudget = useRef({limit: 0, attempts: 0});
   const paginationStarted = useRef(false);
@@ -79,7 +78,6 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       void desktopPaginationAvailable(userId).then((available) => {
         if (!controller.signal.aborted) {
           desktopReadyRef.current = available;
-          setDesktopReady(available);
         }
       });
     }
@@ -150,7 +148,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           setRefreshNotice(result.error);
           return;
         }
-        if (response.ok) detectPagination();
+        if (response.ok) { detectPagination(); setPaginationFailed(false); }
         if (response.ok && (typeof result?.next_cursor === "string" || result?.next_cursor === null)) {
           const cursor = result.next_cursor;
           setCentralCursor((previous) => centralPagingStarted.current ? previous : cursor);
@@ -334,8 +332,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
   // Desktop only: maintain a bounded reserve without advancing the visible page.
   useEffect(() => {
-    if (!visiblePage || !filtered || query.trim() || loadingOlder || paginationFailed ||
-        (!olderCursor && (category || !desktopReady || !centralCursor || refreshing || searching || searchingSaved || generating !== null)) ||
+    if (!visiblePage || !filtered || query.trim() || loadingOlder || paginationFailed || !olderCursor ||
         filtered.length - limit >= desktopReserve) return;
     if (prefetchBudget.current.limit !== limit) prefetchBudget.current = {limit, attempts: 0};
     if (prefetchBudget.current.attempts >= desktopPrefetchBudget) return;
@@ -347,8 +344,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       void loadMore(true);
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [category, visiblePage, desktopReady, filtered, limit, query, refreshing, loadingOlder, paginationFailed, searching,
-      searchingSaved, generating, olderCursor, centralCursor, loadMore]);
+  }, [visiblePage, filtered, limit, query, loadingOlder, paginationFailed, olderCursor, loadMore]);
 
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
@@ -368,7 +364,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
     const checkSavedAnchor = () => {
-      if (needsCentral || timer !== undefined) return;
+      if (timer !== undefined) return;
       const {top, bottom} = anchor.getBoundingClientRect();
       nearEnd = top <= window.innerHeight + 360 && bottom >= 0;
       if (nearEnd) schedule();
@@ -528,17 +524,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }
 
   return <section aria-label="Mercado Livre" className="space-y-4">
-    <div className="flex items-center justify-between rounded-lg bg-[#ffe600] px-4 py-3">
-      <Image src="/mercado-livre/logo.png" alt="Mercado Livre" width={134} height={34} />
-      <a href="https://www.mercadolivre.com.br/ofertas" target="_blank" rel="noopener noreferrer"
-        className="text-sm font-semibold text-[#183153] underline underline-offset-4">Ver Ofertas</a>
-    </div>
-    <section className="space-y-4 rounded-xl border border-border bg-surface p-3 sm:p-4">
-      <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
-      {refreshing && <p role="status" className="text-sm text-muted">Atualizando produtos em segundo plano…</p>}
-      {refreshNotice && <p role="status" className="text-sm text-muted">{refreshNotice}</p>}
-      {notice && <p role="status">{notice}</p>}
-      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+    <header className="flex flex-wrap items-center gap-3 rounded-lg bg-[#ffe600] px-3 py-3 sm:px-4">
+      <Image src="/mercado-livre/logo.png" alt="Mercado Livre" width={112} height={30} />
+      <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={(event) => {
         event.preventDefault();
         const term = query.trim();
         if (term && !searchingSaved && generating === null) {
@@ -548,8 +536,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           setSavedQuery({term});
         }
       }}>
-        <label className="block min-w-[10rem] flex-1 text-sm">Pesquisar produtos
-          <input type="search" className="mt-1 block w-full rounded border border-border bg-background p-2"
+        <label className="block min-w-0 flex-1"><span className="sr-only">Pesquisar produtos</span>
+          <input type="search" className="block w-full rounded-md border border-yellow-400 bg-white px-3 py-2 text-sm text-slate-900" placeholder="Pesquisar no catálogo"
             value={query} maxLength={100} disabled={searching}
             onChange={(event) => {
               setQuery(event.target.value);
@@ -559,13 +547,24 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
               setLimit(pageSize);
             }} />
         </label>
-        <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
+        <button type="submit" className="rounded-md bg-[#173b77] px-3 py-2 text-sm font-semibold text-white disabled:opacity-60"
           disabled={!query.trim() || searchingSaved || generating !== null}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
-      {categories.length > 0 && <nav aria-label="Categorias do catálogo" className="flex gap-2 overflow-x-auto pb-1">
+    </header>
+    <section className="space-y-4 rounded-xl border border-slate-200 bg-[#f5f6f8] p-3 text-slate-900 sm:p-4">
+      {refreshing && <p role="status" className="text-sm text-slate-600">Atualizando produtos em segundo plano…</p>}
+      {refreshNotice && <p role="status" className="text-sm text-slate-600">{refreshNotice}</p>}
+      {notice && <p role="status">{notice}</p>}
+
+      {categories.length > 0 && <nav aria-label="Categorias do catálogo" className="flex gap-1 overflow-x-auto rounded-lg bg-white px-2">
         {["", ...categories].map(value => <button key={value} type="button" aria-pressed={category === value}
-          className="shrink-0 rounded-full border border-border px-3 py-1.5 text-sm aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
-          onClick={() => {setCategory(value); setLimit(pageSize);}}>{value || "Todas as categorias"}</button>)}
+          className="flex shrink-0 flex-col items-center gap-1 border-b-2 border-transparent px-3 py-2 text-xs aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+          onClick={() => {setCategory(value); setLimit(pageSize);}}>
+          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="1.6">
+            {value ? <path d="M3 7l9-4 9 4v10l-9 4-9-4V7zm0 0 9 4 9-4m-9 4v10" /> : <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />}
+          </svg>
+          {value || "Todas as categorias"}
+        </button>)}
       </nav>}
       {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
@@ -578,11 +577,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
                 refreshing={refreshing} recoveringImage={recoveringImages.includes(product.id)} generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
-          {hasMore && <div ref={loadMoreAnchor}>
-            {loadingOlder && !(desktopReady && filtered && filtered.length > limit) ? <p role="status" className="text-sm text-muted">Carregando mais produtos…</p>
-              : <button className="rounded border border-border px-3 py-2 text-sm" onClick={() => void loadMore()}>
-                  {paginationFailed ? "Tentar carregar mais produtos" : "Mostrar mais produtos"}
-                </button>}
+          {hasMore && <div ref={loadMoreAnchor} className="min-h-2">
+            {loadingOlder && <p role="status" className="text-sm text-slate-600">Carregando mais produtos…</p>}
+            {paginationFailed && <p role="status" className="text-sm text-slate-600">A próxima página será tentada na atualização normal do catálogo.</p>}
           </div>}
         </>}
     </section>
