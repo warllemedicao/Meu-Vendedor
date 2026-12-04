@@ -74,3 +74,5 @@ test("director validates and repairs reference background drift before storing a
   assert.match(block, /story_setting_drift/);
   assert.ok(block.indexOf('settingLeakedFromReference') < block.lastIndexOf('return json({ plan }'));
 });
+
+test("Gemini leads direction and prompt but not literary creation",()=>{assert.equal(providerOrder("direction")[0],"gemini");assert.equal(providerOrder("prompt")[0],"gemini");assert.equal(providerOrder("creative")[0],"groq");});
