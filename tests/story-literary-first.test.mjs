@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const ui=read("src/components/stories/StoriesStudio.tsx");
+const edge=read("supabase/functions/story-studio/index.ts");
+test("three source modes and original narrative persisted before adaptation",()=>{
+  for(const mode of ['"theme"','"description"','"import"']) assert.ok(ui.includes(mode));
+  const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];
+  assert.match(fn,/plan.sourceMode === "import" \? plan.source/);
+  assert.ok(fn.indexOf("narrative_plan:plan")<fn.indexOf('invokeStory("adapt_story"'));
+  assert.match(fn,/directorAudit\(updated\)/);
+});
+test("automatic approval is gated by the audited snapshot",()=>{
+  const fn=ui.split("async function approveLiteraryScript")[1].split("async function generateFullScript")[0];
+  assert.match(fn,/storyDirectorSignature/);
+  assert.ok(fn.indexOf("Roteiro ainda não verificado")<fn.indexOf('status:"approved"'));
+});
+test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
+  assert.match(fn,/\[6,8,12\]/);
+  assert.match(fn,/result.scenes.map\(normalizeScene\)/);
+  assert.match(fn,/scene.characters.length>3/);
+  assert.match(fn,/>22/);
+  assert.match(fn,/Math.min\(7500,totalScenes\*550\)/);
+  assert.match(read("supabase/functions/story-studio/_shared/agents/youtube-create.ts"),/maximum: 900/);
+});
