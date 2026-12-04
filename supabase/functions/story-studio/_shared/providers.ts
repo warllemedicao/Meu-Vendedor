@@ -1,12 +1,13 @@
 // Text-only generation. Never send image bytes or private storage paths to alternate providers.
 export type StoryProvider = "gemini" | "groq" | "groq-qwen" | "openrouter" | "cloudflare";
-type Role = "creative" | "review" | "verification";
+type Role = "creative" | "review" | "verification" | "direction" | "prompt";
 type Generate = (instruction: string, payload: unknown, maxTokens: number, purpose: "script", schema?: unknown) => Promise<unknown>;
 type Dependencies = { env: (key: string) => string | undefined; gemini: Generate; request: typeof fetch };
 const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","story_provider_quota","story_provider_unavailable"]);
 const recoverable = new Set(["story_provider_invalid_response","story_provider_output_truncated","story_provider_request_failed","gemini_invalid_json","gemini_output_truncated","gemini_invalid_response","gemini_response_too_large","gemini_timeout","gemini_network_error","gemini_service_unavailable","gemini_unavailable"]);
 const cooldown = new Map<StoryProvider, number>();
 export function providerOrder(role: Role): StoryProvider[] {
+  if(role==="direction"||role==="prompt") return ["gemini","groq","groq-qwen","openrouter","cloudflare"];
   return role === "review" ? ["openrouter","groq","groq-qwen","cloudflare","gemini"] : ["groq","groq-qwen","openrouter","cloudflare","gemini"];
 }
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
