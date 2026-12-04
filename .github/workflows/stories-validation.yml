@@ -11,6 +11,7 @@ on:
       - fix/historias-editorial-simplificado
       - fix/historias-fallback-provedores
       - fix/historias-dialogos-retomada
+      - fix/historias-retomada-automatica
       - main
     paths:
       - "src/components/stories/**"
