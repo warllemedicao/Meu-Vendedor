@@ -1465,30 +1465,38 @@ export function StoriesStudio() {
       if(error || !data) throw new Error("Não foi possível salvar a história original.");
       working = {...working,narrative_plan:plan}; setProject(working);
     }
-    if (stopSceneQueue.current) return working;
-    setSceneProgress("Adaptando em cenas...");
-    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
-    if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
-        result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
-      throw new Error("Adaptação incompleta.");
     const totalScenes=working.scenes.length;
     if(totalScenes!==6 && totalScenes!==8 && totalScenes!==12) throw new Error("Quantidade de cenas inválida.");
     const emptyScenes=makeEmptyStoryScenes(totalScenes);
-    const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
-    const {data,error} = await client.from("mv_story_projects").update({
-      scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
-    }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
-    if(error || !data) throw new Error("Não foi possível salvar as cenas.");
-    const updated = {...working,scenes,director_verified_snapshot:null};
-    setProject(updated);
-    if (result.validated!==true) {
+    const ready=(p:Project)=>p.scenes.filter(s=>s.setting.trim()&&s.action.trim()).length;
+    // Bound automatic continuation to three adaptation requests per user action.
+    // Each successful partial response is persisted before another request.
+    for(let pass=0;pass<3;pass++){
+      if(stopSceneQueue.current)return working;
+      const before=ready(working);
+      setSceneProgress("Adaptando roteiro · "+before+"/"+totalScenes+" cenas prontas");
+      const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
+      if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
+          result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
+        throw new Error("Adaptação incompleta.");
+      const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
+      const {data,error} = await client.from("mv_story_projects").update({
+        scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
+      }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+      if(error || !data) throw new Error("Não foi possível salvar as cenas.");
+      working={...working,scenes,director_verified_snapshot:null};
+      setProject(working);
+      if(stopSceneQueue.current)return working;
+      if(result.validated===true)return approveLiteraryScript(working);
       const pending=scenes.find(s=>!s.setting.trim()||!s.action.trim());
       if(pending)selectWorkbenchScene(pending.number);
-      setMessage("Cenas válidas salvas. Continue o roteiro para completar apenas as pendentes.");
-      return updated;
+      if(ready(working)<=before)throw new Error("A adaptação não avançou nesta tentativa. As cenas válidas estão salvas. Geração interrompida para preservar a cota.");
+      if(pass<2){
+        setSceneProgress("Cenas salvas · retomando automaticamente...");
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
     }
-    if (stopSceneQueue.current) return updated;
-    return approveLiteraryScript(updated);
+    throw new Error("Limite de recuperação automática atingido. As cenas válidas estão salvas; nenhuma geração adicional foi enviada.");
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
