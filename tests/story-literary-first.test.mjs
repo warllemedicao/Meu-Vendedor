@@ -9,11 +9,14 @@ test("three source modes and original narrative persisted before adaptation",()=
   const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];
   assert.match(fn,/plan.sourceMode === "import" \? plan.source/);
   assert.ok(fn.indexOf("narrative_plan:plan")<fn.indexOf('invokeStory("adapt_story"'));
-  assert.match(fn,/directorAudit\(updated\)/);
+  assert.match(fn,/approveLiteraryScript\(updated\)/);
+  assert.doesNotMatch(fn,/directorAudit\(/);
+  assert.match(fn,/result.validated!==true/);
 });
 test("automatic approval is gated by the audited snapshot",()=>{
   const fn=ui.split("async function approveLiteraryScript")[1].split("async function generateFullScript")[0];
-  assert.match(fn,/storyDirectorSignature/);
+  assert.match(fn,/countStoryWords\(s\)>22/);
+  assert.match(fn,/director_verified_snapshot:snapshot/);
   assert.ok(fn.indexOf("Roteiro ainda não verificado")<fn.indexOf('status:"approved"'));
 });
 test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
@@ -22,7 +25,7 @@ test("new cinematic adaptation preserves fixed cast, ten seconds and short dialo
   assert.match(fn,/scene=normalizeScene\(adjusted,index\)/);
   assert.match(fn,/scene.characters.length>3/);
   assert.match(fn,/>22/);
-  assert.match(fn,/Math.min\(7500,totalScenes\*550\)/);
+  assert.match(fn,/Math.min\(5500,totalScenes\*500\)/);
   assert.match(read("supabase/functions/story-studio/_shared/agents/youtube-create.ts"),/maximum: 900/);
 });
 
@@ -31,8 +34,17 @@ test("adaptation repairs only invalid scene numbers once, then revalidates",()=>
   assert.match(fn,/const invalid=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
-  assert.match(fn,/Math.min\(3300,invalid.length\*550\+300\)/);
+  assert.match(fn,/Math.min\(2500,invalid.length\*500\+300\)/);
   assert.match(fn,/const checked=candidates.map\(inspect\)/);
   assert.match(fn,/checked.some\(x=>x.issues.length\|\|!x.scene\)/);
   assert.match(fn,/index===totalScenes-1/);
+});
+
+test("individual prompt repairs once under original platform constraints",()=>{
+  const fn=edge.split('if (body.action === "prompt_scene")')[1].split('if (body.action === "prompts")')[0];
+  assert.match(fn,/if \(!valid\(result\)\)/);
+  assert.match(fn,/rule.notes/);
+  assert.match(fn,/string\(result.text, rule.maximum\)/);
+  assert.match(fn,/verifyPromptDialogue\(result.text,scene.dialogue\)/);
+  assert.equal((fn.match(/await storyText\("creative"/g)||[]).length,2);
 });
