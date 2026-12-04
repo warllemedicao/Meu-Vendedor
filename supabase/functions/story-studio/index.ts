@@ -404,14 +404,44 @@ Deno.serve(async (request) => {
         {title,story:source,characters,totalScenes,genre:clean(body.genre,80)},Math.min(7500,totalScenes*550),
         {type:"object",properties:{scenes:{type:"array",items:sceneSchema,minItems:totalScenes,maxItems:totalScenes}},required:["scenes"]});
       if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== totalScenes) throw new Error("script_invalid");
-      const scenes = result.scenes.map(normalizeScene);
-      if (scenes.some(scene=>!scene.setting || !scene.action || !scene.transition ||
-          scene.characters.length<1 || scene.characters.length>3 ||
-          scene.characters.some(name=>!names.has(name.toLocaleLowerCase("pt-BR"))) ||
-          scene.dialogue.length>2 || scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0)>22 ||
-          scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador" &&
-            !scene.characters.some(name=>name.toLocaleLowerCase("pt-BR")===d.speaker.toLocaleLowerCase("pt-BR")))))
-        throw new Error("scene_incomplete");
+      // Validate raw scenes without throwing away a usable adaptation for one invalid clip.
+      const candidates: unknown[] = result.scenes;
+      const canonical = new Map(characters.map(ch=>[ch.name.toLocaleLowerCase("pt-BR"),ch.name]));
+      function inspect(raw:unknown,index:number) {
+        if (!record(raw)) return {scene:null,issues:["estrutura inválida"]};
+        const adjusted = {...raw,
+          characters:Array.isArray(raw.characters)?raw.characters.map(name=>typeof name==="string"?canonical.get(name.trim().toLocaleLowerCase("pt-BR"))||name:name):raw.characters,
+          dialogue:Array.isArray(raw.dialogue)?raw.dialogue.map(d=>record(d)&&typeof d.speaker==="string"?{...d,speaker:canonical.get(d.speaker.trim().toLocaleLowerCase("pt-BR"))||d.speaker.trim()}:d):raw.dialogue,
+          transition: index===totalScenes-1 && !clean(raw.transition,500) ? "Fim da história." : raw.transition,
+        };
+        let scene:ReturnType<typeof normalizeScene>;
+        try {scene=normalizeScene(adjusted,index);} catch {return {scene:null,issues:["falas acima do limite ou estrutura inválida"]};}
+        const issues:string[]=[];
+        if(!scene.setting||!scene.action||!scene.transition) issues.push("preencher ambiente, ação e transição");
+        if(scene.characters.length<1||scene.characters.length>3||scene.characters.some(name=>!names.has(name.toLocaleLowerCase("pt-BR")))) issues.push("usar de 1 a 3 nomes exatos do elenco");
+        if(scene.dialogue.length>2||scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0)>22) issues.push("até duas falas e 22 palavras");
+        if(scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador"&&!scene.characters.includes(d.speaker))) issues.push("falante precisa estar presente ou ser narrador");
+        return {scene,issues};
+      }
+      const invalid=candidates.map((raw,i)=>({number:i+1,...inspect(raw,i)})).filter(x=>x.issues.length);
+      if(invalid.length){
+        console.info("story_adaptation_repair",JSON.stringify(invalid.map(({number,issues})=>({number,issues}))));
+        const repair = await storyText("creative",
+          "Corrija APENAS as cenas indicadas, mantendo os números originais, enredo, falas essenciais e continuidade com as vizinhas. Use nomes exatos do elenco, até 3 visíveis, até 2 falas e 22 palavras por cena; preencha ambiente, ação e transição. Não reescreva a história. Retorne JSON {corrections:[{number,title,setting,action,characters,dialogue,transition}]}.",
+          {title,characters,story:source,invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
+          Math.min(3300,invalid.length*550+300),
+          {type:"object",properties:{corrections:{type:"array",items:{...sceneSchema,properties:{...sceneSchema.properties,number:{type:"integer"}},required:[...sceneSchema.required,"number"]},minItems:invalid.length,maxItems:invalid.length}},required:["corrections"]});
+        if(!record(repair)||!Array.isArray(repair.corrections)) throw new Error("scene_incomplete");
+        const pending=new Set(invalid.map(x=>x.number));
+        for(const item of repair.corrections){
+          if(!record(item)||typeof item.number!=="number"||!pending.has(item.number)) throw new Error("scene_incomplete");
+          candidates[item.number-1]=item; pending.delete(item.number);
+        }
+        if(pending.size) throw new Error("scene_incomplete");
+      }
+      const checked=candidates.map(inspect);
+      if(checked.some(x=>x.issues.length||!x.scene)) throw new Error("scene_incomplete");
+      const scenes=checked.map(x=>x.scene!);
       return json({scenes},200,origin);
     }
     if (body.action === "director_plan") {
