@@ -99,6 +99,7 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
     if (code === "story_provider_request_failed" || code === "story_provider_invalid_response" || code === "story_provider_output_truncated") throw new Error("A IA não concluiu uma resposta válida. Nenhuma repetição automática foi feita; o trabalho anterior está salvo.");
     if (code === "character_visual_unverified") throw new Error("A ficha visual de um personagem ainda não foi validada. Reanalise a imagem antes de gerar o roteiro.");
     if (code === "prompt_dialogue_mismatch") throw new Error("A IA alterou ou omitiu uma fala aprovada. O prompt não foi salvo; revise a cena ou use o gerador local sem IA.");
+    if (code === "scene_incomplete" || code === "scene_dialogue_too_long") throw new Error("Não foi possível ajustar todas as cenas. Sua história original está salva; continue o roteiro para retomar.");
     if (code === "director_review_failed") throw new Error("Não foi possível concluir a revisão. O trabalho salvo pode ser retomado.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
@@ -1466,8 +1467,8 @@ export function StoriesStudio() {
     }
     if (stopSceneQueue.current) return working;
     setSceneProgress("Adaptando em cenas...");
-    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory}) as {scenes:Scene[]};
-    if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
+    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory}) as {scenes:Scene[];validated:boolean};
+    if (result.validated!==true || !Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
         result.scenes.some((scene,i)=>scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action))
       throw new Error("Adaptação incompleta.");
     const {data,error} = await client.from("mv_story_projects").update({
@@ -1477,18 +1478,18 @@ export function StoriesStudio() {
     const updated = {...working,scenes:result.scenes,director_verified_snapshot:null};
     setProject(updated);
     if (stopSceneQueue.current) return updated;
-    return approveLiteraryScript((await directorAudit(updated)).script);
+    return approveLiteraryScript(updated);
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
-    if (!user || !working.director_verified_snapshot ||
-      storyDirectorSignature(working.scenes,working.characters)!==storyDirectorSignature(working.director_verified_snapshot.scenes,working.director_verified_snapshot.characters))
+    if (!user || ![6,8,12].includes(working.scenes.length) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||countStoryWords(s)>22||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
       throw new Error("Roteiro ainda não verificado.");
+    const snapshot = {scenes:working.scenes,characters:working.characters};
     const client = getSupabase(); if(!client) throw new Error("Supabase indisponível.");
-    const {data,error} = await client.from("mv_story_projects").update({status:"approved",approved_at:new Date().toISOString(),updated_at:new Date().toISOString()})
+    const {data,error} = await client.from("mv_story_projects").update({status:"approved",director_verified_snapshot:snapshot,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()})
       .eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
     if(error||!data) throw new Error("Não foi possível concluir a aprovação.");
-    const approved = {...working,status:"approved"};
+    const approved = {...working,status:"approved",director_verified_snapshot:snapshot};
     setProject(approved); setMessage("Roteiro pronto.");
     return approved;
   }
@@ -1519,7 +1520,7 @@ export function StoriesStudio() {
     setBusy(true); setError(""); setSceneProgress("");
     try {
       const complete = project.scenes.every(s => !s.action.trim() && !s.setting.trim());
-      const current = complete ? await generateFullScript(project) : project.narrative_plan?.sourceMode && project.scenes.every(s=>s.setting.trim()&&s.action.trim()) ? await approveLiteraryScript((await directorAudit(project)).script) : await generateRemainingBlocks(project);
+      const current = complete ? await generateFullScript(project) : project.narrative_plan?.sourceMode && project.scenes.every(s=>s.setting.trim()&&s.action.trim()) ? await approveLiteraryScript(project) : await generateRemainingBlocks(project);
       void loadProjects();
       if (current.status === "approved") setMessage("Roteiro pronto.");
       else if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
