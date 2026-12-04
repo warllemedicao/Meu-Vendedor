@@ -60,7 +60,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const paginationStarted = useRef(false);
   const centralPagingStarted = useRef(false);
   const paginationPending = useRef(false);
-  const loadMoreAnchor = useRef<HTMLDivElement>(null);
+  const requestedPage = useRef<number | null>(null);
+  const [emptyPage, setEmptyPage] = useState(false);
   const consumedCentralCursors = useRef(new Set<string>());
   const generation = useRef(false);
   const pageOperation = useRef<Promise<void> | null>(null);
@@ -249,20 +250,22 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const matched = local && mergeCatalogProducts(savedResults, local);
     return category ? matched?.filter(product => product.category === category) : matched;
   }, [category, products, query, savedResults]);
-  const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
-  const needsCentral = Boolean(filtered && filtered.length <= limit && !query.trim() && !category && !olderCursor && centralCursor);
-  const hasMore = Boolean(filtered && (filtered.length > limit || (!query.trim() && olderCursor) || needsCentral));
+  const availablePages = Math.ceil((filtered?.length ?? 0) / pageSize);
+  const currentPage = Math.min(limit / pageSize, Math.max(availablePages, 1));
+  const visible = filtered?.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const firstPageLink = Math.max(1, Math.min(currentPage - 1, availablePages - 2));
+  const pageLinks = Array.from({length: Math.min(availablePages, 3)}, (_, index) => firstPageLink + index);
+  const visibleLimit = currentPage * pageSize;
+  const needsCentral = Boolean(filtered && filtered.length <= visibleLimit && !query.trim() && !category && !olderCursor && centralCursor);
+  const hasMore = Boolean(filtered && (filtered.length > visibleLimit || (!query.trim() && olderCursor) || needsCentral));
 
   const loadMore = useCallback(async (prefetch = false) => {
-    if (!prefetch && filtered && filtered.length > limit) {
-      setLimit(limit + pageSize);
-      return;
-    }
     const visit = catalogVisit.current;
     const client = getSupabase();
     if (query.trim() || (!olderCursor && (!centralCursor || category)) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
     if (!olderCursor && (visit.done || visit.restricted || generation.current)) return;
     if (prefetch && ((!olderCursor && !desktopReadyRef.current) || document.visibilityState !== "visible")) return;
+    if (!prefetch) requestedPage.current = currentPage + 1;
     paginationStarted.current = true;
     paginationPending.current = true;
     let finishPage: (() => void) | undefined;
@@ -297,6 +300,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           const next = result?.next_cursor;
           setCentralCursor(typeof next === "string" && next && !consumedCentralCursors.current.has(next) ? next : null);
           const page = catalogProducts(result);
+          setEmptyPage(!page.length && Boolean(next));
           setProducts((current) => {
             const existing = current ?? [];
             const latest = new Map(mergeCatalogProducts(page, existing).map(product => [product.id, product]));
@@ -328,7 +332,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       pageOperation.current = null;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
-  }, [category, centralCursor, filtered, limit, olderCursor, query, userId]);
+  }, [category, centralCursor, currentPage, olderCursor, query, userId]);
 
   // Desktop only: maintain a bounded reserve without advancing the visible page.
   useEffect(() => {
@@ -347,39 +351,24 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }, [visiblePage, filtered, limit, query, loadingOlder, paginationFailed, olderCursor, loadMore]);
 
   useEffect(() => {
-    const anchor = loadMoreAnchor.current;
-    if (!anchor || !hasMore || ((loadingOlder || paginationFailed) && !(filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
-    if (needsCentral && (refreshing || generating !== null)) return;
-    let nearEnd = false;
-    let timer: number | undefined;
-    const cancel = () => window.clearTimeout(timer);
-    const schedule = () => {
-      cancel();
-      if (!nearEnd || document.visibilityState !== "visible") return;
-      timer = window.setTimeout(() => { timer = undefined; void loadMore(); }, needsCentral ? 900 : 0);
-    };
-    const observer = new IntersectionObserver(([entry]) => {
-      nearEnd = entry.isIntersecting;
-      schedule();
-    }, {rootMargin: "0px 0px 360px 0px"});
-    observer.observe(anchor);
-    const checkSavedAnchor = () => {
-      if (timer !== undefined) return;
-      const {top, bottom} = anchor.getBoundingClientRect();
-      nearEnd = top <= window.innerHeight + 360 && bottom >= 0;
-      if (nearEnd) schedule();
-    };
-    window.addEventListener("scroll", checkSavedAnchor, {passive: true, capture: true});
-    document.addEventListener("visibilitychange", schedule);
-    checkSavedAnchor();
-    return () => {
-      cancel();
-      observer.disconnect();
-      document.removeEventListener("visibilitychange", schedule);
-      window.removeEventListener("scroll", checkSavedAnchor, true);
-    };
-  }, [filtered, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
-      limit, refreshing, generating]);
+    if (loadingOlder || requestedPage.current === null) return;
+    const target = requestedPage.current;
+    requestedPage.current = null;
+    if (target <= availablePages && !query.trim() && !category) setLimit(target * pageSize);
+  }, [availablePages, category, loadingOlder, query]);
+
+  function goToPage(page: number) {
+    setEmptyPage(false);
+    setLimit(page * pageSize);
+  }
+
+  function nextPage() {
+    if (currentPage < availablePages) {
+      goToPage(currentPage + 1);
+    } else if (hasMore && !loadingOlder && (!needsCentral || (!refreshing && generating === null))) {
+      void loadMore();
+    }
+  }
 
   useEffect(() => {
     const client = getSupabase();
@@ -577,10 +566,22 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
                 refreshing={refreshing} recoveringImage={recoveringImages.includes(product.id)} generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
-          {hasMore && <div ref={loadMoreAnchor} className="min-h-2">
-            {loadingOlder && <p role="status" className="text-sm text-slate-600">Carregando mais produtos…</p>}
-            {paginationFailed && <p role="status" className="text-sm text-slate-600">A próxima página será tentada na atualização normal do catálogo.</p>}
-          </div>}
+          {(availablePages > 1 || hasMore) && <nav aria-label="Paginação de produtos do Mercado Livre" className="flex flex-wrap items-center justify-center gap-2">
+            <button type="button" className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
+              disabled={currentPage === 1 || loadingOlder} onClick={() => goToPage(currentPage - 1)}>Anterior</button>
+            {firstPageLink > 1 && <span aria-hidden="true">…</span>}
+            {pageLinks.map((page) => <button key={page} type="button" aria-label={`Página ${page}`}
+              aria-current={page === currentPage ? "page" : undefined} disabled={loadingOlder}
+              className="rounded-md border px-3 py-2 text-sm aria-[current=page]:bg-yellow-300"
+              onClick={() => goToPage(page)}>{page}</button>)}
+            {(pageLinks.at(-1) !== availablePages || hasMore && currentPage === availablePages) && <span aria-hidden="true">…</span>}
+            <button type="button" className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
+              disabled={loadingOlder || (currentPage >= availablePages && (!hasMore || needsCentral && (refreshing || generating !== null)))}
+              onClick={nextPage}>Seguinte</button>
+          </nav>}
+          {loadingOlder && <p role="status" className="text-sm text-slate-600">Carregando mais produtos…</p>}
+          {emptyPage && hasMore && <p role="status" className="text-sm text-slate-600">Este lote não adicionou produtos. Ainda há lotes para consultar.</p>}
+          {paginationFailed && <p role="status" className="text-sm text-slate-600">Não foi possível carregar a próxima página. Tente novamente.</p>}
         </>}
     </section>
   </section>;
