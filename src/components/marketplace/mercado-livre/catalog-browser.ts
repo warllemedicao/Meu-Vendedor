@@ -142,6 +142,13 @@ export async function requestCatalogBrowser(
     throw new Error("O Chrome não confirmou o recebimento. Aguarde antes de tentar novamente.");
   }
 
-  return request({...payload, action: "catalog_pc_complete", operation, id: job.id, proof, result,
+  const completed = await request({...payload, action: "catalog_pc_complete", operation, id: job.id, proof, result,
     ...(operation === "catalog_page" ? {offset: job.offset} : {})});
+  if (completed.ok && (operation === "refresh_catalog" || operation === "catalog_page")) {
+    const saved = await completed.clone().json().catch(() => null);
+    if (Array.isArray(saved?.image_ack_ids) && saved.image_ack_ids.length) {
+      void contactExtension({type: "catalog_pc_ack_photos", id: job.id, ids: saved.image_ack_ids});
+    }
+  }
+  return completed;
 }

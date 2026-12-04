@@ -354,18 +354,27 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const schedule = () => {
       cancel();
       if (!nearEnd || document.visibilityState !== "visible") return;
-      timer = window.setTimeout(() => void loadMore(), needsCentral ? 900 : 0);
+      timer = window.setTimeout(() => { timer = undefined; void loadMore(); }, needsCentral ? 900 : 0);
     };
     const observer = new IntersectionObserver(([entry]) => {
       nearEnd = entry.isIntersecting;
       schedule();
     }, {rootMargin: "0px 0px 360px 0px"});
     observer.observe(anchor);
+    const checkSavedAnchor = () => {
+      if (needsCentral || timer !== undefined) return;
+      const {top, bottom} = anchor.getBoundingClientRect();
+      nearEnd = top <= window.innerHeight + 360 && bottom >= 0;
+      if (nearEnd) schedule();
+    };
+    window.addEventListener("scroll", checkSavedAnchor, {passive: true, capture: true});
     document.addEventListener("visibilitychange", schedule);
+    checkSavedAnchor();
     return () => {
       cancel();
       observer.disconnect();
       document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("scroll", checkSavedAnchor, true);
     };
   }, [filtered, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
       limit, refreshing, generating]);
