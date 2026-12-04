@@ -31,7 +31,7 @@ test("new cinematic adaptation preserves fixed cast, ten seconds and short dialo
 
 test("adaptation repairs only invalid scene numbers once, then revalidates",()=>{
   const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
-  assert.match(fn,/const invalid=candidates.map/);
+  assert.match(fn,/const inspected=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
   assert.match(fn,/Math.min\(2500,invalid.length\*500\+300\)/);
@@ -47,4 +47,12 @@ test("individual prompt repairs once under original platform constraints",()=>{
   assert.match(fn,/string\(result.text, rule.maximum\)/);
   assert.match(fn,/verifyPromptDialogue\(result.text,scene.dialogue\)/);
   assert.equal((fn.match(/await storyText\("creative"/g)||[]).length,2);
+});
+
+test("literary cast is not capped at four, while scenes remain capped at three",()=>{
+  assert.match(ui,/selectedCastIds.length\} selecionados · até 3 por cena/);
+  assert.doesNotMatch(ui,/selectedCastIds.length >= 4/);
+  assert.match(edge,/Distribua TODOS os personagens selecionados/);
+  assert.match(edge,/words<10/);
+  assert.match(edge,/14–22 palavras/);
 });
