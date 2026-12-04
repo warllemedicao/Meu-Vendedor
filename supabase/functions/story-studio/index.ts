@@ -400,8 +400,8 @@ Deno.serve(async (request) => {
         transition:{type:"string"},
       },required:["title","setting","action","characters","dialogue","transition"]};
       const result = await storyText("creative",
-        "Você é diretor de cinema. Adapte a história literária fornecida, sem inventar outra trama, para exatamente "+totalScenes+" clipes consecutivos de até 10 segundos. Preserve personalidade, humor, falas essenciais, ordem dos acontecimentos e desfecho; quando a duração exigir condensação, mantenha as melhores falas e o sentido original. Use apenas os nomes exatos do elenco escolhido; preserve anatomia, roupa e voz das fichas. Não use o fundo das fotos como cenário. Uma microação filmável por clipe, até três personagens visíveis, até duas falas e 22 palavras faladas no total, incluindo tempo de reação. Ambiente conciso, ação clara, estado final compatível com o início seguinte, sem saltos gratuitos. Não gere prompts. Retorne somente JSON {scenes:[{title,setting,action,characters,dialogue,transition}]}.",
-        {title,story:source,characters,totalScenes,genre:clean(body.genre,80)},Math.min(7500,totalScenes*550),
+        "Você é diretor de cinema. Adapte a história literária fornecida, sem inventar outra trama, para exatamente "+totalScenes+" clipes consecutivos de até 10 segundos. Preserve personalidade, humor, falas essenciais, ordem dos acontecimentos e desfecho; quando a duração exigir condensação, mantenha as melhores falas e o sentido original. Use apenas os nomes exatos do elenco escolhido; preserve anatomia, roupa e voz das fichas. Não use o fundo das fotos como cenário. Uma microação filmável por clipe, até três personagens visíveis, até duas falas e 22 palavras faladas no total, incluindo tempo de reação. Ambiente conciso, ação clara, estado final compatível com o início seguinte, sem saltos gratuitos. Antes de responder, faça sua própria revisão silenciosa: confira continuidade física, causalidade, nomes, posição, objetos, ritmo, conclusão e limite de palavras; corrija internamente sem modificar a história. Não gere prompts. Retorne somente JSON {scenes:[{title,setting,action,characters,dialogue,transition}]}.",
+        {title,story:source,characters,totalScenes,genre:clean(body.genre,80)},Math.min(5500,totalScenes*500),
         {type:"object",properties:{scenes:{type:"array",items:sceneSchema,minItems:totalScenes,maxItems:totalScenes}},required:["scenes"]});
       if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== totalScenes) throw new Error("script_invalid");
       // Validate raw scenes without throwing away a usable adaptation for one invalid clip.
@@ -429,7 +429,7 @@ Deno.serve(async (request) => {
         const repair = await storyText("creative",
           "Corrija APENAS as cenas indicadas, mantendo os números originais, enredo, falas essenciais e continuidade com as vizinhas. Use nomes exatos do elenco, até 3 visíveis, até 2 falas e 22 palavras por cena; preencha ambiente, ação e transição. Não reescreva a história. Retorne JSON {corrections:[{number,title,setting,action,characters,dialogue,transition}]}.",
           {title,characters,story:source,invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
-          Math.min(3300,invalid.length*550+300),
+          Math.min(2500,invalid.length*500+300),
           {type:"object",properties:{corrections:{type:"array",items:{...sceneSchema,properties:{...sceneSchema.properties,number:{type:"integer"}},required:[...sceneSchema.required,"number"]},minItems:invalid.length,maxItems:invalid.length}},required:["corrections"]});
         if(!record(repair)||!Array.isArray(repair.corrections)) throw new Error("scene_incomplete");
         const pending=new Set(invalid.map(x=>x.number));
@@ -442,7 +442,7 @@ Deno.serve(async (request) => {
       const checked=candidates.map(inspect);
       if(checked.some(x=>x.issues.length||!x.scene)) throw new Error("scene_incomplete");
       const scenes=checked.map(x=>x.scene!);
-      return json({scenes},200,origin);
+      return json({scenes,validated:true},200,origin);
     }
     if (body.action === "director_plan") {
       const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
@@ -661,7 +661,7 @@ Deno.serve(async (request) => {
         attachedImage: "Image " + (index + 1),
         
       }));
-      const result = await storyText("creative",
+      let result = await storyText("creative",
         "Transforme APENAS esta cena aprovada em um prompt de vídeo. Responda JSON {text:\"...\"}, sem comentários. Para YouTube Create, escreva TODAS as instruções visuais, ambiente, ações, câmera e descrições em INGLÊS; mantenha SOMENTE as falas entre aspas em português brasileiro, literalmente, sem tradução. Para as demais plataformas, preserve a linguagem original das descrições e mantenha as falas literalmente em português brasileiro. Não invente nem substitua ações, cenário, personagens ou falas. Preserve a sequência integral da ação desta cena, sem trocar por outra cena. Duração: " +
         rule.duration + ". Plataforma: " + rule.name + ". Meta de caracteres: " + rule.target +
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
@@ -669,6 +669,14 @@ Deno.serve(async (request) => {
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster,
           continuity: platform === "google-flow" && record(body.continuity) ? {previousEnd:clean(body.continuity.previousEnd,500),nextStart:clean(body.continuity.nextStart,1000)} : undefined },
         platform === "youtube-create" ? 1100 : 1500);
+      const valid = (value:unknown): value is {text:string} => record(value) && string(value.text,rule.maximum) && verifyPromptDialogue(value.text,scene.dialogue);
+      if (!valid(result)) {
+        const previous = record(result) && typeof result.text==="string" ? result.text.slice(0,6000) : "";
+        result = await storyText("creative",
+          "Corrija apenas o prompt desta cena. Preserve integralmente a ação e o diálogo aprovado, nomes, referências e ordem das falas. Não invente conteúdo. Respeite rigorosamente as regras da plataforma: "+rule.notes+" Limite absoluto incluindo espaços: "+rule.maximum+". Para YouTube Create, instruções visuais em inglês, falas literais em português brasileiro, somente nomes e ordem das imagens, sem aparência física ou nomes de arquivos. Para Flow preserve o estado inicial/final e não encene ações futuras. Responda somente JSON {text:string}.",
+          {platform,scene,previous,characters:platform==="youtube-create"?youtubeRoster:sceneRoster,characterStyle:body.characterStyle,continuity:platform==="google-flow"?body.continuity:undefined},
+          platform==="youtube-create"?1100:1500);
+      }
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
       if (!verifyPromptDialogue(result.text,scene.dialogue)) throw new Error("prompt_dialogue_mismatch");
       return json({ prompt: { scene: sceneNumber, platform, text: result.text.trim() } }, 200, origin);
