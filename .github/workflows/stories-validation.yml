@@ -7,6 +7,7 @@ on:
       - feat/historias-wizard-interface
       - feat/historias-qualidade-multiprovedor
       - feat/historias-narrativa-primeiro
+      - fix/historias-adaptacao-cenas
       - main
     paths:
       - "src/components/stories/**"
