@@ -1,59 +1,97 @@
 // Text-only generation. Never send image bytes or private storage paths to alternate providers.
-export type StoryProvider = "gemini" | "groq" | "openrouter";
+export type StoryProvider = "gemini" | "groq" | "groq-qwen" | "openrouter" | "cloudflare";
 type Role = "creative" | "review" | "verification";
 type Generate = (instruction: string, payload: unknown, maxTokens: number, purpose: "script", schema?: unknown) => Promise<unknown>;
 type Dependencies = { env: (key: string) => string | undefined; gemini: Generate; request: typeof fetch };
 const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","story_provider_quota","story_provider_unavailable"]);
+const recoverable = new Set(["story_provider_invalid_response","story_provider_output_truncated","story_provider_request_failed","gemini_invalid_json","gemini_output_truncated","gemini_invalid_response","gemini_response_too_large","gemini_timeout","gemini_network_error","gemini_service_unavailable","gemini_unavailable"]);
 const cooldown = new Map<StoryProvider, number>();
 export function providerOrder(role: Role): StoryProvider[] {
-  return role === "review" ? ["openrouter","groq"] : ["groq","openrouter"];
+  return role === "review" ? ["openrouter","groq","groq-qwen","cloudflare","gemini"] : ["groq","groq-qwen","openrouter","cloudflare","gemini"];
 }
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const safeNumber = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : null;
+// Check the basic response shape before accepting an otherwise syntactically valid JSON object.
+function matchesSchema(value:unknown,schema:unknown):boolean {
+  if(!obj(schema)) return obj(value);
+  if(schema.type==="object") {
+    if(!obj(value))return false;
+    if(Array.isArray(schema.required)&&schema.required.some(k=>typeof k==="string"&&!(k in value)))return false;
+    return !obj(schema.properties)||Object.entries(schema.properties).every(([k,v])=>!(k in value)||matchesSchema(value[k],v));
+  }
+  if(schema.type==="array")return Array.isArray(value)&&!(typeof schema.minItems==="number"&&value.length<schema.minItems)&&!(typeof schema.maxItems==="number"&&value.length>schema.maxItems)&&value.every(v=>matchesSchema(v,schema.items));
+  if(schema.type==="string")return typeof value==="string";
+  if(schema.type==="boolean")return typeof value==="boolean";
+  if(schema.type==="integer")return typeof value==="number"&&Number.isInteger(value);
+  if(schema.type==="number")return typeof value==="number"&&Number.isFinite(value);
+  return true;
+}
 export async function generateStoryText(deps: Dependencies, role: Role, instruction: string, payload: unknown, maxTokens: number, schema?: unknown): Promise<unknown> {
   if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8500) throw new Error("story_provider_invalid_response");
+  // At most two potentially billable inference attempts per operation. Explicit quota/auth rejections do not consume this allowance.
+  let inferenceAttempts=0;
+  const started=Date.now();
+  let lastRecoverable="";
+  const payloadText=JSON.stringify(payload);
   for (const provider of providerOrder(role)) {
-    const key = deps.env(provider === "groq" ? "HIST_ROTEIRO_GROQ_API_KEY" : provider === "openrouter" ? "HIST_ROTEIRO__OPENROUTER" : "HIST_ROTEIRO_GEMINI_API_KEY");
-    if (!key || (cooldown.get(provider) || 0) > Date.now()) continue;
+    if(inferenceAttempts>=2 || Date.now()-started>=65_000) break;
+    const isGroq=provider==="groq"||provider==="groq-qwen";
+    const key=deps.env(isGroq?"HIST_ROTEIRO_GROQ_API_KEY":provider==="openrouter"?"HIST_ROTEIRO__OPENROUTER":provider==="cloudflare"?"HIST_ROTEIRO_CLOUDFLARE_API_TOKEN":"HIST_ROTEIRO_GEMINI_API_KEY");
+    if(!key||(cooldown.get(provider)||0)>Date.now())continue;
+    const account=deps.env("HIST_ROTEIRO_CLOUDFLARE_ACCOUNT_ID");
+    // Paid Workers plans can charge over the free allowance. Require explicit confirmation of free-only account before invoking.
+    if(provider==="cloudflare"&&(!account||!/^[a-f0-9]{32}$/i.test(account)||deps.env("HIST_ROTEIRO_CLOUDFLARE_FREE_ONLY")!=="true"))continue;
+    inferenceAttempts++;
     try {
-      if (provider === "gemini") return await deps.gemini(instruction,payload,maxTokens,"script",schema);
-      const model = provider === "groq" ? "openai/gpt-oss-120b" : "openrouter/free";
-      const url = provider === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(),45_000);
+      if(provider==="gemini"){
+        const result=await deps.gemini(instruction,payload,maxTokens,"script",schema);
+        if(!matchesSchema(result,schema))throw new Error("story_provider_invalid_response");
+        return result;
+      }
+      const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
+      const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
+      const controller=new AbortController();
+      const timer=setTimeout(()=>controller.abort(),Math.min(35_000,Math.max(1000,65_000-(Date.now()-started))));
       try {
-        const response = await deps.request(url,{
+        const response=await deps.request(url,{
           method:"POST",redirect:"error",signal:controller.signal,
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
           body:JSON.stringify({
-            model,messages:[{role:"system",content:instruction+(schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:JSON.stringify(payload)}],
+            model,messages:[{role:"system",content:instruction+(schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:payloadText}],
             temperature:0.6,response_format:{type:"json_object"},
-            ...(provider === "groq" ? {max_completion_tokens:maxTokens,reasoning_effort:"low"} : {max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
+            ...(isGroq?{max_completion_tokens:maxTokens,...(provider==="groq"?{reasoning_effort:"low"}:{reasoning_effort:"none"})}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:"low"}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
           }),
         });
-        if (!response.ok) {
+        if(!response.ok){
           console.warn("story_text_provider_rejected",{provider,model,status:response.status,role});
-          if (response.status===429) throw new Error("story_provider_quota");
-          if ([401,402,403,404].includes(response.status)) throw new Error("story_provider_unavailable");
+          if(response.status===429){const retry=Number(response.headers.get("retry-after"));cooldown.set(provider,Date.now()+Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:60))*1000);throw new Error("story_provider_quota");}
+          if([401,402,403,404].includes(response.status))throw new Error("story_provider_unavailable");
           throw new Error("story_provider_request_failed");
         }
-        const data:unknown=await response.json();
-        if (!obj(data)||!Array.isArray(data.choices)||!obj(data.choices[0])) throw new Error("story_provider_invalid_response");
+        let data:unknown;
+        try{data=await response.json()}catch{throw new Error("story_provider_invalid_response")}
+        if(!obj(data)||!Array.isArray(data.choices)||!obj(data.choices[0]))throw new Error("story_provider_invalid_response");
         const choice=data.choices[0],usage=obj(data.usage)?data.usage:{};
         console.info("story_text_provider_usage",{provider,model,role,maxTokens,inputTokens:safeNumber(usage.prompt_tokens),outputTokens:safeNumber(usage.completion_tokens),totalTokens:safeNumber(usage.total_tokens)});
-        if (choice.finish_reason==="length") throw new Error("story_provider_output_truncated");
-        if (choice.finish_reason!=="stop"||!obj(choice.message)||typeof choice.message.content!=="string"||choice.message.content.length>180_000) throw new Error("story_provider_invalid_response");
-        try{return JSON.parse(choice.message.content)}catch{throw new Error("story_provider_invalid_response")}
-      } catch(error) {
-        if(controller.signal.aborted||error instanceof TypeError) throw new Error("story_provider_request_failed");
+        if(choice.finish_reason==="length")throw new Error("story_provider_output_truncated");
+        if(choice.finish_reason!=="stop"||!obj(choice.message)||typeof choice.message.content!=="string"||choice.message.content.length>180_000)throw new Error("story_provider_invalid_response");
+        let parsed:unknown;
+        try{parsed=JSON.parse(choice.message.content)}catch{throw new Error("story_provider_invalid_response")}
+        if(!matchesSchema(parsed,schema))throw new Error("story_provider_invalid_response");
+        return parsed;
+      }catch(error){
+        if(controller.signal.aborted||error instanceof TypeError)throw new Error("story_provider_request_failed");
         throw error;
-      } finally{clearTimeout(timer)}
-    } catch(error) {
+      }finally{clearTimeout(timer)}
+    }catch(error){
       const code=error instanceof Error?error.message:"";
-      if(!rejectedBeforeInference.has(code)) throw error;
-      if(code==="story_provider_quota"||code==="gemini_quota_exceeded") cooldown.set(provider,Date.now()+60_000);
-      console.info("story_text_provider_fallback",{provider,role,code});
+      if(rejectedBeforeInference.has(code)){
+        inferenceAttempts--;
+        if(code==="gemini_quota_exceeded")cooldown.set(provider,Date.now()+60_000);
+      }else if(recoverable.has(code)){lastRecoverable=code;}
+      else throw error;
+      console.info("story_text_provider_fallback",{provider,role,code,inferenceAttempts});
     }
   }
-  throw new Error("story_providers_exhausted");
+  throw new Error(lastRecoverable||"story_providers_exhausted");
 }
