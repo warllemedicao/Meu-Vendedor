@@ -34,7 +34,7 @@ test("adaptation repairs only invalid scene numbers once, then revalidates",()=>
   assert.match(fn,/const inspected=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
-  assert.match(fn,/Math.min\(2500,invalid.length\*500\+300\)/);
+  assert.match(fn,/Math.min\(5500,invalid.length\*500\+300\)/);
   assert.match(fn,/const checked=candidates.map\(inspect\)/);
   assert.match(fn,/checked.some\(x=>x.issues.length\|\|!x.scene\)/);
   assert.match(fn,/index===totalScenes-1/);
@@ -46,7 +46,7 @@ test("individual prompt repairs once under original platform constraints",()=>{
   assert.match(fn,/rule.notes/);
   assert.match(fn,/string\(result.text, rule.maximum\)/);
   assert.match(fn,/verifyPromptDialogue\(result.text,scene.dialogue\)/);
-  assert.equal((fn.match(/await storyText\("creative"/g)||[]).length,2);
+  assert.equal((fn.match(/await storyText\("prompt"/g)||[]).length,2);
 });
 
 test("literary cast is not capped at four, while scenes remain capped at three",()=>{
@@ -55,4 +55,14 @@ test("literary cast is not capped at four, while scenes remain capped at three",
   assert.match(edge,/Distribua TODOS os personagens selecionados/);
   assert.match(edge,/words<10/);
   assert.match(edge,/14–22 palavras/);
+});
+
+test("partial adaptation keeps accepted scenes and resumes only gaps",()=>{
+  assert.match(edge,/if\(!locked.size\)/);
+  assert.match(edge,/lockedScenes:\[\.\.\.locked\]/);
+  assert.match(edge,/validated:false/);
+  assert.match(ui,/savedScenes:working.scenes/);
+  assert.match(ui,/Cenas válidas salvas/);
+  assert.match(ui,/Produzir a partir da cena/);
+  assert.match(ui,/Próximo vídeo pendente/);
 });

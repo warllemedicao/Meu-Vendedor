@@ -1467,16 +1467,26 @@ export function StoriesStudio() {
     }
     if (stopSceneQueue.current) return working;
     setSceneProgress("Adaptando em cenas...");
-    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory}) as {scenes:Scene[];validated:boolean};
-    if (result.validated!==true || !Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
-        result.scenes.some((scene,i)=>scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action))
+    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
+    if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
+        result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
       throw new Error("Adaptação incompleta.");
+    const totalScenes=working.scenes.length;
+    if(totalScenes!==6 && totalScenes!==8 && totalScenes!==12) throw new Error("Quantidade de cenas inválida.");
+    const emptyScenes=makeEmptyStoryScenes(totalScenes);
+    const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
     const {data,error} = await client.from("mv_story_projects").update({
-      scenes:result.scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
+      scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
     }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
     if(error || !data) throw new Error("Não foi possível salvar as cenas.");
-    const updated = {...working,scenes:result.scenes,director_verified_snapshot:null};
+    const updated = {...working,scenes,director_verified_snapshot:null};
     setProject(updated);
+    if (result.validated!==true) {
+      const pending=scenes.find(s=>!s.setting.trim()||!s.action.trim());
+      if(pending)selectWorkbenchScene(pending.number);
+      setMessage("Cenas válidas salvas. Continue o roteiro para completar apenas as pendentes.");
+      return updated;
+    }
     if (stopSceneQueue.current) return updated;
     return approveLiteraryScript(updated);
   }
@@ -1520,12 +1530,13 @@ export function StoriesStudio() {
     setBusy(true); setError(""); setSceneProgress("");
     try {
       const complete = project.scenes.every(s => !s.action.trim() && !s.setting.trim());
-      const current = complete ? await generateFullScript(project) : project.narrative_plan?.sourceMode && project.scenes.every(s=>s.setting.trim()&&s.action.trim()) ? await approveLiteraryScript(project) : await generateRemainingBlocks(project);
+      stopSceneQueue.current = false;
+      const current = project.narrative_plan?.sourceMode ? await generateLiteraryScenes(project) : complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
       void loadProjects();
       if (current.status === "approved") setMessage("Roteiro pronto.");
       else if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
         setMessage(current.scenes.length + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar.");
-      else setMessage("Blocos já gerados foram salvos; você pode continuar depois.");
+      else setMessage("Cenas válidas salvas. Continue o roteiro para completar apenas as pendentes.");
     } catch (e) { setError(plainError(e)); void loadProjects(); }
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
   }
@@ -1636,7 +1647,7 @@ export function StoriesStudio() {
     if (!project || !user || project.status !== "draft" || busy) return;
     setBusy(true); setError(""); setSceneProgress("");
     try {
-      if (project.narrative_plan?.sourceMode) { await generateFullScript(project); void loadProjects(); return; }
+      if (project.narrative_plan?.sourceMode) { await generateLiteraryScenes(project); void loadProjects(); return; }
       let result = await generateOneBlock(project);
       if (result.scenes.every(scene => scene.setting.trim() && scene.action.trim())) {
         result = (await directorAudit(result)).script;
@@ -2353,13 +2364,18 @@ export function StoriesStudio() {
       {sceneWorkbenchStep !== "prompt" && <div className="h-1.5 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso das cenas geradas">
         <div className="h-full rounded-full bg-primary" style={{ width: project.scenes.filter(s => s.action.trim() && s.setting.trim()).length / project.scenes.length * 100 + "%" }}/>
       </div>}
+      {project.status !== "draft" && sceneWorkbenchStep !== "prompt" && <div className="flex flex-wrap items-center gap-2">
+        <label className="text-xs font-semibold">Produzir a partir da cena <select className={field+" !w-auto"} value={expandedScene} disabled={busy} onChange={e=>selectWorkbenchScene(Number(e.target.value))}>{project.scenes.map(scene=><option key={scene.number} value={scene.number}>{scene.number}{storyClips[scene.number]?" · vídeo salvo":""}</option>)}</select></label>
+        <button type="button" className={button} disabled={busy} onClick={()=>setSceneWorkbenchStep("prompt")}>Preparar vídeo da cena {expandedScene}</button>
+        {project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]) && <button type="button" className={button} disabled={busy} onClick={()=>{const next=project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]);if(next){selectWorkbenchScene(next.number);setSceneWorkbenchStep("prompt");}}}>Próximo vídeo pendente</button>}
+      </div>}
       {sceneWorkbenchStep !== "prompt" && <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Cenas prontas para produzir">
         {project.scenes.filter(s => (s.action.trim() && s.setting.trim()) || s.number === expandedScene).map(s =>
           <button key={s.number} type="button" aria-current={expandedScene === s.number ? "step" : undefined}
             className={"shrink-0 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors " +
               (expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
             onClick={() => selectWorkbenchScene(s.number)}>
-            Cena {s.number} {s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
+            Cena {s.number} {storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">

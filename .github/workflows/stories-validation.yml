@@ -10,6 +10,7 @@ on:
       - fix/historias-adaptacao-cenas
       - fix/historias-editorial-simplificado
       - fix/historias-fallback-provedores
+      - fix/historias-dialogos-retomada
       - main
     paths:
       - "src/components/stories/**"
