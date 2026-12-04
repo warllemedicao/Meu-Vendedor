@@ -9,6 +9,7 @@ on:
       - feat/historias-narrativa-primeiro
       - fix/historias-adaptacao-cenas
       - fix/historias-editorial-simplificado
+      - fix/historias-fallback-provedores
       - main
     paths:
       - "src/components/stories/**"
