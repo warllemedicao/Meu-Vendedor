@@ -6,7 +6,7 @@ type Dependencies = { env: (key: string) => string | undefined; gemini: Generate
 const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","story_provider_quota","story_provider_unavailable"]);
 const cooldown = new Map<StoryProvider, number>();
 export function providerOrder(role: Role): StoryProvider[] {
-  return role === "review" ? ["gemini","groq","openrouter"] : ["groq","openrouter","gemini"];
+  return role === "review" ? ["openrouter","groq"] : ["groq","openrouter"];
 }
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const safeNumber = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : null;

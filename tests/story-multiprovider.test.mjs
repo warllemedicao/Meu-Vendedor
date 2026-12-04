@@ -25,11 +25,12 @@ test("invalid JSON never triggers a second inference",async()=>{
   await assert.rejects(generateStoryText({env:fakeKey,gemini:async()=>{calls++;return{}},request:async()=>{calls++;return new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:"invalid"}}]}))}},"creative","JSON",{},650),/story_provider_invalid_response/);
   assert.equal(calls,1);
 });
-test("missing optional keys preserve existing Gemini fallback",async()=>{
+test("Gemini is excluded from textual generation even when it is the only key",async()=>{
   let calls=0;
-  const output=await generateStoryText({env:key=>key==="HIST_ROTEIRO_GEMINI_API_KEY"?"fake":undefined,gemini:async()=>{calls++;return{ok:true}},request:async()=>{throw Error("unexpected")}},"creative","JSON",{},650);
-  assert.deepEqual(output,{ok:true});assert.equal(calls,1);
-  assert.equal(providerOrder("review")[0],"gemini");
+  await assert.rejects(generateStoryText({env:key=>key==="HIST_ROTEIRO_GEMINI_API_KEY"?"fake":undefined,gemini:async()=>{calls++;return{ok:true}},request:async()=>{throw Error("unexpected")}},"creative","JSON",{},650),/story_providers_exhausted/);
+  assert.equal(calls,0);
+  assert.deepEqual(providerOrder("review"),["openrouter","groq"]);
+  assert.deepEqual(providerOrder("creative"),["groq","openrouter"]);
 });
 test("prompt dialogue and visual placeholders validated without tokens",()=>{
   const dialogue=[{speaker:"Ana",text:"Oi!"},{speaker:"Beto",text:"Tudo bem?"}];
