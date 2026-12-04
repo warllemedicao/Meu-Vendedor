@@ -33,7 +33,7 @@ type ChromeRuntime = {
 };
 
 type CatalogAction =
-  | {action: "refresh_catalog"}
+  | {action: "refresh_catalog"; pending_image_ids?: string[]}
   | {action: "catalog_page"; cursor: string}
   | {action: "search_catalog"; query: string}
   | {action: "generate_link"; source_id: string};

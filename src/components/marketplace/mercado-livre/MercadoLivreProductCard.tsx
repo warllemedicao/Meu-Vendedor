@@ -11,12 +11,13 @@ type Props = {
   affiliateUrl?: string;
   generating: boolean;
   refreshing: boolean;
+  recoveringImage?: boolean;
   generationBusy: boolean;
   onGenerate: (sourceId: string) => Promise<void>;
   onShare: (title: string, url: string) => Promise<void>;
 };
 
-export function MercadoLivreProductCard({ product, affiliateUrl, generating, refreshing, generationBusy, onGenerate, onShare }: Props) {
+export function MercadoLivreProductCard({ product, affiliateUrl, generating, refreshing, recoveringImage, generationBusy, onGenerate, onShare }: Props) {
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const imageUrl = [product.imageUrl, product.fallbackImageUrl].find((url) => url && !failedImages.includes(url));
   const details = [product.rating, product.sold].filter(Boolean).join(" · ");
@@ -27,7 +28,7 @@ export function MercadoLivreProductCard({ product, affiliateUrl, generating, ref
       {imageUrl
         ? <Image key={imageUrl} src={imageUrl} alt="" fill sizes="(max-width: 640px) 50vw, 25vw" unoptimized className="object-contain p-1.5"
           onError={() => setFailedImages((current) => [...current, imageUrl])} />
-        : <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted">Imagem indisponível</div>}
+        : <div className="flex h-full items-center justify-center p-3 text-center text-xs text-muted">{recoveringImage ? "Recuperando imagem" : "Imagem indisponível"}</div>}
     </div>
     <div className="flex flex-1 flex-col gap-2 p-2.5 sm:p-3">
       <h3 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5">{product.title}</h3>

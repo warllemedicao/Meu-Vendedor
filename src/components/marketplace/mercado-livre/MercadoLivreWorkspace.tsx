@@ -47,6 +47,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [searchingSaved, setSearchingSaved] = useState(false);
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
+  const [recoveringImages, setRecoveringImages] = useState<string[]>([]);
   const [refreshNotice, setRefreshNotice] = useState("");
   const [limit, setLimit] = useState(pageSize);
   const [olderCursor, setOlderCursor] = useState<ReceiptCursor | null>(null);
@@ -84,14 +85,16 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
     detectPagination();
 
-    async function loadSaved() {
+    async function loadSaved(photoIds: string[] = []) {
       if (!client) return;
-      const [receipts, snapshots] = await Promise.all([
+      const [receipts, snapshots, repaired] = await Promise.all([
         client.from("vitrine_private_catalog_receipts").select("source_fetched_at,source_id,product")
           .order("source_fetched_at", {ascending: false}).order("source_id").limit(receiptBatchSize + 1)
           .abortSignal(browserSignal()),
         client.from("vitrine_private_catalog_refreshes").select("products")
           .order("refreshed_at", {ascending: false}).limit(3).abortSignal(browserSignal()),
+        photoIds.length ? client.from("vitrine_private_catalog_receipts").select("product")
+          .in("source_id", photoIds).abortSignal(browserSignal()) : null,
       ]);
       if (controller.signal.aborted) return;
       if (receipts.error && snapshots.error) throw receipts.error;
@@ -101,7 +104,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       const historical = catalogProducts({products: (snapshots.data ?? []).flatMap(
         (snapshot) => Array.isArray(snapshot.products) ? snapshot.products : [],
       )});
-      const refreshed = mergeCatalogProducts(current, historical);
+      const repairedProducts = catalogProducts({products: (repaired?.data ?? []).map(row => row.product)});
+      const refreshed = mergeCatalogProducts(mergeCatalogProducts(current, repairedProducts), historical);
       setProducts((previous) => {
         if (previous?.length) {
           const latest = new Map(mergeCatalogProducts(refreshed, previous).map(product => [product.id, product]));
@@ -112,6 +116,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           ? mergeCatalogProducts(refreshed, previous ?? []) : refreshed;
       });
       setFailed(false);
+      return current.filter(product => !product.imageUrl).map(product => product.id);
     }
 
     async function refreshCatalog() {
@@ -120,13 +125,19 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       if (controller.signal.aborted) return;
       if (session.error || session.data.session?.user.id !== userId) throw new Error("Catálogo indisponível.");
 
-      await loadSaved();
+      const visiblePending = await loadSaved();
       const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
       if (!base || controller.signal.aborted || visit.restricted || document.visibilityState !== "visible") return;
       setRefreshNotice("");
       try {
+        const {data: oldest} = await client.from("vitrine_private_catalog_receipts").select("source_id")
+          .or("product->>image_url.is.null,product->>image_url.eq.")
+          .order("source_fetched_at").order("source_id").limit(256).abortSignal(browserSignal());
+        if (controller.signal.aborted) return;
+        const pending = [...new Set([...(oldest ?? []).map(row => row.source_id), ...(visiblePending ?? [])])].slice(0, 256);
+        setRecoveringImages(pending);
         const response = await requestCatalogBrowser(base, session.data.session.access_token,
-          {action: "refresh_catalog"}, AbortSignal.any([controller.signal, AbortSignal.timeout(130_000)]), userId);
+          {action: "refresh_catalog", pending_image_ids: pending}, AbortSignal.any([controller.signal, AbortSignal.timeout(130_000)]), userId);
         const result = await response.json().catch(() => null);
         if (controller.signal.aborted) return;
         if (isCatalogRestricted(response.status, result?.code)) {
@@ -148,7 +159,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
           return;
         }
-        await loadSaved();
+        const repairedIds = Array.isArray(result?.image_receipt_ids) ? result.image_receipt_ids
+          .filter((id: unknown): id is string => typeof id === "string" && /^MLB[0-9]{6,15}$/.test(id)).slice(0, 48) : [];
+        await loadSaved(repairedIds);
       } catch {
         if (!controller.signal.aborted) setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
       }
@@ -162,7 +175,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         if (!controller.signal.aborted) setFailed(true);
       }).finally(() => {
         visit.done = null;
-        if (!controller.signal.aborted) setRefreshing(false);
+        if (!controller.signal.aborted) { setRefreshing(false); setRecoveringImages([]); }
       });
     }
 
@@ -540,7 +553,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
             {visible?.map((product) => (
               <MercadoLivreProductCard key={product.id} product={product} affiliateUrl={links.get(product.id)} generating={generating === product.id}
-                refreshing={refreshing} generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
+                refreshing={refreshing} recoveringImage={recoveringImages.includes(product.id)} generationBusy={searching || generating !== null} onGenerate={generateLink} onShare={share} />
             ))}
           </div>
           {hasMore && <div ref={loadMoreAnchor}>
