@@ -99,7 +99,7 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
     if (code === "story_provider_request_failed" || code === "story_provider_invalid_response" || code === "story_provider_output_truncated") throw new Error("A IA não concluiu uma resposta válida. Nenhuma repetição automática foi feita; o trabalho anterior está salvo.");
     if (code === "character_visual_unverified") throw new Error("A ficha visual de um personagem ainda não foi validada. Reanalise a imagem antes de gerar o roteiro.");
     if (code === "prompt_dialogue_mismatch") throw new Error("A IA alterou ou omitiu uma fala aprovada. O prompt não foi salvo; revise a cena ou use o gerador local sem IA.");
-    if (code === "director_review_failed") throw new Error("O Diretor encontrou problemas de continuidade que não conseguiu resolver. Roteiro mantido como rascunho, sem aprovação automática.");
+    if (code === "director_review_failed") throw new Error("Não foi possível concluir a revisão. O trabalho salvo pode ser retomado.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
     if (code === "image_generation_failed") throw new Error("Nano Banana não retornou uma imagem válida; não repita sem consultar a cota.");
@@ -1414,7 +1414,7 @@ export function StoriesStudio() {
       void loadProjects();
       setSceneProgress("Preparando história...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
-      setMessage(finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
+      setMessage(finalScript.status === "approved" ? "Roteiro pronto." : finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
         ? sceneCount + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
         : "Blocos concluídos salvos. Continue os restantes quando desejar.");
     } catch (e) { setError(plainError(e)); }
@@ -1477,9 +1477,20 @@ export function StoriesStudio() {
     const updated = {...working,scenes:result.scenes,director_verified_snapshot:null};
     setProject(updated);
     if (stopSceneQueue.current) return updated;
-    const review = await directorAudit(updated);
-    setMessage("Roteiro pronto.");
-    return review.script;
+    return approveLiteraryScript((await directorAudit(updated)).script);
+  }
+
+  async function approveLiteraryScript(working: Project): Promise<Project> {
+    if (!user || !working.director_verified_snapshot ||
+      storyDirectorSignature(working.scenes,working.characters)!==storyDirectorSignature(working.director_verified_snapshot.scenes,working.director_verified_snapshot.characters))
+      throw new Error("Roteiro ainda não verificado.");
+    const client = getSupabase(); if(!client) throw new Error("Supabase indisponível.");
+    const {data,error} = await client.from("mv_story_projects").update({status:"approved",approved_at:new Date().toISOString(),updated_at:new Date().toISOString()})
+      .eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+    if(error||!data) throw new Error("Não foi possível concluir a aprovação.");
+    const approved = {...working,status:"approved"};
+    setProject(approved); setMessage("Roteiro pronto.");
+    return approved;
   }
 
   async function generateFullScript(working: Project, synopsisOverride?: string): Promise<Project> {
@@ -1508,9 +1519,10 @@ export function StoriesStudio() {
     setBusy(true); setError(""); setSceneProgress("");
     try {
       const complete = project.scenes.every(s => !s.action.trim() && !s.setting.trim());
-      const current = complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
+      const current = complete ? await generateFullScript(project) : project.narrative_plan?.sourceMode && project.scenes.every(s=>s.setting.trim()&&s.action.trim()) ? await approveLiteraryScript((await directorAudit(project)).script) : await generateRemainingBlocks(project);
       void loadProjects();
-      if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
+      if (current.status === "approved") setMessage("Roteiro pronto.");
+      else if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
         setMessage(current.scenes.length + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar.");
       else setMessage("Blocos já gerados foram salvos; você pode continuar depois.");
     } catch (e) { setError(plainError(e)); void loadProjects(); }
@@ -1545,6 +1557,7 @@ export function StoriesStudio() {
 
   async function generateOneBlock(working: Project, synopsisOverride?: string): Promise<Project> {
     if (!user || working.status !== "draft") throw new Error("Roteiro não está disponível para edição.");
+    if (working.narrative_plan?.sourceMode) throw new Error("Use Gerar roteiro completo para continuar esta história.");
     const nextIndex = working.scenes.findIndex(s => !s.action.trim() || !s.setting.trim());
     if (nextIndex < 0) return working;
     if (nextIndex % 4 !== 0)
@@ -1622,6 +1635,7 @@ export function StoriesStudio() {
     if (!project || !user || project.status !== "draft" || busy) return;
     setBusy(true); setError(""); setSceneProgress("");
     try {
+      if (project.narrative_plan?.sourceMode) { await generateFullScript(project); void loadProjects(); return; }
       let result = await generateOneBlock(project);
       if (result.scenes.every(scene => scene.setting.trim() && scene.action.trim())) {
         result = (await directorAudit(result)).script;
@@ -2055,7 +2069,7 @@ export function StoriesStudio() {
       {!user && <p className="text-sm text-muted">Entre em Conta e conexões para salvar seu catálogo privado.</p>}
     </section>
 
-    <section className={panel} hidden={stage !== "temas" || draftTopics.length === 0}>
+    <section className={panel} hidden={stage !== "temas" || storyMode !== "theme" || draftTopics.length === 0}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold">2. Temas gerados — revisão ({draftTopics.length})</h2>
         <button className={button} disabled={!draftTopics.length || !!savingTopic || busy}
@@ -2146,7 +2160,7 @@ export function StoriesStudio() {
           <option value={12}>12 cenas · 120 segundos</option>
         </select>
       </label>
-      <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3" hidden={storyMode !== "theme"}>
+      <div className={(storyMode === "theme" ? "flex" : "hidden")+" mb-3 flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3"}>
         <label className="min-w-40 flex-1 text-sm font-medium">Tema do roteiro
           <select className={field + " mt-1"} value={newScriptTopicId} disabled={busy || deletingTopics}
             onChange={e => setNewScriptTopicId(e.target.value)} aria-label="Escolher tema para gerar roteiro">
@@ -2307,7 +2321,7 @@ export function StoriesStudio() {
 
     {stage === "roteiro" && !project && <section className={panel}>
       <h2 className="font-semibold">Roteiro ainda não iniciado</h2>
-      <p className="text-sm text-muted">Na etapa Temas, selecione Roteiro ou Roteiro manual para abrir um editor com 6 ou 8 cenas.</p>
+      <p className="text-sm text-muted">Crie ou selecione uma história para começar.</p>
       <button className={button} onClick={() => setStage("temas")}>Voltar aos temas</button>
     </section>}
     {stage === "roteiro" && project && user && project.user_id === user.id && <section className={panel}>
@@ -2318,20 +2332,21 @@ export function StoriesStudio() {
         </div>
         <button type="button" className={button + " shrink-0 !px-2 !py-1 !text-xs"} onClick={() => setStage("temas")}>Temas</button>
       </div>}
-      {sceneWorkbenchStep !== "prompt" && project.status === "draft" && project.scenes.some(s => !s.action.trim() || !s.setting.trim()) &&
+      {sceneWorkbenchStep !== "prompt" && project.status === "draft" && (project.narrative_plan?.sourceMode || project.scenes.some(s => !s.action.trim() || !s.setting.trim())) &&
         <div className="flex flex-wrap items-center gap-2">
           <button className={button + " !px-3 !py-1.5"} disabled={busy}
             onClick={() => {
-              if (project.scenes.every(s => !s.action.trim() && !s.setting.trim())) {
+              if (project.narrative_plan?.sourceMode || project.scenes.every(s => !s.action.trim() && !s.setting.trim())) {
                 void resumeFullScript();
               } else if (window.confirm("Este projeto possui cenas parciais. Gerar os blocos restantes com IA? Cada bloco de até quatro cenas utiliza uma chamada.")) {
                 void generateRemainingScenes();
               }
-            }}>{project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · IA" : "Gerar blocos restantes"}</button>
+            }}>{project.narrative_plan?.sourceMode ? "Continuar roteiro" : project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · IA" : "Gerar blocos restantes"}</button>
           {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
             onClick={() => { stopSceneQueue.current = true; }}>Parar após esta cena</button>}
-          <span className="text-xs text-muted">Recuperação de projetos antigos com cenas parciais. O roteiro novo é gerado em até dois blocos de quatro cenas, cada bloco salvo antes do próximo. Projetos antigos de 12 cenas mantêm três blocos.</span>
+          
         </div>}
+      {project.narrative_plan?.literaryStory && sceneWorkbenchStep === "roteiro" && <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">História original</summary><p className="mt-3 whitespace-pre-wrap text-sm">{project.narrative_plan.literaryStory}</p></details>}
       {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-border p-2 text-xs">{message}</p>}
       {sceneWorkbenchStep !== "prompt" && <div className="h-1.5 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso das cenas geradas">
