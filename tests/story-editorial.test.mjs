@@ -331,7 +331,7 @@ test("compact theme draft list has a balanced JSX map expression", () => {
 });
 
 test("Themes has image-only style cards and hides empty results by default", () => {
-  assert.match(code, /<h2 className="text-lg font-semibold">Temas<\/h2>/);
+  assert.match(code, /<h2 className="text-lg font-semibold">Criar história<\/h2>/);
   assert.match(code, /<label className="block text-sm font-medium">Tema\n/);
   for (const style of ["frutinhas", "infantil", "pessoas-cabeca-fruta"]) {
     assert.ok(code.includes("/stories/styles/" + style + ".svg"), "Missing character thumbnail: " + style);
@@ -342,7 +342,7 @@ test("Themes has image-only style cards and hides empty results by default", () 
   assert.match(code, /aria-label=\{"Tipo de personagem: " \+ option\.label\}/);
   assert.match(code, /aria-pressed=\{characterStyle === option\.value\}/);
   assert.doesNotMatch(code, /option\.description/);
-  assert.match(code, /hidden=\{stage !== "temas" \|\| draftTopics\.length === 0\}/);
+  assert.match(code, /hidden=\{stage !== "temas" \|\| storyMode !== "theme" \|\| draftTopics\.length === 0\}/);
   assert.doesNotMatch(code, /Selecione de 5 a 20 temas por geração/);
 });
 
