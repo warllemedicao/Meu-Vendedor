@@ -52,6 +52,9 @@ export function catalogProducts(payload: unknown) {
       productUrl,
       price: price !== null && Number.isFinite(price) && price > 0 && product.currency === "BRL" ? price : null,
       sold: label(product.sold_label),
+      shipping: label(product.shipping),
+      payment: label(product.installments_label),
+      category: /^MLB[0-9]+$/i.test(label(product.category)) ? "" : label(product.category),
       originalPrice: original !== null && Number.isFinite(original) && price !== null && Number.isFinite(price) && price > 0 && original > price && product.currency === "BRL" ? original : null,
       discount: label(product.discount_label),
       commission: typeof product.commission_label === "string" && /\d+(?:[.,]\d+)?\s*%/.test(product.commission_label) && !/[{}]/.test(product.commission_label)

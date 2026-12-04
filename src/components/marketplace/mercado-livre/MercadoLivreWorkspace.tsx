@@ -146,7 +146,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           setRefreshNotice("A atualização da Central foi pausada. Mostrando os produtos salvos.");
           return;
         }
-        if (["pc_central_unavailable", "pc_extension_unavailable"].includes(result?.code) && typeof result.error === "string") {
+        if (["pc_central_unavailable", "pc_extension_unavailable", "extension_unavailable", "browser_busy"].includes(result?.code) && typeof result.error === "string") {
           setRefreshNotice(result.error);
           return;
         }
@@ -156,7 +156,9 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
           setCentralCursor((previous) => centralPagingStarted.current ? previous : cursor);
         }
         if (!response.ok || !result?.stored) {
-          setRefreshNotice("Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
+          setRefreshNotice(response.status === 503
+            ? "O serviço da Central está temporariamente indisponível. Mostrando os produtos salvos."
+            : "Mostrando os produtos salvos. A Central não retornou uma nova atualização.");
           return;
         }
         const repairedIds = Array.isArray(result?.image_receipt_ids) ? result.image_receipt_ids
@@ -239,14 +241,18 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   const [links, setLinks] = useState(() => new Map<string, string>());
   const [notice, setNotice] = useState("");
   const [generating, setGenerating] = useState<string | null>(null);
+  const [category, setCategory] = useState("");
+  const categories = useMemo(() => [...new Set((products ?? []).map(product => product.category).filter(Boolean))]
+    .sort((a,b) => a.localeCompare(b, "pt-BR")), [products]);
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase("pt-BR");
     const local = products?.filter((product) => product.id.toLowerCase() === term.replace("-", "") ||
       product.title.toLocaleLowerCase("pt-BR").includes(term));
-    return local && mergeCatalogProducts(savedResults, local);
-  }, [products, query, savedResults]);
+    const matched = local && mergeCatalogProducts(savedResults, local);
+    return category ? matched?.filter(product => product.category === category) : matched;
+  }, [category, products, query, savedResults]);
   const visible = useMemo(() => filtered?.slice(0, limit), [filtered, limit]);
-  const needsCentral = Boolean(filtered && filtered.length <= limit && !query.trim() && !olderCursor && centralCursor);
+  const needsCentral = Boolean(filtered && filtered.length <= limit && !query.trim() && !category && !olderCursor && centralCursor);
   const hasMore = Boolean(filtered && (filtered.length > limit || (!query.trim() && olderCursor) || needsCentral));
 
   const loadMore = useCallback(async (prefetch = false) => {
@@ -256,7 +262,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     }
     const visit = catalogVisit.current;
     const client = getSupabase();
-    if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
+    if (query.trim() || (!olderCursor && (!centralCursor || category)) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
     if (!olderCursor && (visit.done || visit.restricted || generation.current)) return;
     if (prefetch && ((!olderCursor && !desktopReadyRef.current) || document.visibilityState !== "visible")) return;
     paginationStarted.current = true;
@@ -324,12 +330,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       pageOperation.current = null;
       if (!visit.signal.aborted) setLoadingOlder(false);
     }
-  }, [centralCursor, filtered, limit, olderCursor, query, userId]);
+  }, [category, centralCursor, filtered, limit, olderCursor, query, userId]);
 
   // Desktop only: maintain a bounded reserve without advancing the visible page.
   useEffect(() => {
     if (!visiblePage || !filtered || query.trim() || loadingOlder || paginationFailed ||
-        (!olderCursor && (!desktopReady || !centralCursor || refreshing || searching || searchingSaved || generating !== null)) ||
+        (!olderCursor && (category || !desktopReady || !centralCursor || refreshing || searching || searchingSaved || generating !== null)) ||
         filtered.length - limit >= desktopReserve) return;
     if (prefetchBudget.current.limit !== limit) prefetchBudget.current = {limit, attempts: 0};
     if (prefetchBudget.current.attempts >= desktopPrefetchBudget) return;
@@ -341,7 +347,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       void loadMore(true);
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [visiblePage, desktopReady, filtered, limit, query, refreshing, loadingOlder, paginationFailed, searching,
+  }, [category, visiblePage, desktopReady, filtered, limit, query, refreshing, loadingOlder, paginationFailed, searching,
       searchingSaved, generating, olderCursor, centralCursor, loadMore]);
 
   useEffect(() => {
@@ -522,10 +528,12 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
   }
 
   return <section aria-label="Mercado Livre" className="space-y-4">
-    <div className="rounded-lg bg-[#ffe600] p-4">
+    <div className="flex items-center justify-between rounded-lg bg-[#ffe600] px-4 py-3">
       <Image src="/mercado-livre/logo.png" alt="Mercado Livre" width={134} height={34} />
+      <a href="https://www.mercadolivre.com.br/ofertas" target="_blank" rel="noopener noreferrer"
+        className="text-sm font-semibold text-[#183153] underline underline-offset-4">Ver Ofertas</a>
     </div>
-    <section className="space-y-3 rounded-xl border border-border bg-surface p-4">
+    <section className="space-y-4 rounded-xl border border-border bg-surface p-3 sm:p-4">
       <h2 className="text-lg font-semibold">Catálogo Mercado Livre</h2>
       {refreshing && <p role="status" className="text-sm text-muted">Atualizando produtos em segundo plano…</p>}
       {refreshNotice && <p role="status" className="text-sm text-muted">{refreshNotice}</p>}
@@ -554,6 +562,11 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
         <button type="submit" className="rounded-lg border border-border px-3 py-2 text-sm font-medium"
           disabled={!query.trim() || searchingSaved || generating !== null}>{searchingSaved ? "Pesquisando…" : "Pesquisar"}</button>
       </form>
+      {categories.length > 0 && <nav aria-label="Categorias do catálogo" className="flex gap-2 overflow-x-auto pb-1">
+        {["", ...categories].map(value => <button key={value} type="button" aria-pressed={category === value}
+          className="shrink-0 rounded-full border border-border px-3 py-1.5 text-sm aria-pressed:border-blue-600 aria-pressed:bg-blue-50 aria-pressed:text-blue-800"
+          onClick={() => {setCategory(value); setLimit(pageSize);}}>{value || "Todas as categorias"}</button>)}
+      </nav>}
       {(failed && !products) || !process.env.NEXT_PUBLIC_SUPABASE_URL ? <p role="status">Catálogo indisponível no momento.</p>
         : !products ? <p role="status">Carregando catálogo…</p>
         : products.length === 0 && !filtered?.length && !query.trim() && !hasMore ? <p role="status">Ainda não há produtos disponíveis no catálogo.</p>
