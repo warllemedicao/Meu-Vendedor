@@ -18,7 +18,8 @@ type Character = { name: string; role: string; visual: string; voice: string; re
 type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
-type NarrativePlan = { conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type StorySourceMode = "theme" | "description" | "import";
+type NarrativePlan = { sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
@@ -57,7 +58,7 @@ const plainError = (error: unknown): string => error instanceof Error ? error.me
 const modelCooldowns = new Map<"topics" | "script", number>();
 function generationScope(action: string): "topics" | "script" | null {
   if (action === "topics") return "topics";
-  if (action === "script_block" || action === "director_plan" || action === "director_review" || action === "prompts" || action === "prompt_scene") return "script";
+  if (action === "literary_story" || action === "adapt_story" || action === "script_block" || action === "director_plan" || action === "director_review" || action === "prompts" || action === "prompt_scene") return "script";
   return null;
 }
 
@@ -94,7 +95,7 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
       throw new Error("Gemini indisponível. Blocos anteriores continuam salvos; não repita sem verificar os registros.");
     if (code === "gemini_output_truncated") throw new Error("Gemini atingiu o limite de saída antes de concluir o bloco. As cenas anteriores permanecem salvas.");
     if (code === "gemini_invalid_json") throw new Error("Gemini retornou JSON inválido. O bloco não foi salvo; confira o diagnóstico.");
-    if (code === "story_providers_exhausted") throw new Error("Provedores de roteiro indisponíveis ou sem cota (Groq, OpenRouter e Gemini). Blocos anteriores permanecem salvos; confira as cotas antes de continuar.");
+    if (code === "story_providers_exhausted") throw new Error("Provedores de roteiro indisponíveis ou sem cota (Groq e OpenRouter). Blocos anteriores permanecem salvos; confira as cotas antes de continuar.");
     if (code === "story_provider_request_failed" || code === "story_provider_invalid_response" || code === "story_provider_output_truncated") throw new Error("A IA não concluiu uma resposta válida. Nenhuma repetição automática foi feita; o trabalho anterior está salvo.");
     if (code === "character_visual_unverified") throw new Error("A ficha visual de um personagem ainda não foi validada. Reanalise a imagem antes de gerar o roteiro.");
     if (code === "prompt_dialogue_mismatch") throw new Error("A IA alterou ou omitiu uma fala aprovada. O prompt não foi salvo; revise a cena ou use o gerador local sem IA.");
@@ -117,7 +118,10 @@ export function StoriesStudio() {
   const [genre, setGenre] = useState<Genre>("geral");
   const [characterStyle, setCharacterStyle] = useState<Exclude<StoryCharacterStyle, "nao_definido"> | null>(null);
   const [requested, setRequested] = useState(5);
-  const [sceneCount, setSceneCount] = useState<6 | 8>(8);
+  const [sceneCount, setSceneCount] = useState<6 | 8 | 12>(8);
+  const [storyMode, setStoryMode] = useState<StorySourceMode>("theme");
+  const [storyTitle, setStoryTitle] = useState("");
+  const [storySource, setStorySource] = useState("");
   const [query, setQuery] = useState("");
   const [onlySaved, setOnlySaved] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState("");
@@ -1365,7 +1369,7 @@ export function StoriesStudio() {
       ? current.filter(value => value !== id)
       : current.length < 4 ? [...current, id] : current);
   }
-  async function generateScript(topic: Topic, createNewVersion = false) {
+  async function generateScript(topic: Topic, createNewVersion = false, sourceMode: StorySourceMode = "theme", sourceOverride?: string) {
     // Guard immediately: React state updates do not prevent very fast double clicks.
     if (!user || busy || startingScriptRef.current) return;
     const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
@@ -1401,13 +1405,14 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
+        narrative_plan: { sourceMode, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
       setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       setPublishDescription(topic.synopsis);
       void loadProjects();
-      setSceneProgress("Gerando roteiro com IA em " + Math.ceil(sceneCount / 4) + " blocos...");
+      setSceneProgress("Preparando história...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
       setMessage(finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
         ? sceneCount + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
@@ -1415,11 +1420,74 @@ export function StoriesStudio() {
     } catch (e) { setError(plainError(e)); }
     finally { startingScriptRef.current = false; setBusy(false); setSceneProgress(""); }
   }
+  async function createStoryFromText() {
+    if (!user || busy || startingScriptRef.current || storyMode === "theme") return;
+    const title = storyTitle.trim(), source = storySource.trim();
+    if (title.length < 3 || source.length < 15) return setError("Informe título e texto da história.");
+    const mode = storyMode;
+    const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
+    // Create a private project directly, without generating or duplicating topics.
+    startingScriptRef.current = true;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const style = characterStyle || "nao_definido";
+      const characters = await resolveSelectedCast(style);
+      const {data,error:dbError} = await client.from("mv_story_projects").insert({
+        user_id:user.id,title,genre,character_style:style,characters,
+        scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
+        narrative_plan:{sourceMode:mode,source,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
+      }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
+      if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
+      setActiveTopic(null); setPublishDescription(""); setProject(data as Project); setPrompts([]);
+      setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({});
+      setImageNames({}); setImagePrompts({}); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
+      await generateFullScript(data as Project);
+      void loadProjects();
+    } catch(e) { setError(plainError(e)); void loadProjects(); }
+    finally { startingScriptRef.current=false; setBusy(false); setSceneProgress(""); }
+  }
+
+  async function generateLiteraryScenes(working: Project): Promise<Project> {
+    if (!user || !working.narrative_plan?.sourceMode || !working.narrative_plan.source) throw new Error("História de origem indisponível.");
+    const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
+    let plan = working.narrative_plan;
+    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters};
+    if (!plan.literaryStory) {
+      setSceneProgress("Escrevendo história...");
+      const literaryStory = plan.sourceMode === "import" ? plan.source : (await invokeStory("literary_story",{
+        ...common,source:plan.source,
+      }) as {story:string}).story;
+      if (!literaryStory || literaryStory.length>12000) throw new Error("História literária inválida.");
+      plan = {...plan,literaryStory};
+      const {data,error} = await client.from("mv_story_projects").update({narrative_plan:plan,updated_at:new Date().toISOString()})
+        .eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+      if(error || !data) throw new Error("Não foi possível salvar a história original.");
+      working = {...working,narrative_plan:plan}; setProject(working);
+    }
+    if (stopSceneQueue.current) return working;
+    setSceneProgress("Adaptando em cenas...");
+    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory}) as {scenes:Scene[]};
+    if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
+        result.scenes.some((scene,i)=>scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action))
+      throw new Error("Adaptação incompleta.");
+    const {data,error} = await client.from("mv_story_projects").update({
+      scenes:result.scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
+    }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+    if(error || !data) throw new Error("Não foi possível salvar as cenas.");
+    const updated = {...working,scenes:result.scenes,director_verified_snapshot:null};
+    setProject(updated);
+    if (stopSceneQueue.current) return updated;
+    const review = await directorAudit(updated);
+    setMessage("Roteiro pronto.");
+    return review.script;
+  }
+
   async function generateFullScript(working: Project, synopsisOverride?: string): Promise<Project> {
     if (!user || working.status !== "draft") throw new Error("Roteiro indisponível para edição.");
     if (working.scenes.some(s => s.action.trim() || s.setting.trim()))
       throw new Error("Já existem cenas neste projeto. Continue a partir das cenas salvas.");
     stopSceneQueue.current = false;
+    if (working.narrative_plan?.sourceMode) return generateLiteraryScenes(working);
     let current = working;
     while (current.scenes.some(s => !s.action.trim() || !s.setting.trim()) && !stopSceneQueue.current) {
       current = await generateOneBlock(current, synopsisOverride);
@@ -1931,7 +1999,10 @@ export function StoriesStudio() {
       </nav>
     </details>}
     <section className={panel} hidden={stage !== "temas"}>
-      <h2 className="text-lg font-semibold">Temas</h2>
+      <h2 className="text-lg font-semibold">Criar história</h2>
+      <div className="grid grid-cols-3 gap-2" aria-label="Modo de criação">
+        {([["theme","Tema"],["description","Minha história"],["import","Importar roteiro"]] as const).map(([mode,label])=><button key={mode} type="button" disabled={busy} aria-pressed={storyMode===mode} className={button+(storyMode===mode?" !border-primary !bg-primary/10":"")} onClick={()=>setStoryMode(mode)}>{label}</button>)}
+      </div>
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">Tipo de personagem</legend>
         <div className="grid grid-cols-3 gap-2">
@@ -1949,6 +2020,7 @@ export function StoriesStudio() {
           </button>)}
         </div>
       </fieldset>
+      <div hidden={storyMode !== "theme"}>
       <label className="block text-sm font-medium">Tema
         <input className={field + " mt-1"} value={subject} maxLength={160} onChange={e => setSubject(e.target.value)}
           placeholder="Ex.: manutenção de fábrica" />
@@ -1973,6 +2045,13 @@ export function StoriesStudio() {
         {error && <p role="alert" className="w-full rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
         {message && <p role="status" className="w-full rounded-xl border border-border p-3 text-sm">{message}</p>}
       </div>
+      </div>
+      {storyMode !== "theme" && <div className="space-y-2">
+        <input className={field} value={storyTitle} maxLength={220} onChange={e=>setStoryTitle(e.target.value)} placeholder="Título" aria-label="Título da história" disabled={busy}/>
+        <textarea className={field+" resize-y"} rows={6} maxLength={12000} value={storySource} onChange={e=>setStorySource(e.target.value)} disabled={busy} aria-label="Texto da história" placeholder={storyMode==="import"?"Cole o roteiro completo":"Descreva a história, as conversas e o estilo desejado"}/>
+        <span className="text-xs text-muted">{storySource.length}/12000</span>
+        <label className="block text-sm">Gênero<select className={field} value={genre} onChange={e=>setGenre(e.target.value as Genre)}>{genres.map(g=><option key={g.value} value={g.value}>{g.label}</option>)}</select></label>
+      </div>}
       {!user && <p className="text-sm text-muted">Entre em Conta e conexões para salvar seu catálogo privado.</p>}
     </section>
 
@@ -2061,12 +2140,13 @@ export function StoriesStudio() {
       <label className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium">
         Cenas por novo roteiro
         <select className={field + " !w-auto"} value={sceneCount} disabled={busy}
-          onChange={e => setSceneCount(Number(e.target.value) as 6 | 8)} aria-label="Quantidade de cenas do novo roteiro">
+          onChange={e => setSceneCount(Number(e.target.value) as 6 | 8 | 12)} aria-label="Quantidade de cenas do novo roteiro">
           <option value={6}>6 cenas · 60 segundos</option>
           <option value={8}>8 cenas · 80 segundos</option>
+          <option value={12}>12 cenas · 120 segundos</option>
         </select>
       </label>
-      <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3">
+      <div className="mb-3 flex flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3" hidden={storyMode !== "theme"}>
         <label className="min-w-40 flex-1 text-sm font-medium">Tema do roteiro
           <select className={field + " mt-1"} value={newScriptTopicId} disabled={busy || deletingTopics}
             onChange={e => setNewScriptTopicId(e.target.value)} aria-label="Escolher tema para gerar roteiro">
@@ -2083,7 +2163,8 @@ export function StoriesStudio() {
             if (chosen) void generateScript(chosen);
           }}>Gerar roteiro</button>
       </div>
-      <details className="rounded-xl border border-border bg-surface p-3">
+      {storyMode !== "theme" && <button type="button" className={button+" !bg-primary !text-primary-foreground w-full mb-3"} disabled={busy||!user||storyTitle.trim().length<3||storySource.trim().length<15||!selectedCastIds.length} onClick={()=>void createStoryFromText()}>{busy?"Gerando...":"Gerar roteiro"}</button>}
+      <details className="rounded-xl border border-border bg-surface p-3" hidden={storyMode !== "theme"}>
         <summary className="cursor-pointer text-sm font-semibold">Filtrar e ver temas salvos ({topics.length})</summary>
         <div className="mt-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2143,7 +2224,7 @@ export function StoriesStudio() {
                 onClick={() => void createManualScript(t.title, t)}>Roteiro manual</button>
               <button className={button + " !px-2 !py-1 !text-xs"} disabled={busy || deletingTopics}
                 onClick={() => {
-                  if (window.confirm("Criar uma nova versão do roteiro? Isso gera um roteiro completo com Gemini em até três chamadas gratuitas. O roteiro anterior continuará salvo.")) {
+                  if (window.confirm("Criar uma nova versão do roteiro? Isso gera uma nova história com IA. O roteiro anterior continuará salvo.")) {
                     void generateScript(t, true);
                   }
                 }}>Nova versão (IA)</button>
@@ -2483,7 +2564,7 @@ export function StoriesStudio() {
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-semibold">Cena {s.number} · {s.title} · 10s</span>
                 <span className="block truncate text-xs text-muted">
-                  {filled ? s.action : "Cena ainda não gerada — aguardando Gemini ou edição manual"}
+                  {filled ? s.action : "Cena ainda não gerada"}
                 </span>
               </span>
               <span className="shrink-0 text-xs text-muted">{filled ? "Preenchida" : "Pendente"} · {expanded ? "Recolher" : "Abrir"}</span>
