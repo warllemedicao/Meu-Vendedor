@@ -6,6 +6,7 @@ on:
       - feat/historias-editorial-completo
       - feat/historias-wizard-interface
       - feat/historias-qualidade-multiprovedor
+      - feat/historias-narrativa-primeiro
       - main
     paths:
       - "src/components/stories/**"
