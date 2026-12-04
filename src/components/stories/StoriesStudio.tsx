@@ -1471,7 +1471,10 @@ export function StoriesStudio() {
     if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
         result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
       throw new Error("Adaptação incompleta.");
-    const scenes=result.scenes.map((scene,i)=>scene||makeEmptyStoryScenes(working.scenes.length)[i]);
+    const totalScenes=working.scenes.length;
+    if(totalScenes!==6 && totalScenes!==8 && totalScenes!==12) throw new Error("Quantidade de cenas inválida.");
+    const emptyScenes=makeEmptyStoryScenes(totalScenes);
+    const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
     const {data,error} = await client.from("mv_story_projects").update({
       scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
     }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
