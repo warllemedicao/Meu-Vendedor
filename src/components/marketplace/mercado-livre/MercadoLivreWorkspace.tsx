@@ -257,8 +257,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
     const visit = catalogVisit.current;
     const client = getSupabase();
     if (query.trim() || (!olderCursor && !centralCursor) || !visit || visit.signal.aborted || !client || paginationPending.current) return;
-    if (visit.done || ((!olderCursor || prefetch) && (visit.restricted || generation.current))) return;
-    if (prefetch && (!desktopReadyRef.current || document.visibilityState !== "visible")) return;
+    if (!olderCursor && (visit.done || visit.restricted || generation.current)) return;
+    if (prefetch && ((!olderCursor && !desktopReadyRef.current) || document.visibilityState !== "visible")) return;
     paginationStarted.current = true;
     paginationPending.current = true;
     let finishPage: (() => void) | undefined;
@@ -328,14 +328,14 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
   // Desktop only: maintain a bounded reserve without advancing the visible page.
   useEffect(() => {
-    if (!visiblePage || !desktopReady || !filtered || query.trim() || refreshing || loadingOlder || paginationFailed ||
-        searching || searchingSaved || generating !== null || (!olderCursor && !centralCursor) ||
+    if (!visiblePage || !filtered || query.trim() || loadingOlder || paginationFailed ||
+        (!olderCursor && (!desktopReady || !centralCursor || refreshing || searching || searchingSaved || generating !== null)) ||
         filtered.length - limit >= desktopReserve) return;
     if (prefetchBudget.current.limit !== limit) prefetchBudget.current = {limit, attempts: 0};
     if (prefetchBudget.current.attempts >= desktopPrefetchBudget) return;
     const timer = window.setTimeout(() => {
       const visit = catalogVisit.current;
-      if (!visit || visit.done || visit.restricted || visit.signal.aborted || generation.current ||
+      if (!visit || visit.signal.aborted || (!olderCursor && (visit.done || visit.restricted || generation.current)) ||
           paginationPending.current || document.visibilityState !== "visible") return;
       prefetchBudget.current.attempts += 1;
       void loadMore(true);
@@ -346,8 +346,8 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
 
   useEffect(() => {
     const anchor = loadMoreAnchor.current;
-    if (!anchor || !hasMore || (loadingOlder && !(desktopReady && filtered && filtered.length > limit)) || (paginationFailed && !(desktopReady && filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
-    if (refreshing || (needsCentral && generating !== null)) return;
+    if (!anchor || !hasMore || ((loadingOlder || paginationFailed) && !(filtered && filtered.length > limit)) || typeof IntersectionObserver === "undefined") return;
+    if (needsCentral && (refreshing || generating !== null)) return;
     let nearEnd = false;
     let timer: number | undefined;
     const cancel = () => window.clearTimeout(timer);
@@ -368,7 +368,7 @@ function Catalog({userId, refreshRequest}: {userId: string; refreshRequest: numb
       document.removeEventListener("visibilitychange", schedule);
     };
   }, [filtered, hasMore, loadMore, loadingOlder, needsCentral, paginationFailed,
-      desktopReady, limit, refreshing, generating]);
+      limit, refreshing, generating]);
 
   useEffect(() => {
     const client = getSupabase();
