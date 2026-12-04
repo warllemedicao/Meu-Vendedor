@@ -152,8 +152,8 @@ test("saved character picker and registration appear before scripts", () => {
   assert.match(studio, /async function deleteLibraryCharacter/);
   assert.match(studio, /Imagem usada por um roteiro salvo/);
   assert.match(studio, /onClick=\{\(\) => void renameLibraryCharacter\(entry/);
-  assert.match(studio, /selectedCastIds[.]length >= 4/);
-  assert.match(studio, /Selecion[e]? de 1 a 4 personagens salvos/);
+  assert.doesNotMatch(studio, /selectedCastIds[.]length >= 4/);
+  assert.match(studio, /Selecione personagens salvos/);
 });
 
 test("new uploads get image recognition and the accepted roster remains the source of truth", () => {
