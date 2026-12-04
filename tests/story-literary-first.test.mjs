@@ -19,9 +19,20 @@ test("automatic approval is gated by the audited snapshot",()=>{
 test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
   const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
   assert.match(fn,/\[6,8,12\]/);
-  assert.match(fn,/result.scenes.map\(normalizeScene\)/);
+  assert.match(fn,/scene=normalizeScene\(adjusted,index\)/);
   assert.match(fn,/scene.characters.length>3/);
   assert.match(fn,/>22/);
   assert.match(fn,/Math.min\(7500,totalScenes\*550\)/);
   assert.match(read("supabase/functions/story-studio/_shared/agents/youtube-create.ts"),/maximum: 900/);
+});
+
+test("adaptation repairs only invalid scene numbers once, then revalidates",()=>{
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
+  assert.match(fn,/const invalid=candidates.map/);
+  assert.match(fn,/pending.has\(item.number\)/);
+  assert.match(fn,/candidates\[item.number-1\]=item/);
+  assert.match(fn,/Math.min\(3300,invalid.length\*550\+300\)/);
+  assert.match(fn,/const checked=candidates.map\(inspect\)/);
+  assert.match(fn,/checked.some\(x=>x.issues.length\|\|!x.scene\)/);
+  assert.match(fn,/index===totalScenes-1/);
 });
