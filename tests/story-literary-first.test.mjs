@@ -11,7 +11,7 @@ test("three source modes and original narrative persisted before adaptation",()=
   assert.ok(fn.indexOf("narrative_plan:plan")<fn.indexOf('invokeStory("adapt_story"'));
   assert.match(fn,/approveLiteraryScript\(working\)/);
   assert.doesNotMatch(fn,/directorAudit\(/);
-  assert.match(fn,/result.validated!==true/);
+  assert.match(fn,/if\(result.validated===true\)return approveLiteraryScript\(working\)/);
 });
 test("automatic approval is gated by the audited snapshot",()=>{
   const fn=ui.split("async function approveLiteraryScript")[1].split("async function generateFullScript")[0];
