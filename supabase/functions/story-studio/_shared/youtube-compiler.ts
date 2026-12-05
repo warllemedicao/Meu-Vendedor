@@ -19,14 +19,19 @@ export function extractSourceLines(source:string,names:string[]):SourceLine[]{
     const speaker=cast.get(key(match[1]));
     if(!speaker)continue;
     const original=match[2].trim().replace(/^["“]|["”]$/g,"");
-    // Split only at natural punctuation where possible; never invent words.
+    // Combine adjacent short sentences to preserve a complete conversational turn.
+    let current:string[]=[];
     for(const sentence of original.match(/[^.!?;]+[.!?;]*/g)||[original]){
       const parts=sentence.trim().split(/\s+/).filter(Boolean);
-      while(parts.length){
-        const segment=parts.splice(0,18).join(" ");
-        if(segment)out.push({id:out.length+1,speaker,text:segment});
+      if(current.length&&current.length+parts.length>18){
+        out.push({id:out.length+1,speaker,text:current.join(" ")});current=[];
       }
+      while(parts.length>18){
+        out.push({id:out.length+1,speaker,text:parts.splice(0,18).join(" ")});
+      }
+      current.push(...parts);
     }
+    if(current.length)out.push({id:out.length+1,speaker,text:current.join(" ")});
   }
   return out;
 }
@@ -89,7 +94,12 @@ export function compileYoutubeScene(raw:unknown,number:number,total:number,names
 
 export function isSavedYoutubeScene(raw:unknown,number:number,names:string[]):raw is ClipScene{
   if(!obj(raw)||raw.durationSeconds!==10||raw.number!==number)return false;
-  const valid=compileYoutubeScene(raw,number,number,names,[],false);
-  // Keep existing validated scene only when it satisfies the same prompt constraints.
-  return !!valid&&!!field(raw.transition,180);
+  // Previously accepted scenes can have longer visual fields; don't discard them
+  // solely because new direction requests use compact target lengths.
+  if(!field(raw.title,160)||!field(raw.setting,1000)||!field(raw.action,1600)||!field(raw.transition,500))return false;
+  if(!Array.isArray(raw.characters)||raw.characters.length<1||raw.characters.length>3||new Set(raw.characters).size!==raw.characters.length||raw.characters.some(n=>typeof n!=="string"||!names.includes(n)))return false;
+  if(!Array.isArray(raw.dialogue)||raw.dialogue.length>2)return false;
+  if(raw.dialogue.some(d=>!obj(d)||!field(d.text,500)||typeof d.speaker!=="string"||(key(d.speaker)!=="narrador"&&!(raw.characters as string[]).includes(d.speaker))))return false;
+  const scene=raw as ClipScene;
+  return scene.dialogue.reduce((n,d)=>n+words(d.text),0)<=22&&youtubePromptLength(scene)<=900;
 }
