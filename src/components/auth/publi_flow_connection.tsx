@@ -141,6 +141,28 @@ export function PublicacaoFlowConnection() {
     log("MP4 recebido: " + blob.size + " bytes.");
   }, [invoke, log]);
 
+  // Keep the explicitly opened browser alive while the user prepares the draft.
+  // Bounded to 15 minutes; never starts a stopped browser or submits generation.
+  useEffect(() => {
+    if (!running) return;
+    const deadline = Date.now() + 15 * 60_000;
+    let active = true;
+    let checking = false;
+    const timer = window.setInterval(async () => {
+      if (!active || checking || busyRef.current) return;
+      if (Date.now() >= deadline) { window.clearInterval(timer); return; }
+      checking = true;
+      try {
+        const state = await invoke("status");
+        if (active && state.running !== true) {
+          setRunning(false); setViewUrl("");
+        }
+      } catch { /* next heartbeat may recover */ }
+      finally { checking = false; }
+    }, 40_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [running, invoke]);
+
   async function act(action: "status" | "start" | "stop" | "view" | "inspect") {
     await perform("Navegador Publicações: " + action, async () => {
       const data = await invoke(action);
@@ -502,7 +524,7 @@ export function PublicacaoFlowConnection() {
       </div>
     </details>
     {message && <p role="status" className="text-sm">{message}</p>}
-    {viewUrl && <div className="space-y-2">
+    {viewUrl && <div className="space-y-2"><button type="button" className={control} onClick={()=>setViewUrl("")}>Ocultar tela (manter navegador ativo)</button>
       <iframe title="Tela privada do Chrome de Publicações" src={viewUrl} referrerPolicy="no-referrer"
         className="h-[480px] w-full rounded-lg border border-border" />
       <a href={viewUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"

@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { Clapperboard, Copy, Download, ExternalLink, Sparkles, PlayCircle } from "lucide-react";
+import { Clapperboard, Copy, Download, Sparkles, PlayCircle } from "lucide-react";
 import { buildGeneratorPrompts, GENERATOR_LINKS, YOUTUBE_PROMPT_LIMIT, type CampaignGenerator } from "@/lib/campaign-generator-prompts";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -148,13 +148,12 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
           <h3 className="text-lg font-semibold">2. Gere seu vídeo com IA</h3>
           <div className="space-y-4">
             <p className="text-sm text-muted">Escolha o gerador. O Google Flow de Publicações recebe as referências automaticamente após sua autorização. Os demais geradores mantêm o processo manual.</p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Gerador de vídeo">
-              <button type="button" title="Google Flow" aria-label="Selecionar Google Flow" aria-pressed={generator === "google-flow"} onClick={() => { setGenerator("google-flow"); setSceneIndex(0); }} className={`${button} ${generator === "google-flow" ? "border-primary bg-primary-soft" : ""}`}><Clapperboard className="h-6 w-6" /></button>
-              <button type="button" title="Dreamina" aria-label="Selecionar Dreamina" aria-pressed={generator === "dreamina"} onClick={() => { setGenerator("dreamina"); setSceneIndex(0); }} className={`${button} ${generator === "dreamina" ? "border-primary bg-primary-soft" : ""}`}><Sparkles className="h-6 w-6" /></button>
-              <button type="button" title="YouTube Create: editor móvel, não gerador web" aria-label="Selecionar YouTube Create" aria-pressed={generator === "youtube-create"} onClick={() => { setGenerator("youtube-create"); setSceneIndex(0); }} className={`${button} ${generator === "youtube-create" ? "border-primary bg-primary-soft" : ""}`}><PlayCircle className="h-6 w-6" /></button>
-              <a href={GENERATOR_LINKS[generator]} target="_blank" rel="noopener noreferrer" title="Abrir gerador selecionado" aria-label="Abrir gerador selecionado" className={`${button} border-primary text-primary`}><ExternalLink className="h-5 w-5" /></a>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="group" aria-label="Gerador de vídeo">
+              {([{id:"google-flow",name:"Google Flow",description:"Automático",Icon:Clapperboard,tone:"bg-zinc-900 text-white"},{id:"dreamina",name:"Dreamina",description:"Criação externa",Icon:Sparkles,tone:"bg-violet-600 text-white"},{id:"youtube-create",name:"YouTube Create",description:"Editor móvel",Icon:PlayCircle,tone:"bg-red-600 text-white"}] as const).map(({id,name,description,Icon,tone})=><button key={id} type="button" aria-pressed={generator===id} onClick={()=>{setGenerator(id);setSceneIndex(0);}} className={`flex items-center gap-3 rounded-2xl border p-4 text-left transition hover:border-primary ${generator===id?"border-primary bg-primary-soft ring-1 ring-primary":"border-border bg-surface"}`}><span className={`grid h-11 w-11 shrink-0 place-items-center rounded-xl ${tone}`}><Icon size={23}/></span><span><span className="block text-sm font-semibold">{name}</span><span className="block text-xs text-muted">{description}</span></span></button>)}
             </div>
+            {generator !== "google-flow" && <button type="button" disabled={!selectedPrompt || Boolean(generatorIssue)} onClick={()=>{window.open(GENERATOR_LINKS[generator],"_blank","noopener,noreferrer");setNotice("Plataforma aberta. Use o prompt e as referências em Detalhes do vídeo; importe o resultado abaixo.");}} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-semibold text-white shadow-sm disabled:opacity-50"><Sparkles size={20}/>Gerar vídeo</button>}
             {generator === "youtube-create" && <p className="text-xs text-muted">YouTube Create não possui um gerador web equivalente ao Flow. O link abre as instruções oficiais para instalar o aplicativo móvel; para criar vídeos por prompt no navegador, escolha Google Flow ou Dreamina.</p>}
+            <details className="rounded-xl border border-border p-4"><summary className="cursor-pointer text-sm font-medium">Detalhes do vídeo · roteiro, cenário e referências</summary><div className="mt-4 space-y-3">
             <label className="block text-sm">Cenário<input value={scene} onChange={e => setScene(e.target.value)} className={field}/></label>
             {generatorIssue ? <p role="alert" className="text-sm text-danger">{generatorIssue}</p> : <div className="space-y-2">
               <p className="text-sm font-medium">Prompt único do anúncio · {seconds} segundos</p>
@@ -172,6 +171,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
               {presentation === "presenter" && presenter.image && <button type="button" onClick={() => void saveReference(presenter.image!, `personagem-${presenter.id}.webp`)} className={button}><Download className="inline h-4 w-4" /> Foto de {presenter.name}</button>}
             </div>}
             {generator !== "google-flow" && <p className="text-xs text-muted">Anexe as imagens no gerador externo e cole o prompt da cena. Se o download da imagem do marketplace for bloqueado pelo servidor de origem, abra a imagem e salve-a manualmente. Depois importe o vídeo gerado abaixo.</p>}
+            </div></details>
           </div>
           {generator !== "google-flow" && <label className="block rounded-xl border border-dashed border-border p-4 text-sm">Importe o vídeo gerado (ou uma imagem pronta)<input type="file" disabled={busy} accept="video/mp4,video/webm,image/jpeg,image/png,image/webp" className="mt-2 block w-full" onChange={e => { const file = e.target.files?.[0]; if (file) { if (!["video/mp4", "video/webm", "image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 150 * 1024 * 1024) setError("Use MP4, WebM, JPG, PNG ou WebP de até 150 MB."); else acceptSource(file, file.name); } e.target.value = ""; }}/></label>}
           {source && <button type="button" disabled={busy} onClick={() => setStep(2)} className={button}>Continuar com o vídeo escolhido</button>}

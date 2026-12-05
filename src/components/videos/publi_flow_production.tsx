@@ -96,6 +96,8 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
   const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoStopping = useRef(false);
   const generationConfirmed = useRef(false);
+  const submissionAttempted = useRef(false);
+  const [submitted, setSubmitted] = useState(false);
   const downloadStarted = useRef(false);
   const [percent, setPercent] = useState(0);
   const [video, setVideo] = useState("");
@@ -206,18 +208,23 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
 
   async function verifyEditor(signal?: AbortSignal) {
     let stage = "aguardando página";
-    for (let attempt = 0; attempt < 6; attempt++) {
+    let recovered = false;
+    for (let attempt = 0; attempt < 12; attempt++) {
       if (signal?.aborted) throw new Error("Verificação interrompida.");
       try {
         const result = await call("ready");
         if (result.ready === true) return;
         stage = result.stage ?? "editor não preparado";
+        if (stage === "chrome_not_running" && !recovered) {
+          recovered = true;
+          await call("start", { purpose: "flow" });
+        }
       } catch (reason) {
         stage = reason instanceof Error ? reason.message : "conexão indisponível";
       }
-      if (attempt < 5) await delay(2000, signal ?? new AbortController().signal);
+      if (attempt < 11) await delay(2500, signal ?? new AbortController().signal);
     }
-    throw new Error("O Google Flow não confirmou prontidão (" + stage + "). Nenhuma geração foi solicitada.");
+    throw new Error(stage === "flow_control_not_ready" ? "O Chrome está ativo, mas o controle do Flow não foi localizado. Abra o navegador, confirme o login e a tela inicial ou o editor do Flow; depois clique em Verificar novamente. Nenhuma geração foi solicitada." : "O Google Flow não confirmou prontidão (" + stage + "). Nenhuma geração foi solicitada.");
   }
 
   async function collectEvents() {
@@ -232,12 +239,13 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
     setPhase("failed");
   };
 
-  async function start() {
-    if (busy.current || phase !== "idle") return;
+  async function start(): Promise<boolean> {
+    if (busy.current || (phase !== "idle" && (phase !== "failed" || submissionAttempted.current))) return false;
     busy.current = true;
     setPhase("starting"); setError("");
     try {
-      await call("start", { purpose: "flow" });
+      const existing = await call("status");
+      if (existing.running !== true) await call("start", { purpose: "flow" });
       // The established Redes control does not require a running flag from start.
       // Confirm operation with a separate status request instead of treating
       // an absent optional field as an error.
@@ -245,12 +253,13 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
       if (status.running !== true) throw new Error("O Chrome de Publicações não confirmou a execução.");
       await verifyEditor();
       setPhase("ready");
-    } catch (reason) { await collectEvents(); fail(reason); }
+      return true;
+    } catch (reason) { await collectEvents(); fail(reason); return false; }
     finally { busy.current = false; }
   }
 
-  async function generate() {
-    if (busy.current || phase !== "ready") return;
+  async function generate(verified = false) {
+    if (busy.current || (!verified && phase !== "ready")) return;
     busy.current = true;
     const current = ++generation.current;
     const abort = new AbortController();
@@ -274,6 +283,8 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
       await verifyEditor(abort.signal);
       if (abort.signal.aborted || generation.current !== current) return;
       setPreparation("Enviando prompt e imagens e aguardando as confirmações do robô");
+      submissionAttempted.current = true;
+      setSubmitted(true);
       const staged = await call("stage", {
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
@@ -403,18 +414,26 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
       await call("stop");
       setError("");
       setPercent(0);
+      submissionAttempted.current = false;
+      setSubmitted(false);
       setPhase("idle");
     } catch (reason) { fail(reason); }
     finally { busy.current = false; }
   }
 
+  async function launchGeneration() {
+    if (busy.current || submissionAttempted.current) return;
+    if (phase === "ready") { await generate(); return; }
+    if (await start()) await generate(true);
+  }
+
   const processing = ["preparing", "monitoring", "downloading", "completed"].includes(phase);
   return <section className="space-y-3 rounded-xl border border-border bg-background p-3" aria-label="Produção automática Google Flow de Publicações">
-    {!trackingView && phase === "idle" && <button type="button" onClick={() => void start()} className={button}>Iniciar</button>}
-    {!trackingView && phase === "starting" && <p role="status" className="text-sm">Iniciando Chrome de Publicações de forma oculta…</p>}
+    {!trackingView && phase === "idle" && <button type="button" onClick={() => void launchGeneration()} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-base font-semibold text-white shadow-sm transition hover:opacity-90">Gerar vídeo</button>}
+    {!trackingView && phase === "starting" && <p role="status" className="text-sm">Preparando Google Flow…</p>}
     {!trackingView && phase === "ready" && <>
       <p className="text-xs text-muted">Navegador de Publicações pronto. Confira o prompt e as referências antes de gerar. A geração pode consumir créditos do Google Flow.</p>
-      <button type="button" onClick={() => void generate()} className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white">Gerar produção</button>
+      <button type="button" onClick={() => void launchGeneration()} className="w-full rounded-2xl bg-primary px-6 py-4 text-base font-semibold text-white shadow-sm">Gerar vídeo</button>
     </>}
     {!trackingView && processing && <button type="button" onClick={onNext} className={`${button} w-full border-primary font-semibold text-primary`}>Próximo · Acompanhar vídeo</button>}
     {trackingView && processing && <div className="flex flex-col items-center gap-2">
@@ -468,10 +487,11 @@ export function PublicacaoFlowProduction({ prompt, productPhoto, additionalPhoto
     {phase === "failed" && <div className="space-y-2">
       <p role="alert" className="text-sm text-danger">{error}</p>
       {robotEvents.length > 0 && <details className="rounded-lg border border-border p-2"><summary className="cursor-pointer text-xs">Eventos do robô ({robotEvents.length})</summary><ol className="list-decimal pl-4 font-mono text-xs">{robotEvents.map((event, i) => <li key={i}>{event}</li>)}</ol><p className="text-xs text-muted">Evento de clique indica tentativa registrada, não clique concluído.</p></details>}
+      {!submitted && !autoStopped && <button type="button" onClick={() => void start()} className={button}>Verificar novamente</button>}
       {!autoStopped ? <button type="button" onClick={() => void close()} className={button}>Encerrar</button> : <p role="status" className="text-xs text-muted">Chrome de Publicações encerrado automaticamente. A mensagem do Flow permanece disponível acima.</p>}
-      <p className="text-xs text-muted">Para tentar novamente, volte à etapa anterior e inicie uma nova sessão de Publicações. A geração não será repetida automaticamente.</p>
+      <p className="text-xs text-muted">{submitted ? "Uma solicitação pode ter sido enviada. Confira o Flow antes de encerrar e iniciar outra produção; nenhuma geração será repetida automaticamente." : "Você pode verificar novamente nesta etapa sem perder o roteiro ou as imagens."}</p>
     </div>}
-    {(phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div className="space-y-2">
+    {(phase === "ready" || phase === "failed" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div className="space-y-2">
       <button type="button" disabled={viewerLoading} onClick={() => void toggleViewer()} aria-expanded={viewerVisible} aria-controls="prod-flow-private-viewer" className={button}>
         {viewerLoading ? "Conectando ao navegador…" : viewerVisible ? "Ocultar navegador" : "Exibir navegador"}
       </button>
