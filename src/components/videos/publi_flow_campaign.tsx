@@ -15,13 +15,13 @@ import { virtualPresenters, presenterIdentityPrompt, type PresenterId } from "@/
 const field = "mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm";
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
 const steps = ["Produto e roteiro", "Criar vídeo", "Narração e aprovação", "Compartilhar"];
-type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string };
+type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; initialPhotos?: File[] };
 type Media = { blob: Blob; filename: string; id: string };
 export function PublicacaoFlowCampaign(props: CampaignProps) {
   const { user } = useAuth();
   return <CampaignEditor key={`${user?.id ?? "guest"}-${props.product.id}`} {...props} />;
 }
-function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "" }: CampaignProps) {
+function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", initialPhotos = [] }: CampaignProps) {
   const { user } = useAuth(); const manualPrompt = useManualPromptDraft(user?.id, "campaign:" + product.platform + ":" + product.id); const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState(0), [busy, setBusy] = useState(false);
   const [linkEdit, setLinkEdit] = useState({ source: initialAffiliateUrl, value: initialAffiliateUrl });
@@ -29,7 +29,7 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "" 
   const [notes, setNotes] = useState(""), [speechEdit, setSpeechEdit] = useState<{ source: string; value: string } | null>(null), [seconds, setSeconds] = useState(8);
   const speech = speechEdit?.source === initialSpeech ? speechEdit.value : initialSpeech;
   const setSpeech = (value: string) => setSpeechEdit({ source: initialSpeech, value });
-  const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photos, setPhotos] = useState<File[]>([]);
+  const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photos, setPhotos] = useState<File[]>(initialPhotos);
   const photo = photos[0];
   const [scene, setScene] = useState("Ambiente coerente com o produto e iluminação natural");
   const [generator, setGenerator] = useState<CampaignGenerator>("google-flow");

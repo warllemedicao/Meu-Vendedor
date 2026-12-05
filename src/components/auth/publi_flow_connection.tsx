@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, Settings2 } from "lucide-react";
 import { getSupabase } from "@/lib/supabase/client";
 
 type BrowserResponse = {
@@ -147,8 +148,15 @@ export function PublicacaoFlowConnection() {
         setRunning(Boolean(data.running));
         setMessage(data.running ? "Navegador ativo." : "Navegador desligado.");
       } else if (action === "start") {
-        setRunning(true);
-        setMessage("Chrome iniciado. Abra a tela para ver o Google Flow.");
+        const state = await invoke("status");
+        setRunning(state.running === true);
+        if (!state.running) throw new Error("browser_not_running");
+        const view = await invoke("view");
+        const url = new URL(view.viewUrl ?? "");
+        if (url.protocol !== "https:" || !url.pathname.endsWith("/viewer") ||
+            !url.searchParams.has("ticket")) throw new Error("invalid_view_url");
+        setViewUrl(url.toString());
+        setMessage("Navegador conectado. Faça login no Google Flow se necessário.");
       } else if (action === "stop") {
         sessionRef.current++;
         monitorRef.current = false;
@@ -363,9 +371,14 @@ export function PublicacaoFlowConnection() {
     return () => { disposed = true; window.clearTimeout(timer); };
   }, [monitoring, monitorStartedAt, monitorStep, finishMonitoring, invoke, log, receiveVideo]);
 
-  return <article className="space-y-3 rounded-xl border border-border bg-surface p-4 sm:col-span-2">
-    <h3 className="font-semibold">Google Flow Publicações · navegador publi_flow</h3>
-    <p className="text-sm text-muted">Controle exclusivo do robô de Publicações. Não utiliza o navegador de Histórias.</p>
+  return <article className="space-y-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-background p-4">
+      <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-black text-white" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none"><path d="M4 8c3-5 7-5 10 0s5 5 6 2M4 14c3-5 7-5 10 0s5 5 6 2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"/></svg></span><div><p className="text-sm font-semibold">Google Flow</p><p className="text-xs text-muted">{running ? "Navegador ativo" : "Navegador de Publicações"}</p></div></div>
+      <button type="button" disabled={busy || monitoring} onClick={()=>void act("start")} className="flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:opacity-90 disabled:opacity-50">{busy && <Loader2 size={16} className="animate-spin"/>}{busy ? "Conectando…" : "Iniciar navegador"}</button>
+    </div>
+    <details className="rounded-xl border border-border p-3">
+      <summary className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted"><Settings2 size={15}/>Opções avançadas</summary>
+      <div className="mt-3 space-y-3">
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} onClick={() => void act("status")} className={control}>Consultar</button>
       <button type="button" disabled={busy} onClick={() => void act("start")} className={control}>Iniciar</button>
@@ -486,6 +499,8 @@ export function PublicacaoFlowConnection() {
           onClick={() => void navigator.clipboard.writeText(events.join("\n"))}>Copiar relatório</button>
       </details>}
     </section>
+      </div>
+    </details>
     {message && <p role="status" className="text-sm">{message}</p>}
     {viewUrl && <div className="space-y-2">
       <iframe title="Tela privada do Chrome de Publicações" src={viewUrl} referrerPolicy="no-referrer"
