@@ -103,3 +103,57 @@ export function isSavedYoutubeScene(raw:unknown,number:number,names:string[]):ra
   const scene=raw as ClipScene;
   return scene.dialogue.reduce((n,d)=>n+words(d.text),0)<=22&&youtubePromptLength(scene)<=900;
 }
+
+
+// Editorial fallback is deliberately separate from strict compilation. Technical
+// constraints remain mandatory; warnings never certify unverified continuity.
+export function recoverYoutubeScene(raw:unknown,number:number,total:number,names:string[],pool:SourceLine[],source:string,neighbors:(ClipScene|null)[]):{scene:ClipScene|null;warnings:string[]}{
+  const warnings=["Direção não validada integralmente; confira continuidade e contexto da história."];
+  const input=obj(raw)?raw:{};
+  const cast=new Map(names.map(n=>[key(n),n]));
+  const previous=neighbors.slice(0,number-1).reverse().find(s=>s!==null);
+  const next=neighbors.slice(number).find(s=>s!==null);
+  const proposed=Array.isArray(input.characters)?input.characters.flatMap(n=>typeof n==="string"&&cast.has(key(n))?[cast.get(key(n))!]:[]):[];
+  const dialogue:DialogueLine[]=[];
+  const selected=Array.isArray(input.lineIds)?pool.filter(l=>(input.lineIds as unknown[]).includes(l.id)):[];
+  const candidates=selected.length?selected:pool;
+  let count=0;
+  for(const l of candidates){
+    const size=words(l.text);
+    if(dialogue.length>=2||count+size>22)continue;
+    dialogue.push({speaker:l.speaker,text:l.text});count+=size;
+  }
+  if(!pool.length&&Array.isArray(input.dialogue)){
+    for(const d of input.dialogue){
+      if(!obj(d)||typeof d.speaker!=="string"||typeof d.text!=="string")continue;
+      const speaker=key(d.speaker)==="narrador"?"Narrador":cast.get(key(d.speaker));
+      const text=field(d.text,500),size=words(text);
+      if(!speaker||!text||count+size>22||dialogue.length>=2)continue;
+      dialogue.push({speaker,text});count+=size;
+    }
+  }
+  const speakers=dialogue.filter(d=>key(d.speaker)!=="narrador").map(d=>d.speaker);
+  const localContext=pool.map(l=>l.speaker+": "+l.text).join(" ");
+  // Use a chronological source excerpt rather than inventing an event.
+  const sentences=source.split(/\n+|(?<=[.!?])\s+/).map(s=>s.trim()).filter(Boolean);
+  const start=Math.floor((number-1)*sentences.length/total);
+  const end=Math.max(start+1,Math.floor(number*sentences.length/total));
+  const excerpt=sentences.slice(start,end).join(" ");
+  const mentioned=names.filter(n=>key(excerpt).includes(key(n)));
+  const present=[...new Set([...speakers,...proposed,...mentioned,...(previous?.characters||[]),...(next?.characters||[])])].slice(0,3);
+  if(!present.length&&names.length)present.push(names[0]);
+  const compact=(v:string,max:number)=>v.length<=max?v:v.slice(0,max+1).replace(/\s+\S*$/,"").slice(0,max).trim();
+  const setting=field(input.setting,140)||compact(previous?.setting||next?.setting||"Ambiente indicado na história original; conferir cenário.",140);
+  const action=field(input.action,280)||compact(localContext||excerpt,280);
+  if(!action||!present.length)return {scene:null,warnings:["Não há conteúdo suficiente para montar a cena a partir da história."]};
+  if(!field(input.action,280))warnings.push("Ação recuperada do texto original; pode precisar de ajuste visual.");
+  if(!field(input.setting,140))warnings.push("Cenário recuperado por contexto; confira a continuidade.");
+  if(count<10)warnings.push("Diálogo curto ou cena visual; confira o ritmo.");
+  const scene:ClipScene={number,durationSeconds:10,title:field(input.title,160)||"Cena "+number,setting,action,characters:present,dialogue,transition:field(input.transition,180)||(number===total?"Fim da história.":"Continuar a sequência da história original.")};
+  if(youtubePromptLength(scene)>900){
+    // Shorten visual directions only. Never truncate a selected dialogue.
+    scene.action=compact(scene.action,100);scene.setting=compact(scene.setting,70);
+    warnings.push("Descrição visual compactada para o limite de 900 caracteres.");
+  }
+  return {scene:isSavedYoutubeScene(scene,number,names)?scene:null,warnings};
+}
