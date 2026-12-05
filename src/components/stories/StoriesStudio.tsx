@@ -19,7 +19,7 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import";
-type NarrativePlan = { productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type NarrativePlan = { sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
@@ -1476,20 +1476,21 @@ export function StoriesStudio() {
       if(stopSceneQueue.current)return working;
       const before=ready(working);
       setSceneProgress("Adaptando roteiro · "+before+"/"+totalScenes+" cenas prontas");
-      const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
+      const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes,sceneWarnings:plan.sceneWarnings}) as {scenes:(Scene|null)[];validated:boolean;sceneWarnings?:Record<string,string[]>;missingCharacters?:string[]};
       if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
           result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
         throw new Error("Adaptação incompleta.");
       const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
+      if(common.productionPlatform==="youtube-create")plan={...plan,sceneWarnings:result.sceneWarnings||{},missingCharacters:result.missingCharacters||[]};
       const {data,error} = await client.from("mv_story_projects").update({
-        scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
+        scenes,narrative_plan:plan,director_verified_snapshot:null,updated_at:new Date().toISOString(),
       }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
       if(error || !data) throw new Error("Não foi possível salvar as cenas.");
-      working={...working,scenes,director_verified_snapshot:null};
+      working={...working,scenes,narrative_plan:plan,director_verified_snapshot:null};
       setProject(working);
       if(stopSceneQueue.current)return working;
       if(result.validated===true)return approveLiteraryScript(working);
-      if(common.productionPlatform==="youtube-create" && ready(working)===totalScenes)throw new Error("Roteiro completo, mas há personagens selecionados ausentes. Não foi aprovado.");
+
       const pending=scenes.find(s=>!s.setting.trim()||!s.action.trim());
       if(pending)selectWorkbenchScene(pending.number);
       if(ready(working)<=before)throw new Error("A adaptação não avançou nesta tentativa. As cenas válidas estão salvas. Geração interrompida para preservar a cota.");
@@ -2399,13 +2400,15 @@ export function StoriesStudio() {
         <button type="button" className={button} disabled={busy} onClick={()=>setSceneWorkbenchStep("prompt")}>Preparar vídeo da cena {expandedScene}</button>
         {project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]) && <button type="button" className={button} disabled={busy} onClick={()=>{const next=project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]);if(next){selectWorkbenchScene(next.number);setSceneWorkbenchStep("prompt");}}}>Próximo vídeo pendente</button>}
       </div>}
+      {project.narrative_plan?.productionPlatform==="youtube-create" && Object.keys(project.narrative_plan.sceneWarnings||{}).length>0 && <p role="status" className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Cenas amarelas: sugestões de revisão editorial. A produção não é bloqueada por esses alertas.</p>}
+      {project.narrative_plan?.productionPlatform==="youtube-create" && !!project.narrative_plan.missingCharacters?.length && <p className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Personagens selecionados não utilizados: {project.narrative_plan.missingCharacters.join(", ")}.</p>}
       {sceneWorkbenchStep !== "prompt" && <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Cenas prontas para produzir">
         {project.scenes.filter(s => (s.action.trim() && s.setting.trim()) || s.number === expandedScene).map(s =>
           <button key={s.number} type="button" aria-current={expandedScene === s.number ? "step" : undefined}
             className={"shrink-0 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors " +
-              (expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
+              (project.narrative_plan?.productionPlatform==="youtube-create" && project.narrative_plan.sceneWarnings?.[String(s.number)]?.length ? "border-amber-500 bg-amber-100 text-amber-950" : expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
             onClick={() => selectWorkbenchScene(s.number)}>
-            Cena {s.number} {storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
+            Cena {s.number} {project.narrative_plan?.productionPlatform==="youtube-create" && project.narrative_plan.sceneWarnings?.[String(s.number)]?.length ? "· atenção" : storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">
@@ -2615,10 +2618,12 @@ export function StoriesStudio() {
           const i = s.number - 1;
           const filled = Boolean(s.setting.trim() && s.action.trim());
           const expanded = expandedScene === s.number;
+          const warnings=project.narrative_plan?.productionPlatform==="youtube-create"?project.narrative_plan.sceneWarnings?.[String(s.number)]||[]:[];
           const chosenPlatform = selectedPlatformByScene[s.number] || platform;
           const scenePromptText = scenePromptDrafts[promptKey(s.number, chosenPlatform)] || "";
           return <div key={s.number} id={"story-scene-" + s.number}
-            className="rounded-xl border border-border bg-surface overflow-hidden">
+            className={"rounded-xl border overflow-hidden "+(warnings.length?"border-amber-500 bg-amber-50":"border-border bg-surface")}>
+            {warnings.length>0&&<div role="status" className="border-b border-amber-300 bg-amber-100 px-3 py-2 text-xs text-amber-950">{warnings.map((warning,index)=><p key={index}>{warning}</p>)}</div>}
             {sceneWorkbenchStep === "prompt" ? <h3 className="px-3 py-3 text-sm font-semibold">Cena {s.number} · {s.title}</h3> : <>
             <button type="button" className="w-full px-3 py-2 text-left flex items-center justify-between gap-3"
               aria-expanded={expanded} aria-controls={"story-fields-" + s.number}
