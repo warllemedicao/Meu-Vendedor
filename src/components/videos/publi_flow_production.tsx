@@ -22,7 +22,7 @@ const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opa
 async function call(action: string, extras: Record<string, unknown> = {}): Promise<BrowserResult> {
   const client = getSupabase();
   if (!client) throw new Error("Entre na sua conta para utilizar o Google Flow.");
-  const { data, error } = await client.functions.invoke<BrowserResult>("publicacao-flow-browser", {
+  const { data, error } = await client.functions.invoke<BrowserResult>("publi-flow-browser", {
     body: { action, ...extras },
   });
   let response = data;

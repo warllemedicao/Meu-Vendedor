@@ -78,7 +78,7 @@ export function PublicacaoFlowConnection() {
   const invoke = useCallback(async (action: FlowAction, extras: Record<string, unknown> = {}): Promise<BrowserResponse> => {
     const supabase = getSupabase();
     if (!supabase) throw new Error("Autenticação indisponível.");
-    const { data, error } = await supabase.functions.invoke<BrowserResponse>("publicacao-flow-browser", {
+    const { data, error } = await supabase.functions.invoke<BrowserResponse>("publi-flow-browser", {
       body: { action, ...extras },
     });
     let response = data;
@@ -279,7 +279,7 @@ export function PublicacaoFlowConnection() {
     }
     await perform(images.length ? "Testando robô com imagens (GERAR autorizado)" : "Preparando apenas o prompt", async () => {
       const references = await buildImages();
-      log("Enviando " + references.length + " imagem(ns) ao executor publicação_flow.");
+      log("Enviando " + references.length + " imagem(ns) ao executor publi_flow.");
       // With verified images, the existing native stage may click Generate.
       const result = await invoke("stage", {
         prompt: prompt.trim(), images: references, imageRightsConfirmed: true,
@@ -364,7 +364,7 @@ export function PublicacaoFlowConnection() {
   }, [monitoring, monitorStartedAt, monitorStep, finishMonitoring, invoke, log, receiveVideo]);
 
   return <article className="space-y-3 rounded-xl border border-border bg-surface p-4 sm:col-span-2">
-    <h3 className="font-semibold">Google Flow Publicações · navegador publicação_flow</h3>
+    <h3 className="font-semibold">Google Flow Publicações · navegador publi_flow</h3>
     <p className="text-sm text-muted">Controle exclusivo do robô de Publicações. Não utiliza o navegador de Histórias.</p>
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={busy} onClick={() => void act("status")} className={control}>Consultar</button>

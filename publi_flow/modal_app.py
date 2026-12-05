@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import modal
 
-app = modal.App("meu-vendedor-publicacao-flow")
+app = modal.App("meu-vendedor-publi-flow")
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("xvfb", "x11vnc", "novnc", "websockify", "fluxbox", "supervisor")
@@ -18,12 +18,12 @@ image = (
     .run_commands("playwright install --with-deps chrome")
     .add_local_dir(Path(__file__).parent, remote_path="/opt/private-browser", copy=True)
 )
-profile_volume = modal.Volume.from_name("mv-publicacao-flow-profile", create_if_missing=True)
+profile_volume = modal.Volume.from_name("mv-publi-flow-profile", create_if_missing=True)
 
 
 @app.function(
     image=image,
-    secrets=[modal.Secret.from_name("mv-publicacao-flow-control")],
+    secrets=[modal.Secret.from_name("mv-publi-flow-control")],
     volumes={"/data/browser": profile_volume},
     timeout=3600,
     min_containers=0,

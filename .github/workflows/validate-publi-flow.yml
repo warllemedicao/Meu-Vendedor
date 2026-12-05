@@ -18,9 +18,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: node --test tests/publicacao-flow-contract.test.mjs
+      - run: node --test tests/publi-flow-contract.test.mjs
       - run: npm test
       - run: npm run typecheck
       - run: npm run typecheck:edge
       - run: npm run build:pages
-      - run: python -m compileall -q 'publicação_flow'
+      - run: python -m compileall -q 'publi_flow'

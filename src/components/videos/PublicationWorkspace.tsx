@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { loadPublicationDraft, type PublicationDraft } from "@/lib/product-campaign";
 import { PublicationScheduleBoard } from "./PublicationScheduleBoard";
-import { PublicacaoFlowEntry } from "./PublicacaoFlowEntry";
+import { PublicacaoFlowEntry } from "./publi_flow_entry";
 import { PublicationComposer } from "./PublicationComposer";
 export function PublicationWorkspace() {
   const { user, loading } = useAuth();

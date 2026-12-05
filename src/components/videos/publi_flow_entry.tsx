@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
 import { affiliateUrlValid, type CampaignProduct } from "@/lib/product-campaign";
-import { PublicacaoFlowCampaign } from "./PublicacaoFlowCampaign";
-import { PublicacaoFlowConnection } from "../auth/PublicacaoFlowConnection";
+import { PublicacaoFlowCampaign } from "./publi_flow_campaign";
+import { PublicacaoFlowConnection } from "../auth/publi_flow_connection";
 export function PublicacaoFlowEntry() {
   const [title,setTitle] = useState("");
   const [url,setUrl] = useState("");

@@ -51,9 +51,9 @@ Deno.serve(async (req) => {
   if (!origin || req.headers.get("origin") !== origin) return reply({ error: "origin_not_allowed" }, 403);
   const url = Deno.env.get("SUPABASE_URL");
   const anon = Deno.env.get("SUPABASE_ANON_KEY");
-  const serviceUrl = Deno.env.get("MV_PUBLICACAO_FLOW_URL");
-  const serviceSecret = Deno.env.get("MV_PUBLICACAO_FLOW_SECRET");
-  const owner = Deno.env.get("MV_PUBLICACAO_FLOW_OWNER_USER_ID");
+  const serviceUrl = Deno.env.get("MV_PUBLI_FLOW_URL");
+  const serviceSecret = Deno.env.get("MV_PUBLI_FLOW_SECRET");
+  const owner = Deno.env.get("MV_PUBLI_FLOW_OWNER_USER_ID");
   if (!url || !anon || !serviceUrl || !serviceSecret || !owner || serviceSecret.length < 32)
     return reply({ error: "browser_not_configured" }, 503);
   let base: URL;
@@ -123,13 +123,13 @@ Deno.serve(async (req) => {
     signal: AbortSignal.timeout(action === "stage" ? 120000 : (action === "video_download" || action === "video_train") ? 45000 : action === "video_generated_ready" ? 30000 : action === "ready" ? 20000 : action === "start" || action === "learning_start" ? 60000 : 12000),
   }).catch(() => null);
   if (!response) {
-    console.log(JSON.stringify({ source: "publicacao_flow_bridge", action, outcome: "upstream_unreachable",
+    console.log(JSON.stringify({ source: "publi_flow_bridge", action, outcome: "upstream_unreachable",
       elapsedMs: Date.now() - startedAt }));
     return reply({ error: "browser_unavailable" }, 502);
   }
   const result = await response.json().catch(() => null) as BrowserResult | null;
   if (!response.ok) {
-    console.log(JSON.stringify({ source: "publicacao_flow_bridge", action, outcome: "upstream_error",
+    console.log(JSON.stringify({ source: "publi_flow_bridge", action, outcome: "upstream_error",
       upstreamStatus: response.status, elapsedMs: Date.now() - startedAt }));
     // Forward only known, fixed browser error codes; never relay arbitrary upstream content.
     const allowed = new Set([
@@ -238,7 +238,7 @@ Deno.serve(async (req) => {
         code: typeof event.code === "string" && allowedEvents.has(event.code) ? event.code : "unknown",
         at: typeof event.at === "number" && Number.isInteger(event.at) ? event.at : 0,
       }));
-    console.log(JSON.stringify({ source: "publicacao_flow_diagnostics",
+    console.log(JSON.stringify({ source: "publi_flow_diagnostics",
       running: result.running === true, processExited: result.diagnostics.processExited === true, events }));
   }
   if (action === "video_train") {
