@@ -1536,13 +1536,27 @@ export function StoriesStudio() {
     }
     return current;
   }
-  async function resumeFullScript() {
+  async function resumeFullScript(useYoutubeCompiler = false) {
     if (!project || !user || busy || project.status !== "draft") return;
     setBusy(true); setError(""); setSceneProgress("");
     try {
-      const complete = project.scenes.every(s => !s.action.trim() && !s.setting.trim());
+      let working=project;
+      if(useYoutubeCompiler){
+        if(!working.narrative_plan?.sourceMode || working.narrative_plan.productionPlatform)throw new Error("Este roteiro já tem formato definido.");
+        const client=getSupabase();if(!client)throw new Error("Supabase indisponível.");
+        const [clips,prompts]=await Promise.all([
+          client.from("mv_story_clips").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).limit(1),
+          client.from("mv_story_prompts").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).limit(1),
+        ]);
+        if(clips.error||prompts.error||clips.data?.length||prompts.data?.length)throw new Error("Não é possível mudar o formato de uma produção com vídeos ou prompts salvos.");
+        const plan:NarrativePlan={...working.narrative_plan,productionPlatform:"youtube-create"};
+        const {data,error}=await client.from("mv_story_projects").update({narrative_plan:plan,updated_at:new Date().toISOString()}).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+        if(error||!data)throw new Error("Não foi possível salvar o formato da produção.");
+        working={...working,narrative_plan:plan};setProject(working);
+      }
+      const complete = working.scenes.every(s => !s.action.trim() && !s.setting.trim());
       stopSceneQueue.current = false;
-      const current = project.narrative_plan?.sourceMode ? await generateLiteraryScenes(project) : complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
+      const current = working.narrative_plan?.sourceMode ? await generateLiteraryScenes(working) : complete ? await generateFullScript(working) : await generateRemainingBlocks(working);
       void loadProjects();
       if (current.status === "approved") setMessage("Roteiro pronto.");
       else if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
@@ -2368,7 +2382,9 @@ export function StoriesStudio() {
                 void generateRemainingScenes();
               }
             }}>{project.narrative_plan?.sourceMode ? "Continuar roteiro" : project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · IA" : "Gerar blocos restantes"}</button>
-          {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
+          {project.narrative_plan?.sourceMode && !project.narrative_plan.productionPlatform && !busy &&
+             <button type="button" className={button+" !px-3 !py-1.5"} onClick={()=>void resumeFullScript(true)}>Continuar no formato YouTube Create</button>}
+           {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
             onClick={() => { stopSceneQueue.current = true; }}>Parar após esta cena</button>}
           
         </div>}
