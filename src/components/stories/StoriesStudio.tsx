@@ -19,7 +19,7 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import";
-type NarrativePlan = { sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type NarrativePlan = { productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
@@ -121,6 +121,7 @@ export function StoriesStudio() {
   const [requested, setRequested] = useState(5);
   const [sceneCount, setSceneCount] = useState<6 | 8 | 12>(8);
   const [storyMode, setStoryMode] = useState<StorySourceMode>("theme");
+  const [productionPlatform,setProductionPlatform]=useState<Platform>("youtube-create");
   const [storyTitle, setStoryTitle] = useState("");
   const [storySource, setStorySource] = useState("");
   const [query, setQuery] = useState("");
@@ -1388,7 +1389,7 @@ export function StoriesStudio() {
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
         if (existing) {
           const previousCast = (existing as Project).characters || [];
-          const castUnchanged = (existing as Project).scenes.length === sceneCount && previousCast.length === selectedCharacters.length &&
+          const castUnchanged = (existing as Project).narrative_plan?.productionPlatform === productionPlatform && (existing as Project).scenes.length === sceneCount && previousCast.length === selectedCharacters.length &&
             selectedCharacters.every((ch, i) => previousCast[i]?.name === ch.name &&
               previousCast[i]?.referenceImagePath === ch.referenceImagePath &&
               previousCast[i]?.visual === ch.visual);
@@ -1406,7 +1407,7 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
-        narrative_plan: { sourceMode, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
+        narrative_plan: { productionPlatform, sourceMode, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
@@ -1436,7 +1437,7 @@ export function StoriesStudio() {
       const {data,error:dbError} = await client.from("mv_story_projects").insert({
         user_id:user.id,title,genre,character_style:style,characters,
         scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
-        narrative_plan:{sourceMode:mode,source,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
+        narrative_plan:{productionPlatform,sourceMode:mode,source,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
       setActiveTopic(null); setPublishDescription(""); setProject(data as Project); setPrompts([]);
@@ -1452,7 +1453,7 @@ export function StoriesStudio() {
     if (!user || !working.narrative_plan?.sourceMode || !working.narrative_plan.source) throw new Error("História de origem indisponível.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
     let plan = working.narrative_plan;
-    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters};
+    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters,productionPlatform:plan.productionPlatform};
     if (!plan.literaryStory) {
       setSceneProgress("Escrevendo história...");
       const literaryStory = plan.sourceMode === "import" ? plan.source : (await invokeStory("literary_story",{
@@ -1465,35 +1466,45 @@ export function StoriesStudio() {
       if(error || !data) throw new Error("Não foi possível salvar a história original.");
       working = {...working,narrative_plan:plan}; setProject(working);
     }
-    if (stopSceneQueue.current) return working;
-    setSceneProgress("Adaptando em cenas...");
-    const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
-    if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
-        result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
-      throw new Error("Adaptação incompleta.");
     const totalScenes=working.scenes.length;
     if(totalScenes!==6 && totalScenes!==8 && totalScenes!==12) throw new Error("Quantidade de cenas inválida.");
     const emptyScenes=makeEmptyStoryScenes(totalScenes);
-    const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
-    const {data,error} = await client.from("mv_story_projects").update({
-      scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
-    }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
-    if(error || !data) throw new Error("Não foi possível salvar as cenas.");
-    const updated = {...working,scenes,director_verified_snapshot:null};
-    setProject(updated);
-    if (result.validated!==true) {
+    const ready=(p:Project)=>p.scenes.filter(s=>s.setting.trim()&&s.action.trim()).length;
+    // Bound automatic continuation to three adaptation requests per user action.
+    // Each successful partial response is persisted before another request.
+    for(let pass=0;pass<3;pass++){
+      if(stopSceneQueue.current)return working;
+      const before=ready(working);
+      setSceneProgress("Adaptando roteiro · "+before+"/"+totalScenes+" cenas prontas");
+      const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes}) as {scenes:(Scene|null)[];validated:boolean};
+      if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
+          result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
+        throw new Error("Adaptação incompleta.");
+      const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
+      const {data,error} = await client.from("mv_story_projects").update({
+        scenes,director_verified_snapshot:null,updated_at:new Date().toISOString(),
+      }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+      if(error || !data) throw new Error("Não foi possível salvar as cenas.");
+      working={...working,scenes,director_verified_snapshot:null};
+      setProject(working);
+      if(stopSceneQueue.current)return working;
+      if(result.validated===true)return approveLiteraryScript(working);
+      if(common.productionPlatform==="youtube-create" && ready(working)===totalScenes)throw new Error("Roteiro completo, mas há personagens selecionados ausentes. Não foi aprovado.");
       const pending=scenes.find(s=>!s.setting.trim()||!s.action.trim());
       if(pending)selectWorkbenchScene(pending.number);
-      setMessage("Cenas válidas salvas. Continue o roteiro para completar apenas as pendentes.");
-      return updated;
+      if(ready(working)<=before)throw new Error("A adaptação não avançou nesta tentativa. As cenas válidas estão salvas. Geração interrompida para preservar a cota.");
+      if(pass<2){
+        setSceneProgress("Cenas salvas · retomando automaticamente...");
+        await new Promise(resolve=>setTimeout(resolve,2000));
+      }
     }
-    if (stopSceneQueue.current) return updated;
-    return approveLiteraryScript(updated);
+    throw new Error("Limite de recuperação automática atingido. As cenas válidas estão salvas; nenhuma geração adicional foi enviada.");
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
     if (!user || ![6,8,12].includes(working.scenes.length) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||countStoryWords(s)>22||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
       throw new Error("Roteiro ainda não verificado.");
+    if(working.narrative_plan?.productionPlatform==="youtube-create") for(const scene of working.scenes) makeLocalYouTubeClipDrafts(working.characters,scene,working.character_style);
     const snapshot = {scenes:working.scenes,characters:working.characters};
     const client = getSupabase(); if(!client) throw new Error("Supabase indisponível.");
     const {data,error} = await client.from("mv_story_projects").update({status:"approved",director_verified_snapshot:snapshot,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()})
@@ -1525,13 +1536,27 @@ export function StoriesStudio() {
     }
     return current;
   }
-  async function resumeFullScript() {
+  async function resumeFullScript(useYoutubeCompiler = false) {
     if (!project || !user || busy || project.status !== "draft") return;
     setBusy(true); setError(""); setSceneProgress("");
     try {
-      const complete = project.scenes.every(s => !s.action.trim() && !s.setting.trim());
+      let working=project;
+      if(useYoutubeCompiler){
+        if(!working.narrative_plan?.sourceMode || working.narrative_plan.productionPlatform)throw new Error("Este roteiro já tem formato definido.");
+        const client=getSupabase();if(!client)throw new Error("Supabase indisponível.");
+        const [clips,prompts]=await Promise.all([
+          client.from("mv_story_clips").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).limit(1),
+          client.from("mv_story_prompts").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).limit(1),
+        ]);
+        if(clips.error||prompts.error||clips.data?.length||prompts.data?.length)throw new Error("Não é possível mudar o formato de uma produção com vídeos ou prompts salvos.");
+        const plan:NarrativePlan={...working.narrative_plan,productionPlatform:"youtube-create"};
+        const {data,error}=await client.from("mv_story_projects").update({narrative_plan:plan,updated_at:new Date().toISOString()}).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+        if(error||!data)throw new Error("Não foi possível salvar o formato da produção.");
+        working={...working,narrative_plan:plan};setProject(working);
+      }
+      const complete = working.scenes.every(s => !s.action.trim() && !s.setting.trim());
       stopSceneQueue.current = false;
-      const current = project.narrative_plan?.sourceMode ? await generateLiteraryScenes(project) : complete ? await generateFullScript(project) : await generateRemainingBlocks(project);
+      const current = working.narrative_plan?.sourceMode ? await generateLiteraryScenes(working) : complete ? await generateFullScript(working) : await generateRemainingBlocks(working);
       void loadProjects();
       if (current.status === "approved") setMessage("Roteiro pronto.");
       else if (current.scenes.every(s => s.action.trim() && s.setting.trim()))
@@ -2026,6 +2051,8 @@ export function StoriesStudio() {
     </details>}
     <section className={panel} hidden={stage !== "temas"}>
       <h2 className="text-lg font-semibold">Criar história</h2>
+      <label className="block text-sm font-medium">Plataforma de produção<select className={field+" mt-1"} value={productionPlatform} disabled={busy} onChange={e=>setProductionPlatform(e.target.value as Platform)}>{platformOptions.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
+      {productionPlatform==="youtube-create"&&<p className="text-xs text-muted">Formato curto · roteiro condensado · até 900 caracteres por prompt.</p>}
       <div className="grid grid-cols-3 gap-2" aria-label="Modo de criação">
         {([["theme","Tema"],["description","Minha história"],["import","Importar roteiro"]] as const).map(([mode,label])=><button key={mode} type="button" disabled={busy} aria-pressed={storyMode===mode} className={button+(storyMode===mode?" !border-primary !bg-primary/10":"")} onClick={()=>setStoryMode(mode)}>{label}</button>)}
       </div>
@@ -2344,6 +2371,7 @@ export function StoriesStudio() {
         </div>
         <button type="button" className={button + " shrink-0 !px-2 !py-1 !text-xs"} onClick={() => setStage("temas")}>Temas</button>
       </div>}
+      {sceneWorkbenchStep !== "prompt" && project.narrative_plan?.sourceMode && <p className="text-xs text-muted">Produção: {project.narrative_plan.productionPlatform ? PLATFORM_GUIDES[project.narrative_plan.productionPlatform].name : "Roteiro anterior (formato original)"}</p>}
       {sceneWorkbenchStep !== "prompt" && project.status === "draft" && (project.narrative_plan?.sourceMode || project.scenes.some(s => !s.action.trim() || !s.setting.trim())) &&
         <div className="flex flex-wrap items-center gap-2">
           <button className={button + " !px-3 !py-1.5"} disabled={busy}
@@ -2354,7 +2382,9 @@ export function StoriesStudio() {
                 void generateRemainingScenes();
               }
             }}>{project.narrative_plan?.sourceMode ? "Continuar roteiro" : project.scenes.every(s => !s.action.trim() && !s.setting.trim()) ? "Gerar roteiro completo · IA" : "Gerar blocos restantes"}</button>
-          {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
+          {project.narrative_plan?.sourceMode && !project.narrative_plan.productionPlatform && !busy &&
+             <button type="button" className={button+" !px-3 !py-1.5"} onClick={()=>void resumeFullScript(true)}>Continuar no formato YouTube Create</button>}
+           {busy && sceneProgress && <button className={button + " !px-3 !py-1.5"}
             onClick={() => { stopSceneQueue.current = true; }}>Parar após esta cena</button>}
           
         </div>}

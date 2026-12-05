@@ -73,7 +73,7 @@ test("script generates twelve scenes in persisted Gemini blocks", () => {
   assert.match(code, /selected\.scenes\.reduce\(\(last, s\)/);
 });
 
-test("Roteiro reuses a project only when saved character identities match", () => {
+test("Roteiro reuses a project only when production platform and saved character identities match", () => {
   const handler = code.slice(code.indexOf("  async function generateScript(topic: Topic"), code.indexOf("  async function generateFullScript(working:"));
   assert.match(handler, /startingScriptRef\.current = true/);
   assert.match(handler, /if \(!createNewVersion\)/);
@@ -82,7 +82,7 @@ test("Roteiro reuses a project only when saved character identities match", () =
   assert.match(handler, /\.limit\(1\)\.maybeSingle\(\)/);
   assert.match(handler, /if \(lookupError\) throw new Error/);
   assert.match(handler, /await openProject\(existing as Project\)/);
-  assert.match(handler, /const castUnchanged = \(existing as Project\)\.scenes\.length === sceneCount && previousCast[.]length === selectedCharacters[.]length/);
+  assert.match(handler, /const castUnchanged = \(existing as Project\)\.narrative_plan\?\.productionPlatform === productionPlatform && \(existing as Project\)\.scenes\.length === sceneCount && previousCast[.]length === selectedCharacters[.]length/);
   assert.match(handler, /previousCast\[i\]\?[.]referenceImagePath === ch[.]referenceImagePath/);
   assert.match(handler, /if \(castUnchanged\)/);
   assert.ok(handler.indexOf("if (!createNewVersion)") < handler.indexOf(".insert({"), "The saved-project lookup must precede insert");
