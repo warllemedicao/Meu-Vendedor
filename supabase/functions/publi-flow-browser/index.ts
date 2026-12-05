@@ -98,7 +98,7 @@ Deno.serve(async (req) => {
     view: { path: "/session/view-ticket", method: "POST" },
   };
   const action = input?.action;
-  if (typeof action !== "string" || !Object.hasOwn(routes, action))
+  if (!input || typeof action !== "string" || !Object.hasOwn(routes, action))
     return reply({ error: "invalid_action" }, 400);
   if (action === "stage" || action === "learning_start") {
     if ((action === "stage" && (typeof input?.prompt !== "string" || input.prompt.trim().length < 1 || input.prompt.length > 12000)) || !Array.isArray(input.images) || input.images.length > 3 || (input.images.length > 0 && input.imageRightsConfirmed !== true)) return reply({ error: "invalid_draft" }, 400);
@@ -180,8 +180,8 @@ Deno.serve(async (req) => {
       const count = (value: unknown) => typeof value === "number" && Number.isInteger(value)
         && value >= 0 && value <= 1000 ? value : null;
       const diagnostic = {
-        stage: safeStage.includes(source?.stage) ? source.stage : "initializing",
-        reason: safeReason.includes(source?.reason) ? source.reason : "not_started",
+        stage: typeof source?.stage === "string" && safeStage.includes(source.stage) ? source.stage : "initializing",
+        reason: typeof source?.reason === "string" && safeReason.includes(source.reason) ? source.reason : "not_started",
         flowProjectTabs: count(source?.flowProjectTabs),
         videoCandidates: count(source?.videoCandidates),
         toolbarCandidates: count(source?.toolbarCandidates),
