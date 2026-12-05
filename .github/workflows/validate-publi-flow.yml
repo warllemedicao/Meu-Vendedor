@@ -1,7 +1,7 @@
 name: Validate Publicacoes Flow
 on:
   push:
-    branches: [feat/publicacao-flow]
+    branches: [feat/publicacao-flow, feat/publi-flow-interface]
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +20,7 @@ jobs:
       - run: npm ci
       - run: node --test tests/publi-flow-contract.test.mjs
       - run: npm test
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm run typecheck:edge
       - run: npm run build:pages
