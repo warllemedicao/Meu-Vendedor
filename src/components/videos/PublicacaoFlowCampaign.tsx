@@ -100,7 +100,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   function acceptSource(blob: Blob, filename: string, advance = true) { setSource({ blob, filename, id: crypto.randomUUID() }); setNarrated(null); setError(""); if (advance) setStep(2); }
   async function analyze() {
     if (!user || busy) return; if (!photo) { setError("Envie ao menos uma foto do produto."); return; } setBusy(true); setError(""); setNotice("");
-    try { const value = await analyzePublicacaoFlowCampaign(product, user.id, notes, seconds, photo); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice("Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+    try { const value = await analyzeProductCampaign(product, user.id, notes, seconds, photo); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice("Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }
