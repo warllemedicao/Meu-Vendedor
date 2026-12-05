@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractSourceLines,distributeSourceLines,compileYoutubeScene,isSavedYoutubeScene,youtubePromptLength,words} from "../supabase/functions/story-studio/_shared/youtube-compiler.ts";
+import {extractSourceLines,distributeSourceLines,compileYoutubeScene,recoverYoutubeScene,isSavedYoutubeScene,youtubePromptLength,words} from "../supabase/functions/story-studio/_shared/youtube-compiler.ts";
 import {makeLocalYouTubeClipDrafts} from "../src/lib/stories/workflow.ts";
 const cast=["Galeto","Charlote","Rafael"];
 const source="A família está na cozinha.\n**Galeto:** Charlote, me conta logo. Quem é esse namorado novo?\nCharlote: É o Rafael, pai. Ele trabalha na mina da cidade.\nRafael: Bom dia, seu Galeto! Vim conversar com o senhor.\nGaleto: Entre, rapaz. A conversa vai ser boa.\n";
@@ -54,4 +54,29 @@ test("new adaptation is explicitly platform gated; existing agents untouched",()
   assert.match(ui,/productionPlatform:plan.productionPlatform/);
   assert.match(ui,/productionPlatform,sourceMode:mode/);
   assert.match(ui,/Continuar no formato YouTube Create/);
+});
+
+test("YouTube recovers rejected or missing direction with source-based dialogue and nonblocking warnings",()=>{
+  const lines=extractSourceLines(source,cast);
+  const valid=compileYoutubeScene(raw,1,8,cast,lines,true);
+  const recovered=recoverYoutubeScene(null,2,8,cast,lines.slice(1,2),source,[valid,null,null,null,null,null,null,null]);
+  assert.ok(recovered.scene);
+  assert.deepEqual(recovered.scene.dialogue,[{speaker:"Charlote",text:lines[1].text}]);
+  assert.ok(recovered.warnings.length);
+  assert.ok(isSavedYoutubeScene(recovered.scene,2,cast));
+  assert.ok(youtubePromptLength(recovered.scene)<=900);
+  const partial=recoverYoutubeScene({...raw,number:2,characters:["Inexistente"],lineIds:[2]},2,8,cast,lines.slice(1,2),source,[valid]);
+  assert.ok(partial.scene);
+  assert.ok(partial.scene.characters.includes("Charlote"));
+  assert.ok(!partial.scene.characters.includes("Inexistente"));
+});
+test("editorial warning survives local prompt generation without confirmation",()=>{
+  const recovered=recoverYoutubeScene(null,2,8,cast,extractSourceLines(source,cast).slice(1,2),source,[]);
+  assert.ok(recovered.scene);
+  const [prompt]=makeLocalYouTubeClipDrafts(cast.map(name=>({name,visual:"ref",role:"personagem",voice:"pt-BR"})),recovered.scene);
+  assert.ok(prompt.text.length<=900);
+  const ui=readFileSync(new URL("../src/components/stories/StoriesStudio.tsx",import.meta.url),"utf8");
+  assert.match(ui,/sceneWarnings:result.sceneWarnings/);
+  assert.match(ui,/border-amber-500 bg-amber-100/);
+  assert.match(ui,/warnings.length>0/);
 });
