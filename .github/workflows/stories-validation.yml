@@ -12,6 +12,7 @@ on:
       - fix/historias-fallback-provedores
       - fix/historias-dialogos-retomada
       - fix/historias-retomada-automatica
+      - fix/historias-compilador-youtube
       - main
     paths:
       - "src/components/stories/**"
