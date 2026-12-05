@@ -41,3 +41,5 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.PUBLI_FLOW_MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.PUBLI_FLOW_MODAL_TOKEN_SECRET }}
         run: modal deploy publi_flow/modal_app.py
+
+# Redeploy after dedicated control secret rotation.
