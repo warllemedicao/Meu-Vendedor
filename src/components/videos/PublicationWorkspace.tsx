@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { loadPublicationDraft, type PublicationDraft } from "@/lib/product-campaign";
 import { PublicationScheduleBoard } from "./PublicationScheduleBoard";
+import { PublicacaoFlowEntry } from "./PublicacaoFlowEntry";
 import { PublicationComposer } from "./PublicationComposer";
 export function PublicationWorkspace() {
   const { user, loading } = useAuth();
@@ -14,6 +15,7 @@ function OwnedDraft({ userId }: { userId: string }) {
   useEffect(() => { let alive = true; void loadPublicationDraft(userId).then(value => { if (alive) setDraft(value); }).catch(() => { if (alive) setError("Não foi possível abrir o rascunho neste navegador."); }).finally(() => { if (alive) setLoading(false); }); return () => { alive = false; }; }, [userId]);
   if (loading) return <p role="status">Carregando rascunho…</p>;
   return <div className="space-y-5">
+    <PublicacaoFlowEntry />
     <PublicationScheduleBoard userId={userId} />
     <section className="space-y-3 rounded-xl border border-border p-4">
       <h2 className="font-semibold">Rascunho local existente</h2>
