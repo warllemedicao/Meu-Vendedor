@@ -27,3 +27,14 @@ test("Publicacoes simplified entry retains references and browser diagnostics", 
  assert.match(connection,/Opções avançadas/);
  assert.match(connection,/const state = await invoke\("status"\)/);
 });
+
+test("Publicações mantém sessão durante preparação e recupera prontidão sem repetir geração", () => {
+ const connection=read("src/components/auth/publi_flow_connection.tsx");
+ const production=read("src/components/videos/publi_flow_production.tsx");
+ assert.match(connection,/40_000/);
+ assert.match(connection,/15 \* 60_000/);
+ assert.match(production,/if \(existing.running !== true\) await call\("start"/);
+ assert.match(production,/stage === "chrome_not_running" && !recovered/);
+ assert.match(production,/submissionAttempted.current = true;\s*const staged = await call\("stage"/);
+ assert.match(production,/Verificar novamente/);
+});
