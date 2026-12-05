@@ -16,3 +16,14 @@ test("Publicacoes uses manual product input and independent browser", () => {
  assert.match(read("publi_flow/modal_app.py"),/mv-publi-flow-profile/);
  assert.match(read("src/components/videos/PublicationWorkspace.tsx"),/<PublicacaoFlowEntry \/>/);
 });
+
+test("Publicacoes simplified entry retains references and browser diagnostics", () => {
+ const entry=read("src/components/videos/publi_flow_entry.tsx");
+ const campaign=read("src/components/videos/publi_flow_campaign.tsx");
+ const connection=read("src/components/auth/publi_flow_connection.tsx");
+ assert.match(entry,/initialPhotos=\{photos\}/);
+ assert.match(campaign,/useState<File\[\]>\(initialPhotos\)/);
+ assert.match(connection,/Iniciar navegador/);
+ assert.match(connection,/Opções avançadas/);
+ assert.match(connection,/const state = await invoke\("status"\)/);
+});
