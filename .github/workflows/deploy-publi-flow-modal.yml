@@ -2,6 +2,10 @@ name: Deploy Publicacoes Flow to Modal
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/publicacao-flow]
+    paths:
+      - '.github/workflows/deploy-publi-flow-modal.yml'
 
 permissions:
   contents: read
