@@ -13,6 +13,8 @@ type Props = {
   sceneCount: number;
   clips: StoryTimelineClip[];
   onOpenScene: (scene: number) => void;
+  onDeleteClip: (scene: number) => Promise<void>;
+  deletingDisabled: boolean;
 };
 const button = "rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold disabled:opacity-40";
 const WIDTH = 720;
@@ -50,12 +52,13 @@ function renderVerticalFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElem
   catch { /* Some browsers have not decoded the first frame yet. */ }
 }
 
-export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpenScene }: Props) {
+export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpenScene, onDeleteClip, deletingDisabled }: Props) {
   const available = useMemo(() => orderedStoryClips(clips, sceneCount), [clips, sceneCount]);
   const [order, setOrder] = useState<number[]>([]);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
   const [busy, setBusy] = useState(false);
+  const [deletingScene, setDeletingScene] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -85,8 +88,19 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
   const complete = available.length === sceneCount;
   const currentPreview = previewIndex === null ? null : sequence[previewIndex] || null;
 
+  async function removeClip(scene: number) {
+    if (busy || deletingDisabled || deletingScene !== null) return;
+    setDeletingScene(scene);
+    setPreviewIndex(null);
+    if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
+    lastUrlRef.current = "";
+    setFinishedUrl(""); setStatus(""); setProgress(0);
+    try { await onDeleteClip(scene); }
+    finally { setDeletingScene(null); }
+  }
+
   async function exportMovie() {
-    if (busy || !ownerId || !projectId || !complete || sequence.length !== sceneCount) return;
+    if (busy || deletingDisabled || deletingScene !== null || !ownerId || !projectId || !complete || sequence.length !== sceneCount) return;
     const mimeType = typeof MediaRecorder !== "undefined" &&
       selectMp4RecorderMime(mime => MediaRecorder.isTypeSupported(mime));
     if (!mimeType) {
@@ -230,6 +244,12 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
           <button type="button" className="text-[10px] underline" disabled={busy}
             onClick={() => onOpenScene(clip.sceneNumber)}>Abrir</button>
         </div>
+        <button type="button" className="w-full rounded-lg border border-red-500/40 px-1 py-1 text-[11px] font-semibold text-red-600 disabled:opacity-40"
+          aria-label={"Excluir vídeo da cena " + clip.sceneNumber}
+          disabled={busy || deletingDisabled || deletingScene !== null}
+          onClick={() => void removeClip(clip.sceneNumber)}>
+          {deletingScene === clip.sceneNumber ? "Excluindo..." : "Excluir vídeo"}
+        </button>
         <div className="flex justify-between gap-1">
           <button type="button" aria-label={"Mover cena " + clip.sceneNumber + " para esquerda"}
             className={button + " !px-2 !py-1"} disabled={busy || index === 0}
@@ -259,7 +279,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     </div>}
     <div className="flex flex-wrap gap-2 items-center">
       <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
-        disabled={busy || !complete} onClick={() => void exportMovie()}>
+        disabled={busy || deletingDisabled || deletingScene !== null || !complete} onClick={() => void exportMovie()}>
         {busy ? "Montando..." : "Unir cenas e exportar MP4"}
       </button>
       {busy && <button type="button" className={button} onClick={() => abortRef.current?.abort()}>Cancelar</button>}
@@ -277,6 +297,6 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       className="mx-auto max-h-[390px] w-full rounded-lg bg-black" aria-label="Vídeo final montado"/>}
     {!busy && status && <p className="text-xs text-muted" role="status">{status}</p>}
     {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
-    <p className="text-[11px] text-muted">Mantenha esta aba aberta e visível durante a exportação. Os arquivos originais no Supabase não são alterados. A montagem leva pelo menos o tempo de reprodução das cenas.</p>
+    <p className="text-[11px] text-muted">Mantenha esta aba aberta e visível durante a exportação. A exportação não altera os arquivos originais no Supabase. A montagem leva pelo menos o tempo de reprodução das cenas.</p>
   </section>;
 }

@@ -2945,6 +2945,8 @@ export function StoriesStudio() {
             previewUrl: storyClipUrls[clip.scene_number],
           }))}
           onOpenScene={scene => { selectWorkbenchScene(scene); setVideoEditorOpen(false); }}
+          onDeleteClip={deleteStoryClip}
+          deletingDisabled={busy}
         />}
       </section>
     )}

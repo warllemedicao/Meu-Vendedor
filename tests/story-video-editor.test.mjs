@@ -47,3 +47,14 @@ test("editor records 720x1280 MP4 with original audio, not a renamed WebM", () =
   assert.match(editor, /download=\{"historia-" \+ projectId\.slice\(0,8\) \+ "\.mp4"\}/);
   assert.match(editor, /STORY_EDITOR_MAX_INPUT_BYTES/);
 });
+
+
+test("timeline exposes individual clip deletion through the existing scoped handler", () => {
+  assert.ok(studio.includes('onDeleteClip={deleteStoryClip}'));
+  assert.ok(studio.includes('deletingDisabled={busy}'));
+  assert.ok(editor.includes('Excluir vídeo da cena '));
+  assert.ok(editor.includes('await onDeleteClip(scene)'));
+  assert.ok(editor.includes('disabled={busy || deletingDisabled || deletingScene !== null}'));
+  assert.ok(editor.includes('setFinishedUrl(""); setStatus(""); setProgress(0)'));
+  assert.ok(studio.includes('.eq("scene_number", sceneNumber).eq("storage_path", clip.storage_path)'));
+});
