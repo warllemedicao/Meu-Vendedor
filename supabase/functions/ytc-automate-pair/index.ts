@@ -60,7 +60,13 @@ Deno.serve(async (req) => {
       if (!/^[0-9a-f]{64}$/i.test(deviceKey)) return json(401,{error:"invalid_device_key"});
       const {data:device}=await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
       if (!device) return json(401,{error:"device_not_authorized"});
-      const {data:pendingRows,error:pendingError}=await admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null).order("created_at",{ascending:false}).limit(20);
+      const requestedJob = target.searchParams.get("job_id");
+      const peek = target.searchParams.get("peek") === "1";
+      if ((requestedJob !== null && !UUID.test(requestedJob)) || (!peek && !requestedJob))
+        return json(400,{error:"invalid_or_missing_job_id"});
+      let pendingQuery = admin.from("mv_ytc_imports").select("id,prompt,images,created_at").eq("user_id",device.user_id).eq("status","awaiting_upload").is("video_path",null);
+      if (requestedJob) pendingQuery = pendingQuery.eq("id",requestedJob);
+      const {data:pendingRows,error:pendingError}=await pendingQuery.order("created_at",{ascending:false}).limit(requestedJob ? 1 : 20);
       if (pendingError) return json(500,{error:"pending_query_failed"});
       // A listener may check for work without taking it away from the trained robot.
       // Only the original robot uses the default GET, which atomically claims the task.
@@ -164,7 +170,10 @@ Deno.serve(async (req) => {
   }
   if (type !== "video/mp4") return json(415, { error: "mp4_required" });
   const deviceKey = req.headers.get("x-ytc-device-key")?.trim();
-  let jobId = req.headers.get("x-ytc-job-id")?.trim();
+  const headerJob = req.headers.get("x-ytc-job-id")?.trim();
+  const queryJob = new URL(req.url).searchParams.get("job_id");
+  if (headerJob && queryJob !== null && headerJob !== queryJob) return json(400,{error:"job_id_mismatch"});
+  let jobId = headerJob ?? queryJob ?? undefined;
   const secret = req.headers.get("x-ytc-upload-token")?.trim();
   let ticket: {id:string;user_id:string;job_id:string;expires_at:string;consumed_at:string|null} | null = null;
   let deviceMode = false;
@@ -173,17 +182,8 @@ Deno.serve(async (req) => {
     const {data: device} = await admin.from("mv_ytc_devices").select("user_id").eq("key_hash",await hash(deviceKey)).is("revoked_at",null).maybeSingle();
     if (!device) return json(401,{error:"device_not_authorized"});
     deviceMode = true;
-    // Robo_yt may not send x-ytc-job-id. Never create a new orphan import:
-    // resolve only a SINGLE claimed task. Ambiguity must fail closed.
-    if (jobId && !UUID.test(jobId)) return json(400,{error:"invalid_job_id"});
-    if (!jobId) {
-      const {data: active,error: activeError} = await admin.from("mv_ytc_imports")
-        .select("id").eq("user_id",device.user_id).eq("status","processing")
-        .is("video_path",null).neq("prompt","").order("created_at",{ascending:false}).limit(2);
-      if (activeError) return json(500,{error:"active_job_lookup_failed"});
-      if (!active || active.length !== 1) return json(409,{error:"missing_or_ambiguous_job_id"});
-      jobId = active[0].id;
-    }
+    // Device uploads must explicitly identify the claimed task.
+    if (!jobId || !UUID.test(jobId)) return json(400,{error:"invalid_or_missing_job_id"});
     ticket = {id:"",user_id:device.user_id,job_id:jobId!,expires_at:new Date(Date.now()+60000).toISOString(),consumed_at:null};
   } else {
     if (!jobId || !UUID.test(jobId) || !secret || !/^[0-9a-f]{64}$/i.test(secret)) return json(401, { error: "invalid_upload_credentials" });
@@ -196,7 +196,7 @@ Deno.serve(async (req) => {
   }
   const { data: job } = await admin.from("mv_ytc_imports")
     .select("id,user_id,status,video_path").eq("id", jobId).eq("user_id", ticket!.user_id).maybeSingle();
-  if (!job || job.video_path || !(deviceMode ? ["awaiting_upload","processing"].includes(job.status) : job.status === "awaiting_upload"))
+  if (!job || job.video_path || !(deviceMode ? job.status === "processing" : job.status === "awaiting_upload"))
     return json(409, { error: "job_not_ready_for_upload" });
   if (Number(req.headers.get("content-length") || 0) > MAX_BYTES) return json(413, { error: "file_too_large" });
   const bytes = new Uint8Array(await req.arrayBuffer());
