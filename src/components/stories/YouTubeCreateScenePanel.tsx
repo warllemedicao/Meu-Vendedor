@@ -27,6 +27,7 @@ export function YouTubeCreateScenePanel({
   const [note, setNote] = useState("");
   const [showPlayer, setShowPlayer] = useState(false);
   const [jobId, setJobId] = useState("");
+  const [cancelling, setCancelling] = useState(false);
   const [startedAt, setStartedAt] = useState(0);
   const claimRef = useRef(false);
   const finishRef = useRef(false);
@@ -112,6 +113,25 @@ export function YouTubeCreateScenePanel({
       setNote(error instanceof Error ? error.message : "Não foi possível preparar o vídeo.");
       setPhase("idle");setPercent(0);
     } finally { claimRef.current = false; }
+  }
+
+  async function cancelJob() {
+    if (!jobId || cancelling || phase === "saving" || !window.confirm("Cancelar a tarefa no servidor? Se o robô estiver executando, interrompa-o no celular antes de iniciar outra geração.")) return;
+    const client = getSupabase();
+    if (!client) { setNote("Supabase indisponível."); return; }
+    setCancelling(true);
+    try {
+      const {data,error} = await client.functions.invoke("ytc-automate-pair",{body:{action:"cancel",job_id:jobId}});
+      if (error || !data?.ok || data.job_id !== jobId) throw new Error("Não foi possível cancelar a tarefa.");
+      if (data.status === "failed") {
+        window.localStorage.removeItem(jobKey);
+        setJobId("");setPercent(0);setPhase("idle");setNote("Processo interrompido");
+      } else {
+        setNote("A tarefa já mudou de estado. Consultando o resultado.");
+      }
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Falha ao cancelar.");
+    } finally { setCancelling(false); }
   }
 
   // Import the MP4 already uploaded by Robo_yt. The same private Storage bucket is used
@@ -214,6 +234,7 @@ export function YouTubeCreateScenePanel({
         <span className="absolute inset-0 grid place-items-center bg-black/20 text-2xl text-white">▶</span>
       </button>}
     </div>
+    {jobId && waiting && phase !== "saving" && <button type="button" disabled={cancelling} onClick={()=>void cancelJob()} className="rounded-lg border border-border px-3 py-1.5 text-xs text-red-600 disabled:opacity-50">{cancelling ? "Cancelando..." : "Cancelar geração"}</button>}
     {note && <p className="max-w-xs text-xs text-muted" role="status">{note}</p>}
     {showPlayer && clipUrl && <div role="dialog" aria-modal="true" aria-label="Vídeo YouTube Create"
       className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4">
