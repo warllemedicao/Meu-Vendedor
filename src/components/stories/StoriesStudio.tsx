@@ -1794,8 +1794,9 @@ export function StoriesStudio() {
     const issue = invalidDialogueMessage(sceneNumber);
     if (issue) return setError(issue);
     const draft = sceneDialogueDrafts[project.id + ":" + sceneNumber];
-    if (draft === undefined) return;
-    const dialogue = parseStoryDialogueDraft(draft).dialogue;
+    const dialogue = draft === undefined ? scene.dialogue : parseStoryDialogueDraft(draft).dialogue;
+    if (scene.characters.length > 3 || scene.characters.some(name => !project.characters.some(ch => ch.name === name))) return setError("Selecione até três personagens válidos.");
+    const revised = { title: scene.title, setting: scene.setting, action: scene.action, characters: scene.characters, transition: scene.transition, dialogue };
     if (dialogue.length > 2 || dialogue.reduce((n,d)=>n+d.text.trim().split(/\s+/).filter(Boolean).length,0)>22)
       return setError("Use até duas falas completas e 22 palavras por cena.");
     if (dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!scene.characters.includes(d.speaker)))
@@ -1807,26 +1808,26 @@ export function StoriesStudio() {
       const {data: row,error: readError}=await client.from("mv_story_projects").select("scenes,updated_at")
         .eq("id",project.id).eq("user_id",user.id).single();
       if(readError || !row || !Array.isArray(row.scenes)) throw new Error("Não foi possível consultar o roteiro.");
-      const scenes=(row.scenes as Scene[]).map(s=>s.number===sceneNumber?{...s,dialogue}:s);
+      const scenes=(row.scenes as Scene[]).map(s=>s.number===sceneNumber?{...s,...revised}:s);
       const {data: saved,error: saveError}=await client.from("mv_story_projects")
         .update({scenes,director_verified_snapshot:null,updated_at:new Date().toISOString()})
         .eq("id",project.id).eq("user_id",user.id).eq("updated_at",row.updated_at).select("id").maybeSingle();
       if(saveError || !saved) throw new Error("Roteiro alterado ou não salvo. Reabra a cena e tente novamente.");
       const {error: promptError}=await client.from("mv_story_prompts").delete()
         .eq("project_id",project.id).eq("user_id",user.id).eq("scene_number",sceneNumber).eq("platform","youtube-create");
-      setProject(previous=>previous?.id===project.id?{...previous,scenes:previous.scenes.map(s=>s.number===sceneNumber?{...s,dialogue}:s),director_verified_snapshot:null}:previous);
+      setProject(previous=>previous?.id===project.id?{...previous,scenes:previous.scenes.map(s=>s.number===sceneNumber?{...s,...revised}:s),director_verified_snapshot:null}:previous);
       setScenePromptDrafts(old=>{const next={...old};delete next[promptKey(sceneNumber,"youtube-create")];return next;});
       setPrompts(old=>old.filter(p=>p.scene!==sceneNumber));
       setCopiedScenePrompt(null); setYoutubeReadyScene(null);
       setSceneDialogueDrafts(old=>{const next={...old};delete next[project.id+":"+sceneNumber];return next;});
-      if(promptError) throw new Error("Fala salva, mas não foi possível remover o prompt antigo. Gere um novo prompt antes de produzir.");
-      setMessage("Falas da cena "+sceneNumber+" salvas. Gere novamente o prompt sem IA. Os vídeos existentes foram preservados.");
+      if(promptError) throw new Error("Roteiro salvo, mas não foi possível remover o prompt antigo. Gere um novo prompt antes de produzir.");
+      setMessage("Roteiro da cena "+sceneNumber+" salvas. Gere novamente o prompt sem IA. Os vídeos existentes foram preservados.");
       void loadProjects();
     }catch(error){setError(plainError(error));}
     finally{setBusy(false);}
   }
   function updateScene(index: number, changes: Partial<Scene>) {
-    setProject(previous => previous && previous.status === "draft" ? {
+    setProject(previous => previous && (previous.status === "draft" || previous.narrative_plan?.productionPlatform === "youtube-create") ? {
       ...previous,
       scenes: previous.scenes.map((scene, sceneIndex) =>
         sceneIndex === index ? { ...scene, ...changes } : scene),
@@ -2679,16 +2680,16 @@ export function StoriesStudio() {
               {sceneWorkbenchStep === "roteiro" && <>
               <label className="text-xs font-semibold sm:col-span-2">Título
                 <input className={field + " mt-1 py-1.5"} maxLength={160} value={s.title}
-                  disabled={project.status !== "draft"} onChange={e => updateScene(i, { title: e.target.value })}/>
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onChange={e => updateScene(i, { title: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold">Cenário
                 <textarea className={field + " mt-1 min-h-12 resize-y py-1.5"} rows={2}
-                  value={s.setting} disabled={project.status !== "draft"}
+                  value={s.setting} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
                   onChange={e => updateScene(i, { setting: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold">Ação
                 <textarea className={field + " mt-1 min-h-12 resize-y py-1.5"} rows={2}
-                  value={s.action} disabled={project.status !== "draft"}
+                  value={s.action} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
                   onChange={e => updateScene(i, { action: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold sm:col-span-2">Falas (Nome: texto)
@@ -2708,7 +2709,7 @@ export function StoriesStudio() {
                   {project.characters.map(ch => {
                     const selected = s.characters.includes(ch.name);
                     return <label key={ch.name} className="flex items-center gap-1.5 text-xs">
-                      <input type="checkbox" checked={selected} disabled={project.status !== "draft" || (!selected && s.characters.length >= 3)}
+                      <input type="checkbox" checked={selected} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create") || (!selected && s.characters.length >= 3)}
                         onChange={e => {
                           const next = e.target.checked
                             ? [...s.characters, ch.name]
@@ -2723,7 +2724,7 @@ export function StoriesStudio() {
                   })}
                 </div>
                 <label className="block text-xs font-semibold">Adicionar fala de um personagem
-                  <select className={field + " mt-1 py-1.5"} value="" disabled={project.status !== "draft"}
+                  <select className={field + " mt-1 py-1.5"} value="" disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
                     onChange={e => {
                       const name = e.target.value;
                       if (!name) return;
@@ -2740,7 +2741,7 @@ export function StoriesStudio() {
               </div>
               <label className="text-xs font-semibold">Transição e ligação com a próxima cena
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
-                  disabled={project.status !== "draft"} onChange={e => updateScene(i, { transition: e.target.value })}/>
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onChange={e => updateScene(i, { transition: e.target.value })}/>
               </label>
               <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords({...s,dialogue:sceneDialogueDrafts[project.id+":"+s.number]===undefined?s.dialogue:parseStoryDialogueDraft(sceneDialogueDrafts[project.id+":"+s.number]).dialogue})}/22 palavras · 10 segundos</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
@@ -2962,7 +2963,7 @@ export function StoriesStudio() {
       {project.status === "draft" ? <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">Opções de roteiro completo</summary><div className="flex flex-wrap gap-2 pt-3">
         <button className={button} disabled={busy} onClick={() => void saveScript(false)}>Salvar alterações</button>
         <button className={button} disabled={busy} onClick={() => void saveScript(true)}>Aprovar roteiro e liberar prompts</button>
-      </div></details> : <p className="font-semibold text-sm">Roteiro aprovado e congelado para manter os prompts consistentes.</p>}
+      </div></details> : <p className="font-semibold text-sm">Roteiro aprovado. No YouTube Create, você pode revisar e salvar cada cena manualmente.</p>}
     </section>}
 
     {stage === "roteiro" && project && user && project.user_id === user.id && (
