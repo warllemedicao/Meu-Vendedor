@@ -173,7 +173,7 @@ Deno.serve(async (req) => {
   const headerJob = req.headers.get("x-ytc-job-id")?.trim();
   const queryJob = new URL(req.url).searchParams.get("job_id");
   if (headerJob && queryJob !== null && headerJob !== queryJob) return json(400,{error:"job_id_mismatch"});
-  let jobId = headerJob ?? queryJob ?? undefined;
+  const jobId = headerJob ?? queryJob ?? undefined;
   const secret = req.headers.get("x-ytc-upload-token")?.trim();
   let ticket: {id:string;user_id:string;job_id:string;expires_at:string;consumed_at:string|null} | null = null;
   let deviceMode = false;
