@@ -1787,6 +1787,44 @@ export function StoriesStudio() {
     setCharacterNameDrafts(old => { const next = { ...old }; delete next[key]; return next; });
     setError("");
   }
+  async function saveYoutubeSceneDialogue(sceneNumber: number) {
+    if (!project || !user || busy || project.narrative_plan?.productionPlatform !== "youtube-create") return;
+    const scene = project.scenes.find(s => s.number === sceneNumber);
+    if (!scene) return;
+    const issue = invalidDialogueMessage(sceneNumber);
+    if (issue) return setError(issue);
+    const draft = sceneDialogueDrafts[project.id + ":" + sceneNumber];
+    if (draft === undefined) return;
+    const dialogue = parseStoryDialogueDraft(draft).dialogue;
+    if (dialogue.length > 2 || dialogue.reduce((n,d)=>n+d.text.trim().split(/\s+/).filter(Boolean).length,0)>22)
+      return setError("Use até duas falas completas e 22 palavras por cena.");
+    if (dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!scene.characters.includes(d.speaker)))
+      return setError("Use os nomes exatos dos personagens presentes nesta cena.");
+    const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
+    setBusy(true); setError("");
+    try {
+      // Read current persisted scenes, preserving all unrelated scene edits.
+      const {data: row,error: readError}=await client.from("mv_story_projects").select("scenes,updated_at")
+        .eq("id",project.id).eq("user_id",user.id).single();
+      if(readError || !row || !Array.isArray(row.scenes)) throw new Error("Não foi possível consultar o roteiro.");
+      const scenes=(row.scenes as Scene[]).map(s=>s.number===sceneNumber?{...s,dialogue}:s);
+      const {data: saved,error: saveError}=await client.from("mv_story_projects")
+        .update({scenes,director_verified_snapshot:null,updated_at:new Date().toISOString()})
+        .eq("id",project.id).eq("user_id",user.id).eq("updated_at",row.updated_at).select("id").maybeSingle();
+      if(saveError || !saved) throw new Error("Roteiro alterado ou não salvo. Reabra a cena e tente novamente.");
+      const {error: promptError}=await client.from("mv_story_prompts").delete()
+        .eq("project_id",project.id).eq("user_id",user.id).eq("scene_number",sceneNumber).eq("platform","youtube-create");
+      setProject(previous=>previous?.id===project.id?{...previous,scenes:previous.scenes.map(s=>s.number===sceneNumber?{...s,dialogue}:s),director_verified_snapshot:null}:previous);
+      setScenePromptDrafts(old=>{const next={...old};delete next[promptKey(sceneNumber,"youtube-create")];return next;});
+      setPrompts(old=>old.filter(p=>p.scene!==sceneNumber));
+      setCopiedScenePrompt(null); setYoutubeReadyScene(null);
+      setSceneDialogueDrafts(old=>{const next={...old};delete next[project.id+":"+sceneNumber];return next;});
+      if(promptError) throw new Error("Fala salva, mas não foi possível remover o prompt antigo. Gere um novo prompt antes de produzir.");
+      setMessage("Falas da cena "+sceneNumber+" salvas. Gere novamente o prompt sem IA. Os vídeos existentes foram preservados.");
+      void loadProjects();
+    }catch(error){setError(plainError(error));}
+    finally{setBusy(false);}
+  }
   function updateScene(index: number, changes: Partial<Scene>) {
     setProject(previous => previous && previous.status === "draft" ? {
       ...previous,
@@ -2656,7 +2694,7 @@ export function StoriesStudio() {
               <label className="text-xs font-semibold sm:col-span-2">Falas (Nome: texto)
                 <textarea className={field + " mt-1 min-h-10 resize-y py-1.5"} rows={2}
                   value={sceneDialogueDrafts[project.id + ":" + s.number] ?? s.dialogue.map(d => d.speaker + ": " + d.text).join("\n")}
-                  disabled={project.status !== "draft"}
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
                   onChange={e => {
                     const raw = e.target.value;
                     setSceneDialogueDrafts(old => ({ ...old, [project.id + ":" + s.number]: raw }));
@@ -2704,14 +2742,14 @@ export function StoriesStudio() {
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
                   disabled={project.status !== "draft"} onChange={e => updateScene(i, { transition: e.target.value })}/>
               </label>
-              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords(s)}/22 palavras · 10 segundos</p>
+              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords({...s,dialogue:sceneDialogueDrafts[project.id+":"+s.number]===undefined?s.dialogue:parseStoryDialogueDraft(sceneDialogueDrafts[project.id+":"+s.number]).dialogue})}/22 palavras · 10 segundos</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
                 <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void generateNextScene()}>Gerar bloco a partir da cena {s.number} · IA</button>
 
                 <span className="text-xs text-muted">Se houver erro 503, o Google está indisponível. A cena anterior continua salva. Nenhuma tentativa automática é feita.</span>
               </div>}
               <div className="flex flex-wrap gap-2">
-                <button className={button} disabled={busy || project.status !== "draft"} onClick={() => void saveScript(false)}>Salvar roteiro desta cena</button>
+                <button className={button} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onClick={() => void (project.status !== "draft" && project.narrative_plan?.productionPlatform === "youtube-create" ? saveYoutubeSceneDialogue(s.number) : saveScript(false))}>Salvar roteiro desta cena</button>
                 {filled && <button className={button + " !bg-primary !text-primary-foreground !border-primary"} onClick={() => setSceneWorkbenchStep("personagens")}>Continuar: personagens e imagens</button>}
               </div>
               </>}

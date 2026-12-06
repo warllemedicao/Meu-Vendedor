@@ -16,7 +16,8 @@ test("compiler recognizes cast-labelled dialogue, combines short sentences, pres
   assert.equal(extractSourceLines("Cenário: cozinha\nDesfecho: todos riem",cast).length,0);
   const long=extractSourceLines("Galeto: "+Array.from({length:45},(_,i)=>"palavra"+i).join(" "),cast);
   assert.equal(long.map(l=>l.text).join(" "),Array.from({length:45},(_,i)=>"palavra"+i).join(" "));
-  assert.ok(long.every(l=>words(l.text)<=18));
+  assert.equal(long.length,1);
+  assert.equal(words(long[0].text),45);
 });
 test("model only chooses literal dialogue IDs; rejects foreign IDs, wrong speaker, duplicate and overlong text",()=>{
   const lines=extractSourceLines(source,cast);
@@ -79,4 +80,19 @@ test("editorial warning survives local prompt generation without confirmation",(
   assert.match(ui,/sceneWarnings:result.sceneWarnings/);
   assert.match(ui,/border-amber-500 bg-amber-100/);
   assert.match(ui,/warnings.length>0/);
+});
+
+
+test("long source dialogue is never sliced and director condenses in the same pass",()=>{
+  const original="Eita, Galeto, olha o sol que tá batendo na horta, parece que a vizinha da esquerda já tá colhendo melancia sem a gente!";
+  const lines=extractSourceLines("Charlote: "+original,cast);
+  assert.equal(lines.length,1);assert.equal(lines[0].text,original);
+  const proposal={...raw,lineIds:[1],dialogue:[{speaker:"Charlote",text:"Eita, Galeto! A vizinha já tá colhendo melancia sem a gente!"}]};
+  const scene=compileYoutubeScene(proposal,1,8,cast,lines,true);
+  assert.ok(scene);assert.ok(scene.dialogue[0].text.includes("melancia"));
+  assert.equal(compileYoutubeScene({...proposal,dialogue:[]},1,8,cast,lines,true),null);
+  assert.equal(compileYoutubeScene({...proposal,dialogue:[{speaker:"Galeto",text:"A vizinha colhe melancia."}]},1,8,cast,lines,true),null);
+  const fallback=recoverYoutubeScene(null,1,8,cast,lines,original,[]);
+  assert.ok(fallback.warnings.some(w=>w.includes("não foi cortado")));
+  assert.ok(!fallback.scene?.dialogue.length);
 });

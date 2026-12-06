@@ -23,13 +23,13 @@ export function extractSourceLines(source:string,names:string[]):SourceLine[]{
     let current:string[]=[];
     for(const sentence of original.match(/[^.!?;]+[.!?;]*/g)||[original]){
       const parts=sentence.trim().split(/\s+/).filter(Boolean);
-      if(current.length&&current.length+parts.length>18){
+      if(current.length&&current.length+parts.length>22){
         out.push({id:out.length+1,speaker,text:current.join(" ")});current=[];
       }
-      while(parts.length>18){
-        out.push({id:out.length+1,speaker,text:parts.splice(0,18).join(" ")});
-      }
-      current.push(...parts);
+      // Keep an over-budget sentence intact for semantic condensation by the existing director.
+      if(parts.length>22){
+        out.push({id:out.length+1,speaker,text:parts.join(" ")});
+      }else current.push(...parts);
     }
     if(current.length)out.push({id:out.length+1,speaker,text:current.join(" ")});
   }
@@ -75,6 +75,19 @@ export function compileYoutubeScene(raw:unknown,number:number,total:number,names
     const selected=ids.map(id=>pool.find(l=>l.id===id));
     if(selected.some(l=>!l))return null;
     dialogue=selected.map(l=>({speaker:l!.speaker,text:l!.text}));
+    if(dialogue.reduce((n,d)=>n+words(d.text),0)>22){
+      // Only over-budget selections may be rewritten; preserve source speakers and order.
+      if(!Array.isArray(raw.dialogue)||raw.dialogue.length!==dialogue.length)return null;
+      const adapted:DialogueLine[]=[];
+      for(let i=0;i<dialogue.length;i++){
+        const d=raw.dialogue[i];
+        if(!obj(d)||d.speaker!==dialogue[i].speaker)return null;
+        const text=field(d.text,500);
+        if(!text||!/[.!?…]["”']?$/.test(text)||/\b(?:que|tá|está|de|do|da|e|mas|para|com|uma?|o|a)[.!?…]$/i.test(text))return null;
+        adapted.push({speaker:dialogue[i].speaker,text});
+      }
+      dialogue=adapted;
+    }
     // A visual beat can be silent, but not a missing dialogue selection disguised as one.
     if(pool.length&&!dialogue.length&&!field(raw.silentReason,120))return null;
   }else{
@@ -148,6 +161,7 @@ export function recoverYoutubeScene(raw:unknown,number:number,total:number,names
   if(!action||!present.length)return {scene:null,warnings:["Não há conteúdo suficiente para montar a cena a partir da história."]};
   if(!field(input.action,280))warnings.push("Ação recuperada do texto original; pode precisar de ajuste visual.");
   if(!field(input.setting,140))warnings.push("Cenário recuperado por contexto; confira a continuidade.");
+  if(candidates.some(l=>words(l.text)>22))warnings.push("Fala original longa sem condensação validada; revise a cena. O texto não foi cortado.");
   if(count<10)warnings.push("Diálogo curto ou cena visual; confira o ritmo.");
   const scene:ClipScene={number,durationSeconds:10,title:field(input.title,160)||"Cena "+number,setting,action,characters:present,dialogue,transition:field(input.transition,180)||(number===total?"Fim da história.":"Continuar a sequência da história original.")};
   if(youtubePromptLength(scene)>900){
