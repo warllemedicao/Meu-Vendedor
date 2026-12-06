@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 const ui=read("src/components/stories/StoriesStudio.tsx");
-const edge=read("supabase/functions/story-studio/index.ts");
+const handler=read("supabase/functions/story-studio/index.ts");
+const director=read("supabase/functions/story-studio/google_flow/flow_diretor.ts");
+const edge=handler + director;
 test("three source modes and original narrative persisted before adaptation",()=>{
   for(const mode of ['"theme"','"description"','"import"']) assert.ok(ui.includes(mode));
   const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];
@@ -20,17 +22,17 @@ test("automatic approval is gated by the audited snapshot",()=>{
   assert.ok(fn.indexOf("Roteiro ainda não verificado")<fn.indexOf('status:"approved"'));
 });
 test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director;
   assert.match(fn,/\[6,8,12\]/);
   assert.match(fn,/scene=normalizeScene\(adjusted,index\)/);
   assert.match(fn,/scene.characters.length>3/);
   assert.match(fn,/>22/);
   assert.match(fn,/Math.min\(5500,totalScenes\*500\)/);
-  assert.match(read("supabase/functions/story-studio/_shared/agents/youtube-create.ts"),/maximum: 900/);
+  assert.match(read("supabase/functions/story-studio/youtube_create/yt_regras.ts"),/maximum: 900/);
 });
 
 test("adaptation repairs only invalid scene numbers once, then revalidates",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0];
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director;
   assert.match(fn,/const inspected=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
