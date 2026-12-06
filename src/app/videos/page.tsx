@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Histórias · Meu Vendedor" };
 export default function Page() {
   return (
     <>
-      <PageHeader titulo="Histórias" descricao="Crie temas e roteiros com Gemini, mantenha personagens consistentes e prepare 12 cenas para seu filme de 2 minutos." />
+      <PageHeader titulo="Histórias" descricao="" />
       <StoriesStudio />
     </>
   );

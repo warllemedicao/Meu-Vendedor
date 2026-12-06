@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {extractSourceLines,distributeSourceLines,compileYoutubeScene,recoverYoutubeScene,isSavedYoutubeScene,youtubePromptLength,words} from "../supabase/functions/story-studio/_shared/youtube-compiler.ts";
+import {extractSourceLines,distributeSourceLines,compileYoutubeScene,recoverYoutubeScene,isSavedYoutubeScene,youtubePromptLength,words} from "../supabase/functions/story-studio/youtube_create/yt_roteiro.ts";
 import {makeLocalYouTubeClipDrafts} from "../src/lib/stories/workflow.ts";
 const cast=["Galeto","Charlote","Rafael"];
 const source="A família está na cozinha.\n**Galeto:** Charlote, me conta logo. Quem é esse namorado novo?\nCharlote: É o Rafael, pai. Ele trabalha na mina da cidade.\nRafael: Bom dia, seu Galeto! Vim conversar com o senhor.\nGaleto: Entre, rapaz. A conversa vai ser boa.\n";
@@ -48,10 +48,10 @@ test("actual local YouTube Create prompt equals compiler length and includes eve
   assert.ok(prompt.text.includes(scene.dialogue[0].text));
 });
 test("new adaptation is explicitly platform gated; existing agents untouched",()=>{
-  const edge=readFileSync(new URL("../supabase/functions/story-studio/index.ts",import.meta.url),"utf8");
+  const edge=readFileSync(new URL("../supabase/functions/story-studio/shared/roteador.ts",import.meta.url),"utf8");
   const ui=readFileSync(new URL("../src/components/stories/StoriesStudio.tsx",import.meta.url),"utf8");
   assert.match(edge,/if\(body.productionPlatform==="youtube-create"\)/);
-  assert.match(edge,/const sceneSchema =/);
+  assert.match(readFileSync(new URL("../supabase/functions/story-studio/google_flow/flow_diretor.ts",import.meta.url),"utf8"),/const sceneSchema =/);
   assert.match(ui,/productionPlatform:plan.productionPlatform/);
   assert.match(ui,/productionPlatform,sourceMode:mode/);
   assert.match(ui,/Continuar no formato YouTube Create/);

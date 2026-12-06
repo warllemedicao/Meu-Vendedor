@@ -121,7 +121,7 @@ export function StoriesStudio() {
   const [requested, setRequested] = useState(5);
   const [sceneCount, setSceneCount] = useState<6 | 8 | 12>(8);
   const [storyMode, setStoryMode] = useState<StorySourceMode>("theme");
-  const [productionPlatform,setProductionPlatform]=useState<Platform>("youtube-create");
+  const [productionPlatform,setProductionPlatform]=useState<Platform | null>(null);
   const [storyTitle, setStoryTitle] = useState("");
   const [storySource, setStorySource] = useState("");
   const [query, setQuery] = useState("");
@@ -554,14 +554,17 @@ export function StoriesStudio() {
   async function refreshStoryClips(projectId: string) {
     if (!user) return;
     const client = getSupabase(); if (!client) return;
+    const openSequence = projectOpenSequence.current;
     const { data, error } = await client.from("mv_story_clips")
       .select("scene_number,storage_path,approved").eq("user_id", user.id).eq("project_id", projectId);
+    if (openSequence !== projectOpenSequence.current) return;
     if (error) { setError("Não foi possível consultar os vídeos das cenas."); return; }
     const clips = (data || []) as StoryClip[];
     const urls = await Promise.all(clips.map(async clip => {
       const { data: signed } = await client.storage.from("mv-story-clips").createSignedUrl(clip.storage_path, 600);
       return [clip.scene_number, signed?.signedUrl || ""] as const;
     }));
+    if (openSequence !== projectOpenSequence.current) return;
     setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
     setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
   }
@@ -938,8 +941,17 @@ export function StoriesStudio() {
     } catch (error) { setError(plainError(error)); }
     finally { setBusy(false); }
   }
+  const projectOpenSequence = useRef(0);
   async function openProject(selected: Project, startAtFirstScene = false) {
     if (!user) return;
+    const openSequence = ++projectOpenSequence.current;
+    const savedPlatform = selected.narrative_plan?.productionPlatform;
+    const promptPlatform = savedPlatform ?? "youtube-create";
+    setPlatform(promptPlatform);
+    setSelectedPlatformByScene({});
+    setScenePromptDrafts({});
+    setPrompts([]);
+    setCharacterImageUrls({});
     setStoryClips({}); setStoryClipUrls({});
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
@@ -948,11 +960,12 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     void refreshStoryClips(selected.id);
     const promptResult = await client.from("mv_story_prompts").select("scene_number,prompt,platform")
-      .eq("user_id", user.id).eq("project_id", selected.id).eq("platform", platform).order("scene_number");
+      .eq("user_id", user.id).eq("project_id", selected.id).eq("platform", promptPlatform).order("scene_number");
     if (selected.topic_id) {
       const { data: sourceTopic } = await client.from("mv_story_topics")
         .select("id,user_id,subject,title,synopsis,genre,character_style,saved")
         .eq("id", selected.topic_id).eq("user_id", user.id).maybeSingle();
+      if (openSequence !== projectOpenSequence.current) return;
       if (sourceTopic) { setActiveTopic(sourceTopic as Topic); setPublishDescription(sourceTopic.synopsis); }
     }
     if (selected.characters?.length) {
@@ -962,11 +975,13 @@ export function StoriesStudio() {
           const { data: image } = await client2.storage.from("mv-story-images").createSignedUrl(ch.referenceImagePath!, 600);
           return [ch.referenceImagePath!, image?.signedUrl || ""] as const;
         }));
+        if (openSequence !== projectOpenSequence.current) return;
         setCharacterImageUrls(Object.fromEntries(signed.filter(([,url])=>url)));
       }
     }
     const { data: allPrompts } = await client.from("mv_story_prompts").select("scene_number,platform,prompt")
       .eq("project_id", selected.id).eq("user_id", user.id);
+    if (openSequence !== projectOpenSequence.current) return;
     setScenePromptDrafts(Object.fromEntries((allPrompts || []).map(p => [promptKey(p.scene_number,p.platform as Platform),p.prompt])));
     setPrompts((promptResult.data || []).map(p => ({ scene: p.scene_number as number, text: p.prompt as string, platform: p.platform as Platform })));
   }
@@ -1372,6 +1387,7 @@ export function StoriesStudio() {
       : [...current, id]);
   }
   async function generateScript(topic: Topic, createNewVersion = false, sourceMode: StorySourceMode = "theme", sourceOverride?: string) {
+    if (!productionPlatform) return setError("Escolha a plataforma de produção.");
     // Guard immediately: React state updates do not prevent very fast double clicks.
     if (!user || busy || startingScriptRef.current) return;
     const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
@@ -1411,7 +1427,7 @@ export function StoriesStudio() {
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-      setActiveTopic(topic); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
+      setActiveTopic(topic); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       setPublishDescription(topic.synopsis);
       void loadProjects();
       setSceneProgress("Preparando história...");
@@ -1423,6 +1439,7 @@ export function StoriesStudio() {
     finally { startingScriptRef.current = false; setBusy(false); setSceneProgress(""); }
   }
   async function createStoryFromText() {
+    if (!productionPlatform) return setError("Escolha a plataforma de produção.");
     if (!user || busy || startingScriptRef.current || storyMode === "theme") return;
     const title = storyTitle.trim(), source = storySource.trim();
     if (title.length < 3 || source.length < 15) return setError("Informe título e texto da história.");
@@ -1440,7 +1457,7 @@ export function StoriesStudio() {
         narrative_plan:{productionPlatform,sourceMode:mode,source,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
-      setActiveTopic(null); setPublishDescription(""); setProject(data as Project); setPrompts([]);
+      setActiveTopic(null); setPublishDescription(""); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]);
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({});
       setImageNames({}); setImagePrompts({}); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
       await generateFullScript(data as Project);
@@ -1605,7 +1622,7 @@ export function StoriesStudio() {
     if (nextIndex > 0 && !working.characters.length)
       throw new Error("A ficha de personagens do primeiro bloco está incompleta.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
-    if (!working.narrative_plan) {
+    if (!working.narrative_plan || (working.narrative_plan.productionPlatform && !working.narrative_plan.beats)) {
       setSceneProgress("Diretor: planejando a história completa...");
       const planResult = await invokeStory("director_plan", {
         title: working.title, synopsis: synopsisOverride ?? activeTopic?.synopsis ?? publishDescription,
@@ -1614,6 +1631,7 @@ export function StoriesStudio() {
       }) as {plan:NarrativePlan};
       if (!planResult.plan || planResult.plan.beats?.length !== working.scenes.length)
         throw new Error("O diretor não gerou um planejamento válido para a história.");
+      if (working.narrative_plan?.productionPlatform) planResult.plan.productionPlatform = working.narrative_plan.productionPlatform;
       const { data: savedPlan, error: planError } = await client.from("mv_story_projects")
         .update({ narrative_plan: planResult.plan, updated_at: new Date().toISOString() })
         .eq("id", working.id).eq("user_id", user.id).eq("status", "draft")
@@ -1693,6 +1711,7 @@ export function StoriesStudio() {
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
   }
   async function createManualScript(title: string, topic?: Topic) {
+    if (!productionPlatform) return setError("Escolha a plataforma de produção.");
     if (!user || title.trim().length < 3) return setError("Digite um título com pelo menos 3 caracteres.");
     if (!topic && !characterStyle) return setError("Escolha o tipo de personagem antes de criar a história.");
     const client = getSupabase(); if (!client) return;
@@ -1702,11 +1721,11 @@ export function StoriesStudio() {
       const characters = await resolveSelectedCast(topic?.character_style || characterStyle || "nao_definido");
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
-        genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
+        narrative_plan: { productionPlatform }, genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
       }).select("id,user_id,title,status,character_style,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
-      setActiveTopic(topic || null); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
+      setActiveTopic(topic || null); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]); setExpandedScene(1); setSceneWorkbenchStep("roteiro");
       setPublishDescription(topic?.synopsis || ""); setStage("roteiro");
       setMessage("Rascunho manual criado com " + sceneCount + " cenas vazias. Preencha e aprove antes de gerar prompts.");
       void loadProjects();
@@ -2091,7 +2110,18 @@ export function StoriesStudio() {
     </details>}
     <section className={panel} hidden={stage !== "temas"}>
       <h2 className="text-lg font-semibold">Criar história</h2>
-      <label className="block text-sm font-medium">Plataforma de produção<select className={field+" mt-1"} value={productionPlatform} disabled={busy} onChange={e=>setProductionPlatform(e.target.value as Platform)}>{platformOptions.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
+      <fieldset disabled={busy}>
+        <legend className="mb-2 text-sm font-medium">Plataforma de produção</legend>
+        <div className="grid grid-cols-3 gap-2">
+          {platformOptions.map(option => <button type="button" key={option.value}
+            aria-pressed={productionPlatform === option.value}
+            onClick={() => setProductionPlatform(option.value)}
+            className={"rounded-xl border-2 p-2 " + (productionPlatform === option.value ? "border-primary bg-primary/10" : "border-border bg-surface")}>
+            <img src={"/stories/tools/" + option.value + ".svg"} alt="" className="mx-auto h-12 w-full object-contain"/>
+            <span className="text-xs font-semibold">{option.label}</span>
+          </button>)}
+        </div>
+      </fieldset>
       {productionPlatform==="youtube-create"&&<p className="text-xs text-muted">Formato curto · roteiro condensado · até 900 caracteres por prompt.</p>}
       <div className="grid grid-cols-3 gap-2" aria-label="Modo de criação">
         {([["theme","Tema"],["description","Minha história"],["import","Importar roteiro"]] as const).map(([mode,label])=><button key={mode} type="button" disabled={busy} aria-pressed={storyMode===mode} className={button+(storyMode===mode?" !border-primary !bg-primary/10":"")} onClick={()=>setStoryMode(mode)}>{label}</button>)}
@@ -2374,6 +2404,9 @@ export function StoriesStudio() {
           <div className="max-h-96 space-y-2 overflow-y-auto">
             {projects.filter(p => p.user_id === user?.id).map(saved => (
               <div key={saved.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
+                {saved.narrative_plan?.productionPlatform && <img className="h-9 w-9 object-contain"
+                  src={"/stories/tools/" + saved.narrative_plan.productionPlatform + ".svg"}
+                  alt={PLATFORM_GUIDES[saved.narrative_plan.productionPlatform].name}/>}
                 <input type="checkbox" checked={selectedProjectIds.includes(saved.id)}
                   aria-label={"Selecionar roteiro " + saved.title}
                   disabled={deletingProjects}
@@ -2963,7 +2996,7 @@ export function StoriesStudio() {
       {project.status === "draft" ? <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">Opções de roteiro completo</summary><div className="flex flex-wrap gap-2 pt-3">
         <button className={button} disabled={busy} onClick={() => void saveScript(false)}>Salvar alterações</button>
         <button className={button} disabled={busy} onClick={() => void saveScript(true)}>Aprovar roteiro e liberar prompts</button>
-      </div></details> : <p className="font-semibold text-sm">Roteiro aprovado. No YouTube Create, você pode revisar e salvar cada cena manualmente.</p>}
+      </div></details> : null}
     </section>}
 
     {stage === "roteiro" && project && user && project.user_id === user.id && (

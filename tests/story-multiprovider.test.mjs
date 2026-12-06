@@ -1,9 +1,9 @@
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { generateStoryText, providerOrder } from "../supabase/functions/story-studio/_shared/providers.ts";
-import { verifyPromptDialogue, isUnverifiedVisual } from "../supabase/functions/story-studio/_shared/editorial.ts";
-import { characterIdentityForPlanning, settingLeakedFromReference } from "../supabase/functions/story-studio/_shared/scene-context.ts";
+import { generateStoryText, providerOrder } from "../supabase/functions/story-studio/shared/providers.ts";
+import { verifyPromptDialogue, isUnverifiedVisual } from "../supabase/functions/story-studio/shared/editorial.ts";
+import { characterIdentityForPlanning, settingLeakedFromReference } from "../supabase/functions/story-studio/shared/personagens.ts";
 const fakeKey=()=> "fake-test-key";
 const success=()=>new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:'{"ok":true}'}}],usage:{prompt_tokens:12,completion_tokens:3,total_tokens:15}}),{status:200});
 test("fallback after explicit rejection reaches Qwen then free OpenRouter",async()=>{

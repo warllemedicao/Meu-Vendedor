@@ -14,7 +14,7 @@ test("Histórias keeps Gemini isolated for themes and enables configured text pr
   assert.match(edge, /HIST_TEMA_GEMINI_API_KEY/);
   assert.match(edge, /HIST_ROTEIRO_GEMINI_API_KEY/);
   assert.match(edge, /purpose === "script" \? "HIST_ROTEIRO_GEMINI_API_KEY" : "HIST_TEMA_GEMINI_API_KEY"/);
-  const providers = read("supabase/functions/story-studio/_shared/providers.ts");
+  const providers = read("supabase/functions/story-studio/shared/providers.ts");
   assert.match(providers, /HIST_ROTEIRO__OPENROUTER/);
   assert.match(providers, /HIST_ROTEIRO_GROQ_API_KEY/);
   assert.match(providers, /openrouter\/free/);
