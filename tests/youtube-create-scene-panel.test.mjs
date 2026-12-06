@@ -55,12 +55,24 @@ test("Servidor aceita interrupção somente do dispositivo pareado e preserva v�
   assert.match(endpoint, /status:"failed"/);
 });
 
-test("MP4 do Automate sem job_id usa apenas uma tarefa já iniciada, sem criar órfão", () => {
+test("MP4 do Automate exige job_id explícito e tarefa em processamento, sem criar órfão", () => {
   const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts",import.meta.url),"utf8");
-  assert.match(endpoint, /missing_or_ambiguous_job_id/);
-  assert.match(endpoint, /\.eq\("status","processing"\)/);
-  assert.match(endpoint, /active\.length !== 1/);
+  assert.match(endpoint, /if \(!jobId \|\| !UUID\.test\(jobId\)\) return json\(400,\{error:"invalid_or_missing_job_id"\}\)/);
+  assert.match(endpoint, /const queryJob = new URL\(req\.url\)\.searchParams\.get\("job_id"\)/);
+  assert.match(endpoint, /headerJob && queryJob !== null && headerJob !== queryJob/);
+  assert.match(endpoint, /job_id_mismatch/);
+  assert.match(endpoint, /deviceMode \? job\.status === "processing"/);
+  assert.doesNotMatch(endpoint, /active\[0\]\.id/);
   assert.doesNotMatch(endpoint, /insert\(\{user_id:device\.user_id,status:"awaiting_upload"\}\)/);
+});
+
+test("GET do Automate exige ID para reivindicar somente a tarefa solicitada", () => {
+  const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts",import.meta.url),"utf8");
+  assert.match(endpoint, /const requestedJob = target\.searchParams\.get\("job_id"\)/);
+  assert.match(endpoint, /\(!peek && !requestedJob\)/);
+  assert.match(endpoint, /pendingQuery = pendingQuery\.eq\("id",requestedJob\)/);
+  assert.match(endpoint, /\.eq\("id",pending\.id\)\.eq\("user_id",device\.user_id\)/);
+  assert.match(endpoint, /\.eq\("status","awaiting_upload"\)\.is\("video_path",null\)\.select\("id"\)/);
 });
 
 test("Cena libera GERAR quando uma tarefa antiga já foi limpa", () => {
