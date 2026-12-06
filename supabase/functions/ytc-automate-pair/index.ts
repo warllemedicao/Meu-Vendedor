@@ -109,10 +109,17 @@ Deno.serve(async (req) => {
         .eq("key_hash",await hash(receiverKey)).is("revoked_at",null).maybeSingle();
       if (!device) return json(401,{error:"device_not_authorized"});
       const body: unknown = await req.json().catch(() => null);
-      if (!body || typeof body !== "object" || !("action" in body) || body.action !== "robot_stopped" ||
+      if (!body || typeof body !== "object" || !("action" in body) || (body.action !== "robot_stopped" && body.action !== "heartbeat") ||
           !("job_id" in body) || typeof body.job_id !== "string" || !UUID.test(body.job_id))
         return json(400,{error:"invalid_robot_stop"});
       const jobId = body.job_id;
+      if (body.action === "heartbeat") {
+        const {data: active,error: heartbeatError} = await admin.from("mv_ytc_imports")
+          .update({last_heartbeat_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",device.user_id)
+          .eq("status","processing").is("video_path",null).select("id").maybeSingle();
+        if (heartbeatError) return json(500,{error:"heartbeat_failed"});
+        return json(200,{ok:true,job_id:jobId,active:!!active});
+      }
       const {data: stopped,error: stopError} = await admin.from("mv_ytc_imports")
         .update({status:"failed"}).eq("id",jobId).eq("user_id",device.user_id)
         .in("status",["awaiting_upload","processing"]).is("video_path",null)
@@ -132,6 +139,20 @@ Deno.serve(async (req) => {
     if (authError || !user || user.is_anonymous) return json(401, { error: "invalid_user_token" });
     const body: unknown = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || !("action" in body)) return json(400, { error: "invalid_action" });
+    if (body.action === "cancel") {
+      const jobId = "job_id" in body ? body.job_id : null;
+      if (typeof jobId !== "string" || !UUID.test(jobId)) return json(400,{error:"invalid_job_id"});
+      const {data: cancelled,error: cancelError} = await admin.from("mv_ytc_imports")
+        .update({status:"failed"}).eq("id",jobId).eq("user_id",user.id)
+        .in("status",["awaiting_upload","processing"]).is("video_path",null).select("id").maybeSingle();
+      if (cancelError) return json(500,{error:"cancel_failed"});
+      if (cancelled) return json(200,{ok:true,job_id:jobId,status:"failed"});
+      const {data: current,error: lookupError} = await admin.from("mv_ytc_imports")
+        .select("status").eq("id",jobId).eq("user_id",user.id).maybeSingle();
+      if (lookupError) return json(500,{error:"cancel_lookup_failed"});
+      if (!current) return json(404,{error:"job_not_found"});
+      return json(200,{ok:true,job_id:jobId,status:current.status});
+    }
     if (body.action === "device_create") {
       const secret = token();
       const { data: device, error } = await admin.from("mv_ytc_devices").insert({ user_id: user.id, key_hash: await hash(secret) }).select("id").single();
