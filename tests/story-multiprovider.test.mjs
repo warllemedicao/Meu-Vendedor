@@ -15,7 +15,8 @@ test("fallback after explicit rejection reaches Qwen then free OpenRouter",async
   assert.deepEqual(result,{ok:true});
   assert.equal(calls.length,3);
   assert.equal(calls[0].body.max_completion_tokens,650);
-  assert.equal(calls[0].body.reasoning_effort,"low");
+  assert.equal(calls[0].body.reasoning_effort,"high");
+  assert.equal(calls[1].body.reasoning_effort,"none");
   assert.equal(calls[1].body.model,"qwen/qwen3.8-27b");
   assert.equal(calls[2].body.model,"openrouter/free");
   assert.deepEqual(calls[2].body.provider.max_price,{prompt:0,completion:0});
@@ -76,3 +77,15 @@ test("director validates and repairs reference background drift before storing a
 });
 
 test("Gemini leads direction and prompt but not literary creation",()=>{assert.equal(providerOrder("direction")[0],"gemini");assert.equal(providerOrder("prompt")[0],"gemini");assert.equal(providerOrder("creative")[0],"groq");});
+
+ test("high reasoning is isolated to literary GPT-OSS; other roles keep low and token ceilings",async()=>{
+  for(const role of ["creative","direction","prompt","review","verification"]){
+    const calls=[];
+    const result=await generateStoryText({env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push(JSON.parse(init.body));return success();}},role,"JSON",{},3000);
+    assert.deepEqual(result,{ok:true});assert.equal(calls.length,1);assert.equal(calls[0].body.model,"openai/gpt-oss-120b");assert.equal(calls[0].body.reasoning_effort,role==="creative"?"high":"low");assert.equal(calls[0].body.max_completion_tokens,3000);assert.equal(calls[0].body.temperature,0.6);
+  }
+});
+test("literary instructions resolve generic roles without altering character profiles and require actual consequences",()=>{
+ const code=readFileSync(new URL("../supabase/functions/story-studio/shared/historia-original.ts",import.meta.url),"utf8");
+ assert.match(code,/papéis narrativos e relações/);assert.match(code,/preserve qualquer papel ou relação explicitamente informada/);assert.match(code,/não alteram as fichas/);assert.match(code,/Execute os acontecimentos na narrativa/);
+});

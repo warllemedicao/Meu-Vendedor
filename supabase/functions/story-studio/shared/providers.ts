@@ -52,6 +52,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
       }
       const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
       const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
+      const reasoningEffort = provider==="groq" ? (role==="creative" ? "high" : "low") : provider==="groq-qwen" ? "none" : provider==="cloudflare" ? "low" : undefined;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),Math.min(STORY_REQUEST_TIMEOUT_MS,Math.max(1000,STORY_DEADLINE_MS-(Date.now()-started))));
       try {
@@ -61,7 +62,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
           body:JSON.stringify({
             model,messages:[{role:"system",content:instruction+(schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:payloadText}],
             temperature:0.6,response_format:{type:"json_object"},
-            ...(isGroq?{max_completion_tokens:maxTokens,...(provider==="groq"?{reasoning_effort:"low"}:{reasoning_effort:"none"})}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:"low"}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
+            ...(isGroq?{max_completion_tokens:maxTokens,reasoning_effort:reasoningEffort}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:reasoningEffort}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
           }),
         });
         if(!response.ok){
@@ -74,7 +75,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
         try{data=await response.json()}catch{throw new Error("story_provider_invalid_response")}
         if(!obj(data)||!Array.isArray(data.choices)||!obj(data.choices[0]))throw new Error("story_provider_invalid_response");
         const choice=data.choices[0],usage=obj(data.usage)?data.usage:{};
-        console.info("story_text_provider_usage",{provider,model,role,maxTokens,inputTokens:safeNumber(usage.prompt_tokens),outputTokens:safeNumber(usage.completion_tokens),totalTokens:safeNumber(usage.total_tokens)});
+        console.info("story_text_provider_usage",{provider,model,role,reasoningEffort,maxTokens,inputTokens:safeNumber(usage.prompt_tokens),outputTokens:safeNumber(usage.completion_tokens),totalTokens:safeNumber(usage.total_tokens),reasoningTokens:obj(usage.completion_tokens_details)?safeNumber(usage.completion_tokens_details.reasoning_tokens):null,finishReason:choice.finish_reason});
         if(choice.finish_reason==="length")throw new Error("story_provider_output_truncated");
         if(choice.finish_reason!=="stop"||!obj(choice.message)||typeof choice.message.content!=="string"||choice.message.content.length>180_000)throw new Error("story_provider_invalid_response");
         let parsed:unknown;
