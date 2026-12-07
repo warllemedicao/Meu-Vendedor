@@ -1846,8 +1846,49 @@ export function StoriesStudio() {
     }catch(error){setError(plainError(error));}
     finally{setBusy(false);}
   }
+  async function saveFlowSceneCorrection(sceneNumber: number) {
+    if (!project || !user || busy || project.narrative_plan?.productionPlatform !== "google-flow") return;
+    const scene = project.scenes.find(s => s.number === sceneNumber);
+    if (!scene) return;
+    if (flowSubmitting || (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status))) return setError("Aguarde a geração em andamento.");
+    if (!scene.title.trim() || !scene.setting.trim() || !scene.action.trim() || !scene.transition.trim()) return setError("Preencha título, cenário, ação e transição.");
+    const issue = invalidDialogueMessage(sceneNumber);
+    if (issue) return setError(issue);
+    const draft = sceneDialogueDrafts[project.id + ":" + sceneNumber];
+    const dialogue = draft === undefined ? scene.dialogue : parseStoryDialogueDraft(draft).dialogue;
+    if (scene.characters.length < 1 || scene.characters.length > 3 || new Set(scene.characters).size !== scene.characters.length || scene.characters.some(name => !project.characters.some(ch => ch.name === name))) return setError("Selecione até três personagens válidos.");
+    const revised = { flowDirection: undefined, title: scene.title, setting: scene.setting, action: scene.action, characters: scene.characters, transition: scene.transition, dialogue };
+    if (dialogue.length > 2 || dialogue.reduce((n,d)=>n+d.text.trim().split(/\s+/).filter(Boolean).length,0)>flowSpeechBudget(project.narrative_plan?.flowDurationSeconds,dialogue.length))
+      return setError("Use até duas falas completas e respeite a estimativa de duração do Flow.");
+    if (dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!scene.characters.includes(d.speaker)))
+      return setError("Use os nomes exatos dos personagens presentes nesta cena.");
+    const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
+    setBusy(true); setError("");
+    try {
+      // Read current persisted scenes, preserving all unrelated scene edits.
+      const {data: row,error: readError}=await client.from("mv_story_projects").select("scenes,updated_at")
+        .eq("id",project.id).eq("user_id",user.id).single();
+      if(readError || !row || !Array.isArray(row.scenes)) throw new Error("Não foi possível consultar o roteiro.");
+      const scenes=(row.scenes as Scene[]).map(s=>s.number===sceneNumber?{...s,...revised}:s);
+      const {data: saved,error: saveError}=await client.from("mv_story_projects")
+        .update({scenes,director_verified_snapshot:null,updated_at:new Date().toISOString()})
+        .eq("id",project.id).eq("user_id",user.id).eq("updated_at",row.updated_at).select("id").maybeSingle();
+      if(saveError || !saved) throw new Error("Roteiro alterado ou não salvo. Reabra a cena e tente novamente.");
+      const {error: promptError}=await client.from("mv_story_prompts").delete()
+        .eq("project_id",project.id).eq("user_id",user.id).eq("scene_number",sceneNumber).eq("platform","google-flow");
+      setProject(previous=>previous?.id===project.id?{...previous,scenes:previous.scenes.map(s=>s.number===sceneNumber?{...s,...revised}:s),director_verified_snapshot:null}:previous);
+      setScenePromptDrafts(old=>{const next={...old};delete next[promptKey(sceneNumber,"google-flow")];return next;});
+      setPrompts(old=>old.filter(p=>p.scene!==sceneNumber));
+      setCopiedScenePrompt(null);
+      setSceneDialogueDrafts(old=>{const next={...old};delete next[project.id+":"+sceneNumber];return next;});
+      if(promptError) throw new Error("Roteiro salvo, mas não foi possível remover o prompt antigo. Gere um novo prompt antes de produzir.");
+      setMessage("Cena "+sceneNumber+" corrigida e salva. Gere novamente o prompt. Os vídeos existentes foram preservados.");
+      void loadProjects();
+    }catch(error){setError(plainError(error));}
+    finally{setBusy(false);}
+  }
   function updateScene(index: number, changes: Partial<Scene>) {
-    setProject(previous => previous && (previous.status === "draft" || previous.narrative_plan?.productionPlatform === "youtube-create") ? {
+    setProject(previous => previous && (previous.status === "draft" || previous.narrative_plan?.productionPlatform === "youtube-create" || previous.narrative_plan?.productionPlatform === "google-flow") ? {
       ...previous,
       scenes: previous.scenes.map((scene, sceneIndex) =>
         sceneIndex === index ? { ...scene, ...changes } : scene),
@@ -2720,22 +2761,22 @@ export function StoriesStudio() {
               {sceneWorkbenchStep === "roteiro" && <>
               <label className="text-xs font-semibold sm:col-span-2">Título
                 <input className={field + " mt-1 py-1.5"} maxLength={160} value={s.title}
-                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onChange={e => updateScene(i, { title: e.target.value })}/>
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")} onChange={e => updateScene(i, { title: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold">Cenário
                 <textarea className={field + " mt-1 min-h-12 resize-y py-1.5"} rows={2}
-                  value={s.setting} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
+                  value={s.setting} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")}
                   onChange={e => updateScene(i, { setting: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold">Ação
                 <textarea className={field + " mt-1 min-h-12 resize-y py-1.5"} rows={2}
-                  value={s.action} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
+                  value={s.action} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")}
                   onChange={e => updateScene(i, { action: e.target.value })}/>
               </label>
               <label className="text-xs font-semibold sm:col-span-2">Falas (Nome: texto)
                 <textarea className={field + " mt-1 min-h-10 resize-y py-1.5"} rows={2}
                   value={sceneDialogueDrafts[project.id + ":" + s.number] ?? s.dialogue.map(d => d.speaker + ": " + d.text).join("\n")}
-                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")}
                   onChange={e => {
                     const raw = e.target.value;
                     setSceneDialogueDrafts(old => ({ ...old, [project.id + ":" + s.number]: raw }));
@@ -2749,7 +2790,7 @@ export function StoriesStudio() {
                   {project.characters.map(ch => {
                     const selected = s.characters.includes(ch.name);
                     return <label key={ch.name} className="flex items-center gap-1.5 text-xs">
-                      <input type="checkbox" checked={selected} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create") || (!selected && s.characters.length >= 3)}
+                      <input type="checkbox" checked={selected} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow") || (!selected && s.characters.length >= 3)}
                         onChange={e => {
                           const next = e.target.checked
                             ? [...s.characters, ch.name]
@@ -2764,7 +2805,7 @@ export function StoriesStudio() {
                   })}
                 </div>
                 <label className="block text-xs font-semibold">Adicionar fala de um personagem
-                  <select className={field + " mt-1 py-1.5"} value="" disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")}
+                  <select className={field + " mt-1 py-1.5"} value="" disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")}
                     onChange={e => {
                       const name = e.target.value;
                       if (!name) return;
@@ -2781,7 +2822,7 @@ export function StoriesStudio() {
               </div>
               <label className="text-xs font-semibold">Transição e ligação com a próxima cena
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
-                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onChange={e => updateScene(i, { transition: e.target.value })}/>
+                  disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")} onChange={e => updateScene(i, { transition: e.target.value })}/>
               </label>
               <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords({...s,dialogue:sceneDialogueDrafts[project.id+":"+s.number]===undefined?s.dialogue:parseStoryDialogueDraft(sceneDialogueDrafts[project.id+":"+s.number]).dialogue})}/{project.narrative_plan?.productionPlatform==="google-flow" ? flowSpeechBudget(project.narrative_plan.flowDurationSeconds,s.dialogue.length) : 22} palavras · {project.narrative_plan?.productionPlatform==="google-flow" ? "estimativa editorial" : "10 segundos"}</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
@@ -2790,7 +2831,7 @@ export function StoriesStudio() {
                 <span className="text-xs text-muted">Se houver erro 503, o Google está indisponível. A cena anterior continua salva. Nenhuma tentativa automática é feita.</span>
               </div>}
               <div className="flex flex-wrap gap-2">
-                <button className={button} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onClick={() => void (project.status !== "draft" && project.narrative_plan?.productionPlatform === "youtube-create" ? saveYoutubeSceneDialogue(s.number) : saveScript(false))}>Salvar roteiro desta cena</button>
+                <button className={button} disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create" && project.narrative_plan?.productionPlatform !== "google-flow")} onClick={() => void (project.status !== "draft" && project.narrative_plan?.productionPlatform === "google-flow" ? saveFlowSceneCorrection(s.number) : project.status !== "draft" && project.narrative_plan?.productionPlatform === "youtube-create" ? saveYoutubeSceneDialogue(s.number) : saveScript(false))}>Salvar roteiro desta cena</button>
                 {filled && <button className={button + " !bg-primary !text-primary-foreground !border-primary"} onClick={() => setSceneWorkbenchStep("personagens")}>Continuar: personagens e imagens</button>}
               </div>
               </>}
