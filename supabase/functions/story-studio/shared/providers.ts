@@ -1,3 +1,4 @@
+import { STORY_MAX_TOKENS, STORY_MAX_ATTEMPTS, STORY_DEADLINE_MS, STORY_REQUEST_TIMEOUT_MS } from "./controle-tokens.ts";
 // Text-only generation. Never send image bytes or private storage paths to alternate providers.
 export type StoryProvider = "gemini" | "groq" | "groq-qwen" | "openrouter" | "cloudflare";
 type Role = "creative" | "review" | "verification" | "direction" | "prompt";
@@ -28,14 +29,14 @@ function matchesSchema(value:unknown,schema:unknown):boolean {
   return true;
 }
 export async function generateStoryText(deps: Dependencies, role: Role, instruction: string, payload: unknown, maxTokens: number, schema?: unknown): Promise<unknown> {
-  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 8500) throw new Error("story_provider_invalid_response");
+  if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > STORY_MAX_TOKENS) throw new Error("story_provider_invalid_response");
   // At most two potentially billable inference attempts per operation. Explicit quota/auth rejections do not consume this allowance.
   let inferenceAttempts=0;
   const started=Date.now();
   let lastRecoverable="";
   const payloadText=JSON.stringify(payload);
   for (const provider of providerOrder(role)) {
-    if(inferenceAttempts>=2 || Date.now()-started>=65_000) break;
+    if(inferenceAttempts>=STORY_MAX_ATTEMPTS || Date.now()-started>=STORY_DEADLINE_MS) break;
     const isGroq=provider==="groq"||provider==="groq-qwen";
     const key=deps.env(isGroq?"HIST_ROTEIRO_GROQ_API_KEY":provider==="openrouter"?"HIST_ROTEIRO__OPENROUTER":provider==="cloudflare"?"HIST_ROTEIRO_CLOUDFLARE_API_TOKEN":"HIST_ROTEIRO_GEMINI_API_KEY");
     if(!key||(cooldown.get(provider)||0)>Date.now())continue;
@@ -52,7 +53,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
       const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
       const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
       const controller=new AbortController();
-      const timer=setTimeout(()=>controller.abort(),Math.min(35_000,Math.max(1000,65_000-(Date.now()-started))));
+      const timer=setTimeout(()=>controller.abort(),Math.min(STORY_REQUEST_TIMEOUT_MS,Math.max(1000,STORY_DEADLINE_MS-(Date.now()-started))));
       try {
         const response=await deps.request(url,{
           method:"POST",redirect:"error",signal:controller.signal,

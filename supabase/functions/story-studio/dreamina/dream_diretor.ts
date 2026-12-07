@@ -1,12 +1,7 @@
+import { sceneSchema } from "./dream_roteiro.ts";
 import type { AdaptationInput } from "../shared/direcao.ts";
 
 export async function directDreamina({body,title,source,totalScenes,origin,characters,names,record,json,storyText,clean,normalizeScene}: AdaptationInput) {
-      const sceneSchema = {type:"object",properties:{
-        title:{type:"string"},setting:{type:"string"},action:{type:"string"},
-        characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3},
-        dialogue:{type:"array",items:{type:"object",properties:{speaker:{type:"string"},text:{type:"string"}},required:["speaker","text"]},maxItems:2},
-        transition:{type:"string"},
-      },required:["title","setting","action","characters","dialogue","transition"]};
       const saved = Array.isArray(body.savedScenes) && body.savedScenes.length===totalScenes ? body.savedScenes : [];
       const locked = new Set<number>();
       const candidates: unknown[] = Array.from({length:totalScenes},(_,i)=>saved[i]||null);

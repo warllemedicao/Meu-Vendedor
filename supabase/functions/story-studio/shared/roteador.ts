@@ -1,3 +1,7 @@
+import { dreamStoryInstructions } from "../dreamina/dream_historia.ts";
+import { ytPromptScene, ytPrompts } from "../youtube_create/yt_prompt.ts";
+import { dreamPromptScene, dreamPrompts } from "../dreamina/dream_prompt.ts";
+import type { PromptSceneInput, PromptBatchInput } from "./prompt-context.ts";
 import { flowStoryInstructions } from "../google_flow/flow_historia.ts";
 import type { AdaptationInput } from "./direcao.ts";
 import { directFlow } from "../google_flow/flow_diretor.ts";
@@ -26,5 +30,12 @@ export function directStory(input: AdaptationInput) {
 
 export function storyInstructions(platform: unknown, totalScenes: number) {
   if (platform === "google-flow") return flowStoryInstructions(totalScenes);
-  return platform === "youtube-create" ? youtubeStoryInstructions(totalScenes) : originalStoryInstructions;
+  return platform === "youtube-create" ? youtubeStoryInstructions(totalScenes) : platform === "dreamina" ? dreamStoryInstructions : originalStoryInstructions;
+}
+
+export function platformPromptScene(input: PromptSceneInput) {
+  return input.platform === "youtube-create" ? ytPromptScene(input) : dreamPromptScene(input);
+}
+export function platformPrompts(input: PromptBatchInput) {
+  return input.platform === "youtube-create" ? ytPrompts(input) : dreamPrompts(input);
 }
