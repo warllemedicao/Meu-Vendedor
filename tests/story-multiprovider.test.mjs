@@ -114,10 +114,11 @@ test("literary planning is explicit, bounded, and never leaks into story output"
  const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens,schema)=>{calls.push({role,payload,maxTokens,schema});return role==="literary-plan"?literaryPlan:{story};},literaryInput,originalStoryInstructions(8));
  assert.deepEqual(result,{story});assert.deepEqual(calls.map(c=>c.role),["literary-plan","literary-write"]);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3000);assert.deepEqual(calls[1].payload.plot,literaryPlan);assert.equal(calls[1].payload.source,literaryInput.source);
 });
-test("invalid cast blocks writing and unknown speaker labels block delivery",async()=>{
+test("invalid plans are not passed to writer; ambiguous speaker labels preserve the story",async()=>{
  assert.equal(validateLiteraryPlan({...literaryPlan,cast:literaryPlan.cast.map(c=>({...c,name:"Outro"}))},literaryInput.characters.map(c=>c.name)),false);
- let calls=0;await assert.rejects(generatePlannedLiteraryStory(async()=>{calls++;return {...literaryPlan,events:[]}},literaryInput,originalStoryInstructions(8)),/script_invalid/);assert.equal(calls,1);
- await assert.rejects(generatePlannedLiteraryStory(async role=>role==="literary-plan"?literaryPlan:{story:"Outro: Oi."},literaryInput,originalStoryInstructions(8)),/script_invalid/);
+ const calls=[];const story="Charlote: Oi.\nOutro: Olá.";
+ const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens)=>{calls.push({role,payload,maxTokens});return role==="literary-plan"?{...literaryPlan,events:[]}:{story};},literaryInput,originalStoryInstructions(8));
+ assert.equal(calls.length,2);assert.equal(calls[1].payload.plot,null);assert.match(calls[1].payload.planningNote,/contexto original/);assert.equal(result.story,story);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3000);
 });
 test("new literary stages use low planning, medium writing and no extra inference after a consumed attempt",async()=>{
  const calls=[];const deps={env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push(JSON.parse(init.body));return success();}};
@@ -125,4 +126,16 @@ test("new literary stages use low planning, medium writing and no extra inferenc
  await generateStoryText(deps,"literary-write","JSON",{},2000);
  assert.equal(calls[0].reasoning_effort,"low");assert.equal(calls[1].reasoning_effort,"medium");
  let count=0;await assert.rejects(generateStoryText({...deps,request:async()=>{count++;return new Response(JSON.stringify({choices:[{finish_reason:"length",message:{content:""}}]}));}},"literary-write","JSON",{},2000),/story_provider_output_truncated/);assert.equal(count,1);
+});
+
+import { normalizeLiteraryStory } from "../supabase/functions/story-studio/shared/historia-original.ts";
+test("literary name normalization fixes casing accents and markdown without changing narrative colons",()=>{
+ const raw="**JECA TATU:** Uai!\n- **marinete**: Entre.\nA cozinha tinha uma novidade: o café estava pronto.\nOutro: Oi.";
+ const result=normalizeLiteraryStory(raw,["Jeca tatu","Marinete"]);
+ assert.equal(result.story,"Jeca tatu: Uai!\nMarinete: Entre.\nA cozinha tinha uma novidade: o café estava pronto.\nOutro: Oi.");assert.equal(result.recognizedLabels,2);assert.equal(result.unknownLabels,1);
+});
+test("valid plans accept harmless capitalization and normalize before writing",async()=>{
+ const altered={...literaryPlan,cast:literaryPlan.cast.map(c=>({...c,name:c.name.toUpperCase()}))};
+ assert.equal(validateLiteraryPlan(altered,literaryInput.characters.map(c=>c.name)),true);
+ const r=await generatePlannedLiteraryStory(async(role,instruction,payload)=>{if(role==="literary-plan")return altered;assert.deepEqual(payload.plot.cast,literaryPlan.cast);return {story:"CHARLOTE: Pai, este é Jubileu."};},literaryInput,originalStoryInstructions(8));assert.equal(r.story,"Charlote: Pai, este é Jubileu.");
 });
