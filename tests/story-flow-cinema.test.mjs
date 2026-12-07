@@ -46,7 +46,7 @@ test("Flow adapts a silent scene once with structured direction", async()=>{
  const [approved]=await directFlowPrompts([scene],cast,writer);
  assert.equal(calls,0);assert.equal(approved,compileFlowPrompt(scene,cast));
  const outputs=await directFlowPrompts([scene,{...scene,flowDirection:undefined}],cast,writer);
- assert.equal(calls,1);assert.equal(outputs[0],approved);assert.match(outputs[1],/Plano geral/);assert.match(outputs[0],/Vamos conversar amanhã\./);
+ assert.equal(calls,1);assert.equal(outputs[0],approved);assert.match(outputs[1],/Plano geral|Stable medium group shot/);assert.match(outputs[0],/Vamos conversar amanhã\./);
  });
 
 test("Flow rejects missing speech, duplicate image mapping and incorrect reference paths before submission",()=>{
@@ -66,4 +66,17 @@ test("Flow audits explicit source dialogue without guessing prose",()=>{
  assert.deepEqual(flowDialogueIssues([{speaker:"Galeto",text:"Vamos conversar amanhã."}],source),[]);
  assert.equal(flowDialogueIssues([{speaker:"Charlote",text:"Vamos conversar amanhã."}],source).length,1);
  assert.deepEqual(flowDialogueIssues([{speaker:"Galeto",text:"Olá."}],[]),[]);
+});
+
+test("Flow preserves cohesive anatomy and temporal order without imposing photorealistic human skin",()=>{
+ const cast=[{name:"Galeto",referenceImagePath:"g",visual:"human skin pores"},{name:"Charlote",referenceImagePath:"c"}];
+ const scene={setting:"Fazenda",action:"Galeto caminha até Charlote.",characters:["Galeto","Charlote"],dialogue:[],flowDirection:{initial:"Galeto perto da cerca",camera:"Orbit",light:"Sol",audio:"Vento",final:"Galeto ao lado de Charlote"}};
+ const prompt=compileFlowPrompt(scene,cast);
+ assert.match(prompt,/cohesive body.*connected head, torso, limbs and joints/);
+ assert.match(prompt,/full-body tracking shot/);
+ assert.ok(prompt.indexOf("First:")<prompt.indexOf("Then")&&prompt.indexOf("Then")<prompt.indexOf("Finally:"));
+ assert.doesNotMatch(prompt,/human skin pores|Orbit/);
+ const material=auditFlowMaterial(prompt,scene.characters,cast,[]);
+ assert.ok(material.length<=1600);
+ assert.equal((material.match(/One cohesive body/g)||[]).length,1);
 });
