@@ -54,7 +54,7 @@ export function youtubePromptLength(scene:ClipScene):number{
   const refs="References: "+scene.characters.map((n,i)=>"Image "+(i+1)+" = "+n).join("; ")+".";
   const dialogue=scene.dialogue.map(d=>d.speaker+' (Brazilian Portuguese): "'+d.text+'"').join(" ");
   return ("3D animation. Steady medium shot. Setting: "+clean(scene.setting)+". "+refs+
-    " Keep each character's appearance consistent with their attached image. Action: "+clean(scene.action)+"."+
+    " Action: "+clean(scene.action)+"."+
     (dialogue?" Dialogue: "+dialogue:"")).trim().replace(/\.{3,}|…/g,"").replace(/\s+/g," ").length;
 }
 
