@@ -1,4 +1,4 @@
-import { voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile";
+import { voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile.ts";
 import { compileFlowPrompt } from "../../../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+const editor = readFileSync(new URL("../src/components/stories/CharacterProfileEditor.tsx", import.meta.url), "utf8");
 const code = readFileSync(new URL("../src/components/stories/StoriesStudio.tsx", import.meta.url), "utf8");
 
 test("generated themes are staged for review rather than written automatically", () => {
@@ -44,8 +45,14 @@ test("new image names are saved without overwriting a previous image or exposing
   assert.match(block, /\.from\("mv_story_characters"\)\.insert\(\{/);
   assert.doesNotMatch(block, /upsert\(/);
   assert.match(block, /if \(libraryError\) throw new Error/);
-  assert.match(code, /value=\{libraryNameDrafts\[entry\.id\] \?\? entry\.name\}/);
-  assert.match(code, /renameLibraryCharacter\(entry, libraryNameDrafts\[entry\.id\] \?\? entry\.name\)/);
+  assert.match(editor, /useState\(entry\.name\)/);
+  assert.match(editor, /value=\{name\}/);
+  assert.match(editor, /onSave\(name,normalizeCharacterProfile\(profile\)\)/);
+  assert.match(code, /onSave=\{\(name,profile\)=>saveLibraryProfile\(entry,name,profile\)\}/);
+  const save = code.split("async function saveLibraryProfile(")[1]?.split("async function checkImageNameAvailable(")[0] || "";
+  assert.match(save, /\.update\(\{name:nextName,profile:normalizeCharacterProfile\(profile\)/);
+  assert.match(save, /\.eq\("id",entry\.id\)\.eq\("user_id",user\.id\)/);
+  assert.doesNotMatch(save, /storage_path|\.storage\.|\.insert\(|\.upsert\(/);
   assert.doesNotMatch(code, /window\.prompt\("Renomear personagem"/);
 });
 
@@ -136,7 +143,7 @@ test("compact script editor displays saved scene content and collapses others", 
 
 test("story character library can upload, reuse, rename, generate optionally and download privately", () => {
   for (const needle of ["loadCharacterLibrary", "mv_story_characters", "mv-story-images",
-    "chooseLibraryImage", "renameLibraryCharacter", "uploadReference", "generateCharacterReference",
+    "chooseLibraryImage", "saveLibraryProfile", "uploadReference", "generateCharacterReference",
     "downloadReference", "HIST_IMAGEM_GEMINI_API_KEY"]) {
     assert.ok(code.includes(needle), "Missing " + needle);
   }
