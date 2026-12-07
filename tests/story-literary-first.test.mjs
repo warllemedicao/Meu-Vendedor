@@ -5,7 +5,8 @@ const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 const ui=read("src/components/stories/StoriesStudio.tsx");
 const handler=read("supabase/functions/story-studio/index.ts");
 const director=read("supabase/functions/story-studio/dreamina/dream_diretor.ts");
-const edge=handler + director;
+const dreamScript=read("supabase/functions/story-studio/dreamina/dream_roteiro.ts");
+const edge=handler + director + dreamScript;
 test("three source modes and original narrative persisted before adaptation",()=>{
   for(const mode of ['"theme"','"description"','"import"']) assert.ok(ui.includes(mode));
   const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];
@@ -22,7 +23,7 @@ test("automatic approval is gated by the audited snapshot",()=>{
   assert.ok(fn.indexOf("Roteiro ainda não verificado")<fn.indexOf('status:"approved"'));
 });
 test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director;
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
   assert.match(fn,/\[6,8,12\]/);
   assert.match(fn,/scene=normalizeScene\(adjusted,index\)/);
   assert.match(fn,/scene.characters.length>3/);
@@ -32,7 +33,7 @@ test("new cinematic adaptation preserves fixed cast, ten seconds and short dialo
 });
 
 test("adaptation repairs only invalid scene numbers once, then revalidates",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director;
+  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
   assert.match(fn,/const inspected=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
@@ -43,12 +44,16 @@ test("adaptation repairs only invalid scene numbers once, then revalidates",()=>
 });
 
 test("individual prompt repairs once under original platform constraints",()=>{
-  const fn=edge.split('if (body.action === "prompt_scene")')[1].split('if (body.action === "prompts")')[0];
-  assert.match(fn,/if \(!valid\(result\)\)/);
-  assert.match(fn,/rule.notes/);
-  assert.match(fn,/string\(result.text, rule.maximum\)/);
-  assert.match(fn,/verifyPromptDialogue\(result.text,scene.dialogue\)/);
-  assert.equal((fn.match(/await storyText\("prompt"/g)||[]).length,2);
+  const handlerBlock=handler.split('if (body.action === "prompt_scene")')[1].split('if (body.action === "prompts")')[0];
+  assert.match(handlerBlock,/platformPromptScene\(/);
+  for (const [folder,prefix] of [["youtube_create","yt"],["dreamina","dream"]]) {
+    const fn=read("supabase/functions/story-studio/"+folder+"/"+prefix+"_prompt.ts").split("export async function "+prefix+"Prompts")[0];
+    assert.match(fn,/if \(!valid\(result\)\)/);
+    assert.match(fn,/rule.notes/);
+    assert.match(fn,/string\(result.text, rule.maximum\)/);
+    assert.match(fn,/verifyPromptDialogue\(result.text,scene.dialogue\)/);
+    assert.equal((fn.match(/await storyText\("prompt"/g)||[]).length,2);
+  }
 });
 
 test("literary cast is not capped at four, while scenes remain capped at three",()=>{

@@ -16,6 +16,7 @@ on:
       - fix/youtube-alertas-editoriais
       - fix/youtube-dialogue-complete
       - fix/historias-flow-fidelidade
+      - refactor/historias-arquitetura-final
       - main
     paths:
       - "src/components/stories/**"

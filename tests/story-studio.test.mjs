@@ -177,7 +177,8 @@ test("new scripts offer six or eight scenes without truncating old twelve-scene 
   assert.match(edge, /\[6,8,12\]\.includes\(totalScenes\)/);
   assert.match(edge, /Math\.min\(4, totalScenes - startScene \+ 1\)/);
   assert.match(edge, /result\.scenes\.length !== blockSize/);
-  assert.match(edge, /normalizePrompts\(result, platform, script\.scenes\.length\)/);
+  assert.match(edge, /platformPrompts\(/);
+  for(const [folder,prefix] of [["youtube_create","yt"],["dreamina","dream"]]) assert.match(read("supabase/functions/story-studio/"+folder+"/"+prefix+"_prompt.ts"), /normalizePrompts\(result, platform, script\.scenes\.length\)/);
 });
 
 test("Director plans the full narrative before any generation block", () => {
