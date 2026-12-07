@@ -1,7 +1,7 @@
 import { STORY_MAX_TOKENS, STORY_MAX_ATTEMPTS, STORY_DEADLINE_MS, STORY_REQUEST_TIMEOUT_MS } from "./controle-tokens.ts";
 // Text-only generation. Never send image bytes or private storage paths to alternate providers.
 export type StoryProvider = "gemini" | "groq" | "groq-qwen" | "openrouter" | "cloudflare";
-type Role = "creative" | "review" | "verification" | "direction" | "prompt";
+export type Role = "literary-plan" | "literary-write" | "creative" | "review" | "verification" | "direction" | "prompt";
 type Generate = (instruction: string, payload: unknown, maxTokens: number, purpose: "script", schema?: unknown) => Promise<unknown>;
 type Dependencies = { env: (key: string) => string | undefined; gemini: Generate; request: typeof fetch };
 const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","story_provider_quota","story_provider_unavailable"]);
@@ -35,8 +35,10 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
   const started=Date.now();
   let lastRecoverable="";
   const payloadText=JSON.stringify(payload);
+  const literaryStage = role==="literary-plan" || role==="literary-write";
+  const attemptLimit = literaryStage ? 1 : STORY_MAX_ATTEMPTS;
   for (const provider of providerOrder(role)) {
-    if(inferenceAttempts>=STORY_MAX_ATTEMPTS || Date.now()-started>=STORY_DEADLINE_MS) break;
+    if(inferenceAttempts>=attemptLimit || Date.now()-started>=STORY_DEADLINE_MS) break;
     const isGroq=provider==="groq"||provider==="groq-qwen";
     const key=deps.env(isGroq?"HIST_ROTEIRO_GROQ_API_KEY":provider==="openrouter"?"HIST_ROTEIRO__OPENROUTER":provider==="cloudflare"?"HIST_ROTEIRO_CLOUDFLARE_API_TOKEN":"HIST_ROTEIRO_GEMINI_API_KEY");
     if(!key||(cooldown.get(provider)||0)>Date.now())continue;
@@ -52,8 +54,8 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
       }
       const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
       const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
-      const reasoningEffort = provider==="groq" ? (role==="creative" ? "high" : "low") : provider==="groq-qwen" ? (role==="creative" ? "medium" : "none") : provider==="cloudflare" ? "low" : undefined;
-      const literaryText = isGroq && role==="creative" && obj(schema) && obj(schema.properties) && Object.keys(schema.properties).length===1 && obj(schema.properties.story) && schema.properties.story.type==="string";
+      const reasoningEffort = provider==="groq" ? (role==="literary-write" ? "medium" : role==="creative" ? "high" : "low") : provider==="groq-qwen" ? (role==="creative" || role==="literary-write" ? "medium" : "none") : provider==="cloudflare" ? "low" : undefined;
+      const literaryText = isGroq && (role==="creative" || role==="literary-write") && obj(schema) && obj(schema.properties) && Object.keys(schema.properties).length===1 && obj(schema.properties.story) && schema.properties.story.type==="string";
       const literaryInstruction = literaryText ? instruction.replace("Responda somente JSON {story:string}, com a história completa.","Entregue somente o texto completo da história, sem JSON, título adicional ou comentário.") : instruction;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),Math.min(STORY_REQUEST_TIMEOUT_MS,Math.max(1000,STORY_DEADLINE_MS-(Date.now()-started))));
@@ -64,7 +66,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
           body:JSON.stringify({
             model,messages:[{role:"system",content:literaryInstruction+(!literaryText&&schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:payloadText}],
             temperature:0.6,response_format:{type:literaryText?"text":"json_object"},
-            ...(isGroq?{max_completion_tokens:maxTokens,reasoning_effort:reasoningEffort,...(role==="creative"?(provider==="groq"?{include_reasoning:false}:{reasoning_format:"hidden"}):{})}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:reasoningEffort}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
+            ...(isGroq?{max_completion_tokens:maxTokens,reasoning_effort:reasoningEffort,...((role==="creative"||role==="literary-write")?(provider==="groq"?{include_reasoning:false}:{reasoning_format:"hidden"}):{})}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:reasoningEffort}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
           }),
         });
         if(!response.ok){

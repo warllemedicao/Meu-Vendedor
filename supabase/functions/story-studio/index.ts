@@ -1,7 +1,7 @@
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
 import { directStory, storyInstructions, storyClipSeconds, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
 import { storyPromptAgents as RULES } from "./shared/roteador.ts";
-import { literaryCharacters, literaryGenre } from "./shared/historia-original.ts";
+import { literaryCharacters, literaryGenre, generatePlannedLiteraryStory } from "./shared/historia-original.ts";
 import { generateStoryText } from "./shared/providers.ts";
 import { isUnverifiedVisual } from "./shared/editorial.ts";
 import { characterIdentityForPlanning, settingLeakedFromReference } from "./shared/personagens.ts";
@@ -184,7 +184,7 @@ async function gemini(systemInstruction: string, payload: unknown, maxTokens = 8
     throw error;
   } finally { clearTimeout(timeout); }
 }
-function storyText(role: "creative" | "review" | "verification" | "direction" | "prompt", instruction: string, payload: unknown, maxTokens: number, schema?: unknown) {
+function storyText(role: "literary-plan" | "literary-write" | "creative" | "review" | "verification" | "direction" | "prompt", instruction: string, payload: unknown, maxTokens: number, schema?: unknown) {
   return generateStoryText({env:key=>Deno.env.get(key),gemini,request:fetch},role,instruction,payload,maxTokens,schema);
 }
 
@@ -393,10 +393,9 @@ Deno.serve(async (request) => {
       const names = new Set(characters.map(ch=>ch.name.toLocaleLowerCase("pt-BR")));
       if (names.size !== characters.length) throw new Error("character_invalid");
       if (body.action === "literary_story") {
-        const result = await storyText("creative",
-          storyInstructions(body.productionPlatform,totalScenes,body.flowDurationSeconds),
-          {title,source,genre:literaryGenre(clean(body.genre,80)),characters:literaryCharacters(characters),durationSeconds:totalScenes*storyClipSeconds(body.productionPlatform,body.flowDurationSeconds)},3000,
-          {type:"object",properties:{story:{type:"string"}},required:["story"]});
+        const result = await generatePlannedLiteraryStory(storyText,
+          {title,source,genre:literaryGenre(clean(body.genre,80)),characters:literaryCharacters(characters),durationSeconds:totalScenes*storyClipSeconds(body.productionPlatform,body.flowDurationSeconds)},
+          storyInstructions(body.productionPlatform,totalScenes,body.flowDurationSeconds));
         if (!record(result) || !string(result.story,12000)) throw new Error("script_invalid");
         return json({story:result.story.trim()},200,origin);
       }

@@ -20,3 +20,42 @@ export function originalStoryInstructions(totalScenes: number, clipSeconds = 10)
     "Revise silenciosamente se o leitor entende quem é quem, o que aconteceu, por que aconteceu e como terminou. Corrija nomes, relações e contradições antes de entregar. Responda somente JSON {story:string}, com a história completa."
   ].join(" ");
 }
+
+// Compact causal outline, inspired by StoryWriter/DOC; no audiovisual concepts or extra dependencies.
+export const LITERARY_PLAN_TOKENS=1000;
+export const LITERARY_WRITE_TOKENS=2000;
+type LiteraryInput={title:string;source:string;genre:string;characters:{name:string;role?:string;voice?:string}[];durationSeconds:number};
+type LiteraryGenerate=(role:"literary-plan"|"literary-write",instruction:string,payload:unknown,maxTokens:number,schema:unknown)=>Promise<unknown>;
+const planSchema={type:"object",properties:{
+ genre:{type:"string"},premise:{type:"string"},conflict:{type:"string"},
+ cast:{type:"array",items:{type:"object",properties:{name:{type:"string"},role:{type:"string"},motivation:{type:"string"}},required:["name","role","motivation"]}},
+ events:{type:"array",minItems:3,maxItems:6,items:{type:"object",properties:{cause:{type:"string"},event:{type:"string"},effect:{type:"string"}},required:["cause","event","effect"]}},
+ ending:{type:"string"}
+},required:["genre","premise","conflict","cast","events","ending"]};
+const storySchema={type:"object",properties:{story:{type:"string"}},required:["story"]};
+const object=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==="object"&&!Array.isArray(x);
+const nonempty=(x:unknown,max=500):x is string=>typeof x==="string"&&x.trim().length>0&&x.length<=max;
+export function validateLiteraryPlan(plan:unknown,names:string[]):boolean {
+ if(!object(plan)||!nonempty(plan.genre,100)||!nonempty(plan.premise)||!nonempty(plan.conflict)||!nonempty(plan.ending)||!Array.isArray(plan.cast)||!Array.isArray(plan.events)||plan.cast.length!==names.length||plan.events.length<3||plan.events.length>6)return false;
+ const cast=plan.cast;
+ return names.every(name=>cast.filter(c=>object(c)&&c.name===name&&nonempty(c.role,180)&&nonempty(c.motivation,180)).length===1)
+  &&plan.events.every(e=>object(e)&&nonempty(e.cause,240)&&nonempty(e.event,240)&&nonempty(e.effect,240));
+}
+export async function generatePlannedLiteraryStory(generate:LiteraryGenerate,input:LiteraryInput,writerInstruction:string):Promise<{story:string}>{
+ const plan=await generate("literary-plan",
+  "Planeje uma história curta em português brasileiro, SEM escrever a história ainda. O contexto do usuário é a autoridade: preserve tema, local, fatos, gênero e relações informadas. Escolha um gênero dominante se livre. Defina papéis e motivações de TODOS os nomes exatos, sem outros integrantes. Crie conflito adequado ao tema, 3 a 6 acontecimentos ligados causalmente: cada efeito prepara a próxima causa; o último resolve o conflito. Use frases curtas, concretas, sem diálogos, sem objetos aleatórios e sem cenas técnicas. Prepare a revelação ou piada antes do final; coadjuvantes só agem se contribuírem para a trama. Responda JSON compacto com genre,premise,conflict,cast (name,role,motivation),events (cause,event,effect),ending. Máximo aproximado 300 palavras.",
+  input,LITERARY_PLAN_TOKENS,planSchema);
+ if(!validateLiteraryPlan(plan,input.characters.map(c=>c.name)))throw new Error("script_invalid");
+ const result=await generate("literary-write",writerInstruction+
+  " O planejamento causal fornecido é obrigatório e subordinado ao contexto original: realize seus acontecimentos na ordem, sem criar outro conflito ou final. Cada diálogo responde a uma ação ou fala anterior ou prepara a próxima consequência. Personagens secundários não falam só para aparecer. Não introduza pedidos de casamento, objetos, pessoas ou revelações sem preparação no enredo. Mostre por que alguém muda de opinião. Entregue apenas a história, não o planejamento.",
+  {...input,plot:plan},LITERARY_WRITE_TOKENS,storySchema);
+ if(!object(result)||!nonempty(result.story,12000))throw new Error("script_invalid");
+ const story=result.story.trim();
+ const names=new Set(input.characters.map(c=>c.name));
+ // The output contract uses one speaker per line; reject unknown speaker labels.
+ for(const line of story.split("\n")){
+  const match=line.match(/^\s*([^:\n]{1,100}):\s*\S/);
+  if(match&&!names.has(match[1].trim())&&match[1].trim()!=="Narrador")throw new Error("script_invalid");
+ }
+ return {story};
+}

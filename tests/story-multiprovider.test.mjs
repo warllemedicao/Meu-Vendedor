@@ -105,3 +105,24 @@ test("literary Groq requests return plain prose wrapped server-side, preserving 
  assert.equal(calls[0].reasoning_effort,"high");assert.equal(calls[0].include_reasoning,false);assert.equal(calls[0].reasoning_format,undefined);assert.equal(calls[1].reasoning_effort,"medium");assert.equal(calls[1].reasoning_format,"hidden");
  for(const call of calls){assert.equal(call.response_format.type,"text");assert.equal(call.max_completion_tokens,3000);assert.doesNotMatch(call.messages[0].content,/JSON schema:|Responda somente JSON/);}
 });
+
+import { generatePlannedLiteraryStory, validateLiteraryPlan } from "../supabase/functions/story-studio/shared/historia-original.ts";
+const literaryInput={title:"Visita",source:"Charlote apresenta Jubileu ao pai Galeto.",genre:"comedia",characters:[{name:"Charlote"},{name:"Galeto"},{name:"Jubileu"}],durationSeconds:80};
+const literaryPlan={genre:"comedia",premise:"Visita à família",conflict:"Pai desconfiado",cast:[{name:"Charlote",role:"filha",motivation:"aprovação"},{name:"Galeto",role:"pai",motivation:"proteger filha"},{name:"Jubileu",role:"namorado",motivation:"boa impressão"}],events:[{cause:"visita",event:"apresentação",effect:"pergunta"},{cause:"pergunta",event:"resposta",effect:"pai percebe sinceridade"},{cause:"sinceridade",event:"aceitação",effect:"família celebra"}],ending:"Pai aceita a visita."};
+test("literary planning is explicit, bounded, and never leaks into story output",async()=>{
+ const calls=[];const story="Charlote: Pai, este é Jubileu.\nGaleto: Seja bem-vindo.\nJubileu: Obrigado.";
+ const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens,schema)=>{calls.push({role,payload,maxTokens,schema});return role==="literary-plan"?literaryPlan:{story};},literaryInput,originalStoryInstructions(8));
+ assert.deepEqual(result,{story});assert.deepEqual(calls.map(c=>c.role),["literary-plan","literary-write"]);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3000);assert.deepEqual(calls[1].payload.plot,literaryPlan);assert.equal(calls[1].payload.source,literaryInput.source);
+});
+test("invalid cast blocks writing and unknown speaker labels block delivery",async()=>{
+ assert.equal(validateLiteraryPlan({...literaryPlan,cast:literaryPlan.cast.map(c=>({...c,name:"Outro"}))},literaryInput.characters.map(c=>c.name)),false);
+ let calls=0;await assert.rejects(generatePlannedLiteraryStory(async()=>{calls++;return {...literaryPlan,events:[]}},literaryInput,originalStoryInstructions(8)),/script_invalid/);assert.equal(calls,1);
+ await assert.rejects(generatePlannedLiteraryStory(async role=>role==="literary-plan"?literaryPlan:{story:"Outro: Oi."},literaryInput,originalStoryInstructions(8)),/script_invalid/);
+});
+test("new literary stages use low planning, medium writing and no extra inference after a consumed attempt",async()=>{
+ const calls=[];const deps={env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push(JSON.parse(init.body));return success();}};
+ await generateStoryText(deps,"literary-plan","JSON",{},1000);
+ await generateStoryText(deps,"literary-write","JSON",{},2000);
+ assert.equal(calls[0].reasoning_effort,"low");assert.equal(calls[1].reasoning_effort,"medium");
+ let count=0;await assert.rejects(generateStoryText({...deps,request:async()=>{count++;return new Response(JSON.stringify({choices:[{finish_reason:"length",message:{content:""}}]}));}},"literary-write","JSON",{},2000),/story_provider_output_truncated/);assert.equal(count,1);
+});
