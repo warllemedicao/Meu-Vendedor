@@ -1,3 +1,4 @@
+import { flowIdentity } from "./flow_identidade.ts";
 export type FlowCast = {name: string; referenceImagePath?: string; visual?: string; referenceImagePrompt?: string};
 export function orderedFlowCast(names: string[], roster: FlowCast[], requireImages = false) {
   if (!names.length || names.length > 3 || new Set(names).size !== names.length)
@@ -24,7 +25,8 @@ export function auditFlowMaterial(prompt: string, names: string[], roster: FlowC
   orderedFlowCast(names, roster, true);
   if (!prompt.trim()) throw new Error("Prepare o prompt da cena.");
   if (/^\s*Imagem\s+\d+\s+anexada\s*=/im.test(prompt)) throw new Error("Remova o mapeamento duplicado das imagens; o sistema já o inclui.");
-  const material = flowMapping(names) + "\n" + prompt.trim();
+  const protectedPrompt = prompt.includes(flowIdentity) ? prompt.trim() : flowIdentity + "\n" + prompt.trim();
+  const material = flowMapping(names) + "\n" + protectedPrompt;
   if (material.length > maximum) throw new Error("Prompt e referências excedem 1600 caracteres.");
   let cursor = 0;
   for (const line of dialogue) {

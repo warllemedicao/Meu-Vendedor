@@ -16,4 +16,4 @@ export function flowSpeechBudget(seconds: unknown, turns: number) {
   return Math.floor((available - actionAndPauses) * 150 / 60);
 }
 
-export const flowIdentity = "Each named character is the same individual as its mapped attached image in every frame. Preserve face, species, anatomy, silhouette, proportions, colors, clothing and accessories. Keep identities distinct; realistic motion and light, original visual style.";
+export { flowIdentity } from "./flow_identidade.ts";

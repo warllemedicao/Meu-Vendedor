@@ -1,4 +1,6 @@
-import { flowIdentity, googleFlowAgent } from "./flow_regras.ts";
+import { googleFlowAgent } from "./flow_regras.ts";
+import { flowIdentity, flowPhysics } from "./flow_identidade.ts";
+import { flowCamera, flowLight } from "./flow_biblioteca.ts";
 import { flowMapping, orderedFlowCast, type FlowCast } from "./flow_auditor.ts";
 import { directionSchema, readDirection } from "./flow_roteiro.ts";
 
@@ -10,18 +12,17 @@ export function compileFlowPrompt(scene: Scene, roster: FlowCast[], fallbackStyl
       (!scene.characters.includes(d.speaker) && d.speaker.toLowerCase() !== "narrador"))) throw new Error("scene_incomplete");
   const unpictured = cast.filter(c => !c.referenceImagePath);
   const identities = unpictured.map(c => c.name + ": " + (c.referenceImagePrompt || c.visual || "").split(/[.!?]/)[0].slice(0,160));
-  const camera = direction?.camera || (cast.length > 1 ? "Plano de conjunto mantendo olhares e eixo." : "Plano médio acompanhando a ação.");
-  const essential = [flowIdentity, "Elenco: " + scene.characters.join(", "), ...identities,
-    "Cena: " + scene.setting, "Ação: " + scene.action,
-    ...scene.dialogue.map(d => d.speaker + ': "' + d.text + '"'),
-    scene.dialogue.length ? "Português brasileiro. One character speaks at a time. Never overlap voices. Only the speaker moves their mouth; distinct voices." : "Sem fala."];
-  const detail = [direction?.initial && "Início: " + direction.initial, "Câmera: " + camera,
-    direction?.light && "Luz: " + direction.light, direction?.audio && "Áudio: " + direction.audio,
-    direction?.final && "Final: " + direction.final];
+  const camera = flowCamera(scene.action,cast.length,scene.dialogue.length>0,direction?.camera);
+  const speech = scene.dialogue.map(d => d.speaker + ': "' + d.text + '"');
+  const core = [flowIdentity, "Elenco: " + scene.characters.join(", "), ...identities, "Cena: " + scene.setting];
+  const sequence = [direction?.initial && "First: " + direction.initial, "Then — Ação: " + scene.action, ...speech, direction?.final && "Finally: " + direction.final];
+  const voice = scene.dialogue.length ? "Português brasileiro. One character speaks at a time. Never overlap voices. Only the speaker moves their mouth; distinct voices." : "Sem fala.";
+  const detail = ["Câmera: " + camera, "Luz: " + flowLight(scene.setting,direction?.light), direction?.audio && "Áudio: " + direction.audio];
   const style = unpictured.length === cast.length && fallbackStyle ? "Estilo visual: " + fallbackStyle : "";
   const budget = googleFlowAgent.maximum - flowMapping(scene.characters).length - 1;
-  for (const extras of [[...detail,style],detail,[detail[0],detail[4]],[]]) {
-    const text = [...essential,...extras].filter(Boolean).join("\n");
+  // Identity, physical integrity, full action, approved dialogue and continuity are non-negotiable.
+  for (const extras of [[flowPhysics,...detail,style],[flowPhysics,...detail.slice(0,2)],[flowPhysics,detail[0]], [flowPhysics],[]]) {
+    const text = [...core,...sequence,voice,...extras].filter(Boolean).join("\n");
     if (text.length <= budget) return text;
   }
   throw new Error("Prompt e referências excedem 1600 caracteres. Divida a ação em cenas sem cortar as falas.");
@@ -38,7 +39,7 @@ export async function directFlowPrompts(scenes: Scene[], cast: FlowCast[], write
     approvedDirection:readDirection(scene.flowDirection),
   }));
   const result = await write("prompt",
-    "Dirija somente os acontecimentos aprovados, na ordem. Retorne para cada cena initial (posição e olhar), camera (plano, movimento e foco), light (luz e atmosfera), audio (ritmo e som ambiente, sem falas adicionais) e final (posição e objetos). Até 100 caracteres por campo. Respeite a direção aprovada, referências individuais e continuidade. Não descreva corpo, vestuário ou cenário das fotos, nem reescreva ação ou diálogo.",
+    "Dirija somente os acontecimentos aprovados, na ordem. Retorne para cada cena initial (posição e olhar), camera (plano, movimento e foco), light (luz e atmosfera), audio (ritmo e som ambiente, sem falas adicionais) e final (posição e objetos). Até 100 caracteres por campo. Respeite a direção aprovada, referências individuais e continuidade. Use câmera estável, corpo coeso, membros conectados, trajetória e contato naturais. Preserve o estilo da imagem; não imponha pele humana ou fotorrealismo. Não descreva corpo, vestuário ou cenário das fotos, nem reescreva ação ou diálogo.",
     {scenes:inputs},Math.min(5000,pending.length*350+200),
     {type:"object",properties:{directions:{type:"array",items:directionSchema,minItems:pending.length,maxItems:pending.length}},required:["directions"]});
   const directions = (result as {directions?:unknown[]} | null)?.directions;

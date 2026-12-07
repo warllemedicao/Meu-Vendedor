@@ -621,6 +621,27 @@ export function StoriesStudio() {
     }
   }
 
+  // Status requests keep the scale-to-zero container warm only while this workbench is active.
+  useEffect(() => {
+    if (!user?.id || !project?.id || !flowReady || flowSubmitting || flowClosing || (flowJob && FLOW_JOB_ACTIVE.has(flowJob.status))) return;
+    let disposed = false;
+    let pending = false;
+    async function heartbeat() {
+      if (disposed || pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        const client = getSupabase(); if (!client) return;
+        const {data,error} = await client.functions.invoke<{active?:boolean}>("hist-flow-browser",{body:{action:"status"}});
+        if (!disposed && !error && data?.active === false) {
+          setFlowReady(false); setFlowViewerUrl("");
+          addFlowLog("Sessão do Chrome expirou; será recuperada ao gerar.");
+        }
+      } finally { pending = false; }
+    }
+    const timer = window.setInterval(() => { void heartbeat().catch(() => undefined); },30000);
+    return () => { disposed = true; window.clearInterval(timer); };
+  },[user?.id,project?.id,flowReady,flowSubmitting,flowClosing,flowJob?.status,addFlowLog]);
+
   async function startFlowHidden() {
     const client = getSupabase();
     if (!client || !user || flowOpening) return;
@@ -681,10 +702,7 @@ export function StoriesStudio() {
       setFlowStatusError("Outra cena está sendo gerada. Aguarde a finalização.");
       return;
     }
-    if (!flowReady) {
-      setFlowStatusError("Volte a Personagens e imagens e clique em Iniciar navegador do Flow.");
-      return;
-    }
+    if (flowOpening) { setFlowStatusError("O navegador ainda está iniciando."); return; }
     if (storyClips[sceneNumber]) {
       setFlowStatusError("Esta cena já tem um vídeo. Exclua-o antes de gerar novamente.");
       return;
@@ -706,7 +724,7 @@ export function StoriesStudio() {
     let materialPrompt: string;
     try { materialPrompt = auditFlowMaterial(prompt,scene.characters,project.characters,scene.dialogue); }
     catch (error) { setFlowStatusError(plainError(error)); return; }
-    if (materialPrompt !== mapping + "\n" + prompt) { setFlowStatusError("Associação de referências inconsistente."); return; }
+    if (!materialPrompt.startsWith(mapping + "\n")) { setFlowStatusError("Associação de referências inconsistente."); return; }
     if (countStoryPromptCharacters(materialPrompt) > 1600) {
       setFlowStatusError("Prompt e referências excedem 1600 caracteres. Reduza o texto antes de gerar.");
       return;
@@ -721,6 +739,13 @@ export function StoriesStudio() {
     try {
       const client = getSupabase();
       if (!client) throw new Error("flow_not_configured");
+      // Never rely on a stale React flag or require a viewer socket. Start is idempotent.
+      const status = await client.functions.invoke<{active?:boolean}>("hist-flow-browser",{body:{action:"status"}});
+      if (status.error || status.data?.active !== true) {
+        const started = await client.functions.invoke<{active?:boolean;error?:string}>("story-flow-scene",{body:{action:"start-hidden"}});
+        if (started.error || started.data?.active !== true) throw new Error(started.data?.error || "browser_start_failed");
+      }
+      setFlowReady(true);
       const images = await prepareFlowReferenceImages(orderedReferences, async storagePath => {
         if (!storagePath.startsWith(user.id + "/"))
           throw new Error("A imagem não pertence à sua biblioteca privada.");

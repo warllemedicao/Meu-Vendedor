@@ -159,7 +159,9 @@ Deno.serve(async req => {
       // previous scene job. Never send disconnect during a start request.
       // The DB unique active-job index still blocks parallel generation.
       const res = await modal("start-hidden", {}, 115000);
-      return ok({ active: res.active === true });
+      if (res.active !== true) return ok({error:"browser_start_failed",active:false},503);
+      const confirmed = await modal("status",{},15000);
+      return ok({ active: confirmed.active === true });
     }
 
     if (action === "generate-scene") {
@@ -192,6 +194,12 @@ Deno.serve(async req => {
       }
       const jobId = inserted.id as string;
       try {
+        // Recheck immediately before the single generation request. Never retry a submitted video.
+        const browser = await modal("status",{},15000);
+        if (browser.active !== true) {
+          const opened = await modal("start-hidden",{},115000);
+          if (opened.active !== true) throw new Error("browser_start_failed");
+        }
         const outcome = await modal("scene-generate", {
           jobId, projectId: payload.projectId, sceneNumber: payload.sceneNumber,
           prompt: payload.prompt, images: payload.images, imageRightsConfirmed: true,
