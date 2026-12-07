@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { planYoutubeSlots, validYoutubeCount, YOUTUBE_BLOCK_SIZE } from "../../../supabase/functions/story-studio/youtube_create/yt_dinamico.ts";
 import { CharacterProfileEditor } from "./CharacterProfileEditor";
 import { normalizeCharacterProfile, profileVoice, type CharacterProfile } from "../../../supabase/functions/story-studio/shared/character-profile";
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
@@ -23,7 +24,7 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import";
-type NarrativePlan = { flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type NarrativePlan = { youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
@@ -1426,10 +1427,10 @@ export function StoriesStudio() {
         if (lookupError) throw new Error("Não foi possível verificar os roteiros salvos. Nenhum novo roteiro ou pedido de IA foi criado.");
         if (existing) {
           const previousCast = (existing as Project).characters || [];
-          const castUnchanged = (existing as Project).narrative_plan?.productionPlatform === productionPlatform && (existing as Project).scenes.length === sceneCount && previousCast.length === selectedCharacters.length &&
+          const castUnchanged = (existing as Project).narrative_plan?.productionPlatform === productionPlatform && ((existing as Project).narrative_plan?.youtubeDynamic ? (existing as Project).narrative_plan?.literaryTargetScenes===sceneCount : (existing as Project).scenes.length === sceneCount) && previousCast.length === selectedCharacters.length &&
             selectedCharacters.every((ch, i) => previousCast[i]?.name === ch.name &&
               previousCast[i]?.referenceImagePath === ch.referenceImagePath &&
-              previousCast[i]?.visual === ch.visual);
+              previousCast[i]?.visual === ch.visual && previousCast[i]?.voice===ch.voice && JSON.stringify(normalizeCharacterProfile(previousCast[i]?.profile))===JSON.stringify(normalizeCharacterProfile(ch.profile)));
           if (castUnchanged) {
             await openProject(existing as Project);
             setMessage("Roteiro com os mesmos personagens recuperado sem consumir tokens de IA.");
@@ -1444,7 +1445,7 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
-        narrative_plan: { productionPlatform, sourceMode, ...flowTiming, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
+        narrative_plan: { productionPlatform, sourceMode, ...(productionPlatform==="youtube-create"?{youtubeDynamic:true,literaryTargetScenes:sceneCount}:{}), ...flowTiming, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
@@ -1454,7 +1455,7 @@ export function StoriesStudio() {
       setSceneProgress("Preparando história...");
       const finalScript = await generateFullScript(data as Project, topic.synopsis);
       setMessage(finalScript.status === "approved" ? "Roteiro pronto." : finalScript.scenes.every(s => s.action.trim() && s.setting.trim())
-        ? sceneCount + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
+        ? finalScript.scenes.length + " cenas geradas e auditadas pelo Diretor. Confira antes de aprovar."
         : "Blocos concluídos salvos. Continue os restantes quando desejar.");
     } catch (e) { setError(plainError(e)); }
     finally { startingScriptRef.current = false; setBusy(false); setSceneProgress(""); }
@@ -1475,7 +1476,7 @@ export function StoriesStudio() {
       const {data,error:dbError} = await client.from("mv_story_projects").insert({
         user_id:user.id,title,genre,character_style:style,characters,
         scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
-        narrative_plan:{productionPlatform,sourceMode:mode,source,...flowTiming,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
+        narrative_plan:{productionPlatform,sourceMode:mode,source,...(productionPlatform==="youtube-create"?{youtubeDynamic:true,literaryTargetScenes:sceneCount}:{}),...flowTiming,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
       setActiveTopic(null); setPublishDescription(""); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]);
@@ -1491,7 +1492,7 @@ export function StoriesStudio() {
     if (!user || !working.narrative_plan?.sourceMode || !working.narrative_plan.source) throw new Error("História de origem indisponível.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
     let plan = working.narrative_plan;
-    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters,productionPlatform:plan.productionPlatform,...(plan.productionPlatform==="google-flow" ? {flowDurationSeconds:plan.flowDurationSeconds} : {})};
+    const common = {title:working.title,genre:working.genre,totalScenes:plan.literaryTargetScenes||working.scenes.length,characters:working.characters,productionPlatform:plan.productionPlatform,...(plan.productionPlatform==="google-flow" ? {flowDurationSeconds:plan.flowDurationSeconds} : {})};
     if (!plan.literaryStory) {
       setSceneProgress("Escrevendo história...");
       const literaryStory = plan.sourceMode === "import" ? plan.source : (await invokeStory("literary_story",{
@@ -1504,22 +1505,33 @@ export function StoriesStudio() {
       if(error || !data) throw new Error("Não foi possível salvar a história original.");
       working = {...working,narrative_plan:plan}; setProject(working);
     }
+    const dynamic=plan.productionPlatform==="youtube-create" && plan.youtubeDynamic===true;
+    if(dynamic && !working.scenes.some(s=>s.action.trim()||s.setting.trim())){
+      const slots=planYoutubeSlots(plan.literaryStory!,working.characters);
+      if(working.scenes.length!==slots.length){
+        const scenes=makeEmptyStoryScenes(slots.length);
+        const {data,error}=await client.from("mv_story_projects").update({scenes,narrative_plan:plan,updated_at:new Date().toISOString()}).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+        if(error||!data)throw new Error("Não foi possível salvar a divisão dinâmica.");
+        working={...working,scenes};setProject(working);
+      }
+    }
     const totalScenes=working.scenes.length;
-    if(totalScenes!==6 && totalScenes!==8 && totalScenes!==12) throw new Error("Quantidade de cenas inválida.");
+    if(dynamic?!validYoutubeCount(totalScenes):![6,8,12].includes(totalScenes)) throw new Error("Quantidade de cenas inválida.");
+    const maxPasses=dynamic?Math.ceil(totalScenes/YOUTUBE_BLOCK_SIZE)+2:3;
     const emptyScenes=makeEmptyStoryScenes(totalScenes);
     const ready=(p:Project)=>p.scenes.filter(s=>s.setting.trim()&&s.action.trim()).length;
     // Bound automatic continuation to three adaptation requests per user action.
     // Each successful partial response is persisted before another request.
-    for(let pass=0;pass<3;pass++){
+    for(let pass=0;pass<maxPasses;pass++){
       if(stopSceneQueue.current)return working;
       const before=ready(working);
       setSceneProgress("Adaptando roteiro · "+before+"/"+totalScenes+" cenas prontas");
-      const result = await invokeStory("adapt_story",{...common,source:plan.literaryStory,savedScenes:working.scenes,sceneWarnings:plan.sceneWarnings}) as {scenes:(Scene|null)[];validated:boolean;sceneWarnings?:Record<string,string[]>;missingCharacters?:string[]};
+      const result = await invokeStory("adapt_story",{...common,totalScenes,youtubeDynamic:dynamic,source:plan.literaryStory,savedScenes:working.scenes,sceneWarnings:plan.sceneWarnings}) as {scenes:(Scene|null)[];validated:boolean;sceneWarnings?:Record<string,string[]>;missingCharacters?:string[];coverage?:NarrativePlan["youtubeCoverage"]};
       if (!Array.isArray(result.scenes) || result.scenes.length!==working.scenes.length ||
           result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
         throw new Error("Adaptação incompleta.");
       const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
-      if(common.productionPlatform==="youtube-create")plan={...plan,sceneWarnings:result.sceneWarnings||{},missingCharacters:result.missingCharacters||[]};
+      if(common.productionPlatform==="youtube-create")plan={...plan,sceneWarnings:result.sceneWarnings||{},missingCharacters:result.missingCharacters||[],...(dynamic?{youtubeCoverage:result.coverage}:{})};
       const {data,error} = await client.from("mv_story_projects").update({
         scenes,narrative_plan:plan,director_verified_snapshot:null,updated_at:new Date().toISOString(),
       }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
@@ -1532,7 +1544,7 @@ export function StoriesStudio() {
       const pending=scenes.find(s=>!s.setting.trim()||!s.action.trim());
       if(pending)selectWorkbenchScene(pending.number);
       if(ready(working)<=before)throw new Error("A adaptação não avançou nesta tentativa. As cenas válidas estão salvas. Geração interrompida para preservar a cota.");
-      if(pass<2){
+      if(pass<maxPasses-1){
         setSceneProgress("Cenas salvas · retomando automaticamente...");
         await new Promise(resolve=>setTimeout(resolve,2000));
       }
@@ -1541,9 +1553,10 @@ export function StoriesStudio() {
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
-    if (!user || ![6,8,12].includes(working.scenes.length) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||(working.narrative_plan?.productionPlatform==="google-flow" ? countStoryWords(s)>flowSpeechBudget(working.narrative_plan.flowDurationSeconds,s.dialogue.length) : countStoryWords(s)>22)||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
+    if (!user || !(working.narrative_plan?.productionPlatform==="youtube-create"&&working.narrative_plan.youtubeDynamic?validYoutubeCount(working.scenes.length):[6,8,12].includes(working.scenes.length)) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||(working.narrative_plan?.productionPlatform==="google-flow" ? countStoryWords(s)>flowSpeechBudget(working.narrative_plan.flowDurationSeconds,s.dialogue.length) : countStoryWords(s)>22)||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
       throw new Error("Roteiro ainda não verificado.");
     if(working.narrative_plan?.productionPlatform==="youtube-create") for(const scene of working.scenes) makeLocalYouTubeClipDrafts(working.characters,scene,working.character_style);
+    if(working.narrative_plan?.youtubeDynamic&&!working.narrative_plan.youtubeCoverage?.complete)throw new Error("Cobertura da história incompleta.");
     const snapshot = {scenes:working.scenes,characters:working.characters};
     const client = getSupabase(); if(!client) throw new Error("Supabase indisponível.");
     const {data,error} = await client.from("mv_story_projects").update({status:"approved",director_verified_snapshot:snapshot,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()})
@@ -1758,7 +1771,7 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) return;
     setBusy(true); setError(""); setMessage("");
     try {
-      if (![6,8,12].includes(project.scenes.length) || project.scenes.some(scene => !scene.action.trim() || !scene.setting.trim()))
+      if (!(project.narrative_plan?.productionPlatform==="youtube-create"&&project.narrative_plan.youtubeDynamic?validYoutubeCount(project.scenes.length):[6,8,12].includes(project.scenes.length)) || project.scenes.some(scene => !scene.action.trim() || !scene.setting.trim()))
         throw new Error("Aprove primeiro o roteiro completo com as " + project.scenes.length + " cenas.");
       // Build and validate all prompts BEFORE inserting anything into the database.
       const drafts = makeLocalPromptDrafts(platform, project.characters, project.scenes, project.character_style || "nao_definido");
@@ -2000,7 +2013,7 @@ export function StoriesStudio() {
       const dialogueIssue = invalidDialogueMessage(scene.number);
       if (dialogueIssue) return setError(dialogueIssue);
     }
-    if (![6,8,12].includes(working.scenes.length) || working.scenes.some((s, i) => s.number !== i + 1))
+    if (!(working.narrative_plan?.productionPlatform==="youtube-create"&&working.narrative_plan.youtubeDynamic?validYoutubeCount(working.scenes.length):[6,8,12].includes(working.scenes.length)) || working.scenes.some((s, i) => s.number !== i + 1))
       return setError("A numeração das cenas precisa estar correta.");
     if (approve && working.scenes.some(s => !s.action.trim() || !s.setting.trim()))
       return setError("Para aprovar o roteiro completo, todas as cenas precisam de ação e cenário.");
@@ -2073,8 +2086,18 @@ export function StoriesStudio() {
         await loadPlatformPrompts(platform);
         return;
       }
-      if (![6,8,12].includes(project.scenes.length) || project.scenes.some(s => !s.action?.trim() || !s.setting?.trim())) {
+      if (!(project.narrative_plan?.productionPlatform==="youtube-create"&&project.narrative_plan.youtubeDynamic?validYoutubeCount(project.scenes.length):[6,8,12].includes(project.scenes.length)) || project.scenes.some(s => !s.action?.trim() || !s.setting?.trim())) {
         throw new Error("Aprove primeiro um roteiro completo de " + project.scenes.length + " cenas.");
+      }
+      if(platform==="youtube-create"&&project.narrative_plan?.youtubeDynamic){
+        for(const scene of project.scenes.filter(s=>!existing.has(s.number))){
+          setSceneProgress("Gerando prompt da cena "+scene.number+"/"+project.scenes.length);
+          const result=await invokeStory("prompt_scene",{platform,sceneNumber:scene.number,scene,characters:project.characters,characterStyle:project.character_style}) as {prompt:Prompt};
+          const p=result.prompt;if(!p||p.scene!==scene.number||p.platform!==platform||!p.text?.trim()||countStoryPromptCharacters(p.text)>900)throw new Error("Prompt inválido da cena "+scene.number);
+          const {error}=await client.from("mv_story_prompts").upsert({user_id:user.id,project_id:project.id,scene_number:scene.number,platform,prompt:p.text},{onConflict:"project_id,scene_number,platform",ignoreDuplicates:true});
+          if(error)throw new Error("Não foi possível salvar o prompt da cena "+scene.number);
+        }
+        await loadPlatformPrompts(platform);setStage("prompts");setMessage("Prompts pendentes salvos. Anteriores preservados.");return;
       }
       setSceneProgress("Gerando " + project.scenes.length + " prompts de " + platform + " em uma solicitação...");
       const result = await invokeStory("prompts", {
@@ -2315,12 +2338,12 @@ export function StoriesStudio() {
     </section>
     <section hidden={stage !== "temas"}>
       <label className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium">
-        Cenas por novo roteiro
+        {productionPlatform==="youtube-create"?"Duração desejada da história (cenas automáticas)":"Cenas por novo roteiro"}
         <select className={field + " !w-auto"} value={sceneCount} disabled={busy}
           onChange={e => setSceneCount(Number(e.target.value) as 6 | 8 | 12)} aria-label="Quantidade de cenas do novo roteiro">
-          <option value={6}>6 cenas · 60 segundos</option>
-          <option value={8}>8 cenas · 80 segundos</option>
-          <option value={12}>12 cenas · 120 segundos</option>
+          <option value={6}>{productionPlatform==="youtube-create"?"60 segundos (meta literária)":"6 cenas · 60 segundos"}</option>
+          <option value={8}>{productionPlatform==="youtube-create"?"80 segundos (meta literária)":"8 cenas · 80 segundos"}</option>
+          <option value={12}>{productionPlatform==="youtube-create"?"120 segundos (meta literária)":"12 cenas · 120 segundos"}</option>
         </select>
       </label>
       <div className={(storyMode === "theme" ? "flex" : "hidden")+" mb-3 flex-wrap items-end gap-2 rounded-xl border border-border bg-surface p-3"}>

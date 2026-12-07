@@ -1,3 +1,4 @@
+import { directDynamicYoutube } from "../youtube_create/yt_direcao_dinamica.ts";
 import { ytPromptScene, ytPrompts } from "../youtube_create/yt_prompt.ts";
 import { dreamPromptScene, dreamPrompts } from "../dreamina/dream_prompt.ts";
 import type { PromptSceneInput, PromptBatchInput } from "./prompt-context.ts";
@@ -20,7 +21,7 @@ import { directYoutube } from "../youtube_create/yt_diretor.ts";
 // Untagged projects use the original cinematic adaptation.
 export function directStory(input: AdaptationInput) {
   const {body} = input;
-  if(body.productionPlatform==="youtube-create") return directYoutube(input);
+  if(body.productionPlatform==="youtube-create") return body.youtubeDynamic===true?directDynamicYoutube(input):directYoutube(input);
   if (body.productionPlatform === "dreamina") return directDreamina(input);
   return body.productionPlatform === "google-flow" ? directFlow(input) : directDreamina(input);
 }

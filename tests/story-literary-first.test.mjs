@@ -74,4 +74,4 @@ test("partial adaptation keeps accepted scenes and resumes only gaps",()=>{
   assert.match(ui,/Próximo vídeo pendente/);
 });
 
-test("automatic continuation persists progress before retry and stops on stagnation",()=>{const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];assert.match(fn,/pass<3/);assert.match(fn,/ready\(working\)<=before/);assert.match(fn,/stopSceneQueue.current/);assert.ok(fn.indexOf("setProject(working)")<fn.indexOf("retomando automaticamente"));});
+test("automatic continuation persists progress before retry and stops on stagnation",()=>{const fn=ui.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];assert.match(fn,/pass<maxPasses/);assert.match(fn,/Math.ceil\(totalScenes\/YOUTUBE_BLOCK_SIZE\)\+2/);assert.match(fn,/ready\(working\)<=before/);assert.match(fn,/stopSceneQueue.current/);assert.ok(fn.indexOf("setProject(working)")<fn.indexOf("retomando automaticamente"));});

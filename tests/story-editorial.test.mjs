@@ -89,7 +89,7 @@ test("Roteiro reuses a project only when production platform and saved character
   assert.match(handler, /\.limit\(1\)\.maybeSingle\(\)/);
   assert.match(handler, /if \(lookupError\) throw new Error/);
   assert.match(handler, /await openProject\(existing as Project\)/);
-  assert.match(handler, /const castUnchanged = \(existing as Project\)\.narrative_plan\?\.productionPlatform === productionPlatform && \(existing as Project\)\.scenes\.length === sceneCount && previousCast[.]length === selectedCharacters[.]length/);
+  assert.match(handler, /const castUnchanged = \(existing as Project\)\.narrative_plan\?\.productionPlatform === productionPlatform/);assert.match(handler,/literaryTargetScenes===sceneCount/);
   assert.match(handler, /previousCast\[i\]\?[.]referenceImagePath === ch[.]referenceImagePath/);
   assert.match(handler, /if \(castUnchanged\)/);
   assert.ok(handler.indexOf("if (!createNewVersion)") < handler.indexOf(".insert({"), "The saved-project lookup must precede insert");

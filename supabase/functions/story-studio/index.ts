@@ -1,3 +1,4 @@
+import { validYoutubeCount } from "./youtube_create/yt_dinamico.ts";
 import { normalizeCharacterProfile } from "./shared/character-profile.ts";
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
 import { directStory, storyInstructions, storyClipSeconds, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
@@ -383,7 +384,7 @@ Deno.serve(async (request) => {
       const title = clean(body.title, 220), source = clean(body.source, 12000);
       const totalScenes = Number(body.totalScenes);
       const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
-      if (title.length < 3 || !source || ![6,8,12].includes(totalScenes) ||
+      if (title.length < 3 || !source || !(body.action==="adapt_story"&&body.productionPlatform==="youtube-create"&&body.youtubeDynamic===true?validYoutubeCount(totalScenes):[6,8,12].includes(totalScenes)) ||
           !rawCharacters.length) return json({error:"invalid_script_input"},400,origin);
       const characters = rawCharacters.map(item => {
         if (!record(item)) throw new Error("character_invalid");
@@ -588,7 +589,7 @@ Deno.serve(async (request) => {
       if (platform !== "youtube-create" && platform !== "google-flow" && platform !== "dreamina")
         return json({ error: "invalid_platform" }, 400, origin);
       const sceneNumber = Number(body.sceneNumber);
-      if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 12)
+      if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > (platform==="youtube-create"?60:12))
         return json({ error: "prompts_invalid" }, 400, origin);
       const characters = Array.isArray(body.characters) ? body.characters : [];
       if (characters.length < 1) throw new Error("character_incomplete");
@@ -628,7 +629,7 @@ Deno.serve(async (request) => {
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_error";
-    const acceptable = new Set(["character_visual_unverified","prompt_dialogue_mismatch","story_providers_exhausted","story_provider_request_failed","story_provider_invalid_response","story_provider_output_truncated","director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
+    const acceptable = new Set(["youtube_scene_budget_exceeded","character_visual_unverified","prompt_dialogue_mismatch","story_providers_exhausted","story_provider_request_failed","story_provider_invalid_response","story_provider_output_truncated","director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
     return json({ error: acceptable.has(code) ? code : "generation_failed" }, code === "gemini_not_configured" || code === "gemini_service_unavailable" || code === "gemini_timeout" ? 503 : 502, origin);
   }
 });
