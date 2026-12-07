@@ -110,15 +110,15 @@ import { generatePlannedLiteraryStory, validateLiteraryPlan } from "../supabase/
 const literaryInput={title:"Visita",source:"Charlote apresenta Jubileu ao pai Galeto.",genre:"comedia",characters:[{name:"Charlote"},{name:"Galeto"},{name:"Jubileu"}],durationSeconds:80};
 const literaryPlan={genre:"comedia",premise:"Visita à família",conflict:"Pai desconfiado",cast:[{name:"Charlote",role:"filha",motivation:"aprovação"},{name:"Galeto",role:"pai",motivation:"proteger filha"},{name:"Jubileu",role:"namorado",motivation:"boa impressão"}],events:[{cause:"visita",event:"apresentação",effect:"pergunta"},{cause:"pergunta",event:"resposta",effect:"pai percebe sinceridade"},{cause:"sinceridade",event:"aceitação",effect:"família celebra"}],ending:"Pai aceita a visita."};
 test("literary planning is explicit, bounded, and never leaks into story output",async()=>{
- const calls=[];const story="Charlote: Pai, este é Jubileu.\nGaleto: Seja bem-vindo.\nJubileu: Obrigado.";
- const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens,schema)=>{calls.push({role,payload,maxTokens,schema});return role==="literary-plan"?literaryPlan:{story};},literaryInput,originalStoryInstructions(8));
- assert.deepEqual(result,{story});assert.deepEqual(calls.map(c=>c.role),["literary-plan","literary-write"]);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3000);assert.deepEqual(calls[1].payload.plot,literaryPlan);assert.equal(calls[1].payload.source,literaryInput.source);
+ const calls=[];const story="Galeto estava sentado na varanda da casa.\nCharlote: Pai, este é Jubileu.\nGaleto se levantou e estendeu a mão.\nGaleto: Seja bem-vindo.\nJubileu: Obrigado.\nOs três entraram juntos para tomar café.";
+ const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens,schema)=>{calls.push({role,payload,maxTokens,schema});return role==="literary-plan"?literaryPlan:role==="review"?{approved:true,issues:[]}:{story};},literaryInput,originalStoryInstructions(8));
+ assert.deepEqual(result,{story});assert.deepEqual(calls.map(c=>c.role),["literary-plan","literary-write","review"]);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3650);assert.deepEqual(calls[1].payload.plot,literaryPlan);assert.equal(calls[1].payload.source,literaryInput.source);
 });
-test("invalid plans are not passed to writer; ambiguous speaker labels preserve the story",async()=>{
+test("invalid plans are excluded and dialogue-only drafts are repaired",async()=>{
  assert.equal(validateLiteraryPlan({...literaryPlan,cast:literaryPlan.cast.map(c=>({...c,name:"Outro"}))},literaryInput.characters.map(c=>c.name)),false);
- const calls=[];const story="Charlote: Oi.\nOutro: Olá.";
- const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens)=>{calls.push({role,payload,maxTokens});return role==="literary-plan"?{...literaryPlan,events:[]}:{story};},literaryInput,originalStoryInstructions(8));
- assert.equal(calls.length,2);assert.equal(calls[1].payload.plot,null);assert.match(calls[1].payload.planningNote,/contexto original/);assert.equal(result.story,story);assert.equal(calls.reduce((n,c)=>n+c.maxTokens,0),3000);
+ const calls=[];const fixed="Galeto esperava na varanda da casa.\nCharlote: Pai, este é Jubileu.\nGaleto sorriu e apertou a mão dele.\nGaleto: Seja bem-vindo.\nJubileu agradeceu e entrou com Charlote.";
+ const result=await generatePlannedLiteraryStory(async(role,instruction,payload,maxTokens)=>{calls.push({role,payload,maxTokens});if(role==="literary-plan")return {...literaryPlan,events:[]};if(role==="review")return {approved:true,issues:[]};return {story:payload.auditIssues?fixed:"Charlote: Oi.\nOutro: Olá."};},literaryInput,originalStoryInstructions(8));
+ assert.equal(calls[1].payload.plot,null);assert.match(calls[1].payload.planningNote,/contexto original/);assert.ok(calls[2].payload.auditIssues.length);assert.equal(result.story,fixed);assert.equal(calls.length,4);
 });
 test("new literary stages use low planning, medium writing and no extra inference after a consumed attempt",async()=>{
  const calls=[];const deps={env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push(JSON.parse(init.body));return success();}};
@@ -137,5 +137,7 @@ test("literary name normalization fixes casing accents and markdown without chan
 test("valid plans accept harmless capitalization and normalize before writing",async()=>{
  const altered={...literaryPlan,cast:literaryPlan.cast.map(c=>({...c,name:c.name.toUpperCase()}))};
  assert.equal(validateLiteraryPlan(altered,literaryInput.characters.map(c=>c.name)),true);
- const r=await generatePlannedLiteraryStory(async(role,instruction,payload)=>{if(role==="literary-plan")return altered;assert.deepEqual(payload.plot.cast,literaryPlan.cast);return {story:"CHARLOTE: Pai, este é Jubileu."};},literaryInput,originalStoryInstructions(8));assert.equal(r.story,"Charlote: Pai, este é Jubileu.");
+ const r=await generatePlannedLiteraryStory(async(role,instruction,payload)=>{if(role==="literary-plan")return altered;if(role==="review")return {approved:true,issues:[]};assert.deepEqual(payload.plot.cast,literaryPlan.cast);return {story:"Galeto estava sentado perto da porta.\nCHARLOTE: Pai, este é Jubileu.\nGaleto recebeu os dois com um sorriso."};},literaryInput,originalStoryInstructions(8));assert.equal(r.story,"Galeto estava sentado perto da porta.\nCharlote: Pai, este é Jubileu.\nGaleto recebeu os dois com um sorriso.");
 });
+
+test("literary semantic audit repairs omissions and blocks a second rejection",async()=>{const story="Galeto estava sentado na varanda da casa.\nCharlote: Pai, este é Jubileu.\nGaleto recebeu os dois com um sorriso.";let writes=0,reviews=0;await assert.rejects(generatePlannedLiteraryStory(async(role)=>{if(role==="literary-plan")return literaryPlan;if(role==="review"){reviews++;return {approved:false,issues:["A apresentação não ocorreu no ambiente solicitado."]};}writes++;return {story};},literaryInput,originalStoryInstructions(8)),/script_invalid/);assert.equal(writes,2);assert.equal(reviews,2);});

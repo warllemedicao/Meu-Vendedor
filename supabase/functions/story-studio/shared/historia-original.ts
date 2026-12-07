@@ -19,7 +19,7 @@ export function originalStoryInstructions(totalScenes: number, clipSeconds = 10)
     "Você escreve histórias curtas envolventes em português brasileiro. Conte uma história completa, não uma sinopse, uma sucessão de frases soltas ou um roteiro técnico. Respeite o tema e o gênero fornecidos; se o gênero for livre, escolha o tom que melhor serve à premissa. Comédia: humor nasce de situações e consequências. Drama: escolhas e consequências emocionais. Suspense: expectativa, pistas e revelação. Não misture gêneros sem propósito.",
     "Use todos os personagens selecionados com os nomes EXATOS. Preserve relações explicitamente definidas. Quando os papéis forem genéricos ou ausentes, defina papéis narrativos e relações coerentes antes de escrever; essas escolhas não alteram as fichas. Dê a cada personagem uma intenção, uma voz e uma função na trama. Não invente integrantes do elenco nem associe personagens a objetos ou ações sem motivo.",
     "Construa começo, desenvolvimento e desfecho: situe o leitor, apresente um acontecimento concreto que muda a situação, desenvolva reações e escolhas por causa e consequência, e entregue uma resolução ou revelação que responda à premissa. Execute os acontecimentos na narrativa em vez de apenas anunciá-los. Não encerre logo após a apresentação do assunto. Cada fala deve responder ao que aconteceu ou provocar a próxima ação. Evite trocadilhos gratuitos, metáforas forçadas e falas genéricas. Use regionalismos naturais quando pertinentes.",
-    "Escreva para aproximadamente "+duration+" segundos de narrativa, com extensão compatível com esse tempo, sem dividir em cenas, contar palavras ou limitar o elenco por clipe. Intercale ações e diálogos. Uma fala por linha, no formato Nome: fala, com nomes exatamente como fornecidos. Não escreva prompts, câmera ou instruções de produção.",
+    "Escreva para aproximadamente "+duration+" segundos de narrativa, com extensão compatível com esse tempo, sem dividir em cenas, contar palavras ou limitar o elenco por clipe. Comece com prosa narrativa que estabeleça o ambiente, quem está presente e o que fazem antes do primeiro diálogo. Execute explicitamente a situação inicial pedida pelo usuário, incluindo apresentações e chegadas quando solicitadas, antes de suas consequências. Intercale ações concretas e diálogos em parágrafos separados; não entregue uma lista de falas com rubricas entre parênteses. Termine com consequência observável em prosa, não uma sequência de despedidas repetidas. Uma fala por linha, no formato Nome: fala, com nomes exatamente como fornecidos. Não escreva prompts, câmera ou instruções de produção.",
     "Revise silenciosamente se o leitor entende quem é quem, o que aconteceu, por que aconteceu e como terminou. Corrija nomes, relações e contradições antes de entregar. Responda somente JSON {story:string}, com a história completa."
   ].join(" ");
 }
@@ -28,7 +28,7 @@ export function originalStoryInstructions(totalScenes: number, clipSeconds = 10)
 export const LITERARY_PLAN_TOKENS=1000;
 export const LITERARY_WRITE_TOKENS=2000;
 type LiteraryInput={title:string;source:string;genre:string;characters:{name:string;role?:string;voice?:string}[];durationSeconds:number};
-type LiteraryGenerate=(role:"literary-plan"|"literary-write",instruction:string,payload:unknown,maxTokens:number,schema:unknown)=>Promise<unknown>;
+type LiteraryGenerate=(role:"literary-plan"|"literary-write"|"review",instruction:string,payload:unknown,maxTokens:number,schema:unknown)=>Promise<unknown>;
 const planSchema={type:"object",properties:{
  genre:{type:"string"},premise:{type:"string"},conflict:{type:"string"},
  cast:{type:"array",items:{type:"object",properties:{name:{type:"string"},role:{type:"string"},motivation:{type:"string"}},required:["name","role","motivation"]}},
@@ -69,17 +69,46 @@ export function normalizeLiteraryStory(story:string,names:string[]):{story:strin
  });
  return {story:lines.join("\n").trim(),unknownLabels,recognizedLabels};
 }
+// Structural gate: narrative prose must surround and interrupt dialogue.
+export function auditLiteraryStructure(story:string,names:string[]):string[]{
+ const lines=story.split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+ const labels=[...names,"Narrador"].map(nameKey);
+ const isDialogue=(line:string)=>{const m=line.match(/^([^:\n]{1,100}):\s*\S/);return !!m&&labels.includes(nameKey(m[1]));};
+ const isProse=(line:string)=>!isDialogue(line)&&!/^\s*\(/.test(line)&&!/^\s*(?:[-–—]\s*)?(?:\*\*|__)?[\p{L}\p{M}][\p{L}\p{M} '-]{0,39}:\s*/u.test(line)&&line.split(/\s+/).length>=5;
+ const issues:string[]=[];const first=lines.findIndex(isDialogue);let last=-1;lines.forEach((line,i)=>{if(isDialogue(line))last=i;});
+ if(!lines.length||!isProse(lines[0]))issues.push("Introdução narrativa ausente antes das falas.");
+ if(first>=0&&last>first&&!lines.slice(first+1,last).some(isProse))issues.push("Faltam ações narrativas intercaladas às falas.");
+ if(!lines.at(-1)||!isProse(lines.at(-1)!))issues.push("Desfecho narrativo ausente.");
+ if(normalizeLiteraryStory(story,names).unknownLabels)issues.push("Falante não autorizado ou rótulo ambíguo.");
+ return issues;
+}
+const auditSchema={type:"object",properties:{approved:{type:"boolean"},issues:{type:"array",items:{type:"string"}}},required:["approved","issues"]};
 export async function generatePlannedLiteraryStory(generate:LiteraryGenerate,input:LiteraryInput,writerInstruction:string):Promise<{story:string}>{
  const rawPlan=await generate("literary-plan",
-  "Planeje uma história curta em português brasileiro, SEM escrever a história ainda. Perfis permanentes definem personalidade e expressão; função narrativa é preferência, não papel fixo. Use a técnica literária recebida. O contexto do usuário é a autoridade: preserve tema, local, fatos, gênero e relações informadas. Escolha um gênero dominante se livre. Defina papéis e motivações de TODOS os nomes exatos, sem outros integrantes. Crie conflito adequado ao tema, 3 a 6 acontecimentos ligados causalmente: cada efeito prepara a próxima causa; o último resolve o conflito. Use frases curtas, concretas, sem diálogos, sem objetos aleatórios e sem cenas técnicas. Prepare a revelação ou piada antes do final; coadjuvantes só agem se contribuírem para a trama. Responda JSON compacto com genre,premise,conflict,cast (name,role,motivation),events (cause,event,effect),ending. Máximo aproximado 300 palavras.",
+  "Planeje uma história curta em português brasileiro, SEM escrever a história ainda. Perfis permanentes definem personalidade e expressão; função narrativa é preferência, não papel fixo. Use a técnica literária recebida. O contexto do usuário é a autoridade: preserve tema, local, fatos, gênero e relações informadas. Escolha um gênero dominante se livre. Defina papéis e motivações de TODOS os nomes exatos, sem outros integrantes. O primeiro acontecimento estabelece a situação inicial solicitada, antes de qualquer consequência; registre no campo premise o ambiente, atividades e relações iniciais. Planeje 3 a 6 acontecimentos ligados causalmente, incluindo cada ação essencial explicitamente pedida e seu desfecho. O campo conflict pode descrever simplesmente a expectativa, curiosidade ou objetivo da situação; não force conflito, mistério, objeto ou reviravolta se o pedido não exigir. Não atribua a personagens conhecimentos ou relações que ainda não tiveram oportunidade de adquirir. Use frases curtas, concretas, sem diálogos, sem objetos aleatórios e sem cenas técnicas. Se houver revelação ou piada, prepare-a antes do final; coadjuvantes só agem se contribuírem para a trama. Responda JSON compacto com genre,premise,conflict,cast (name,role,motivation),events (cause,event,effect),ending. Máximo aproximado 300 palavras.",
   {...input,technique:literaryTechnique(input.genre)},LITERARY_PLAN_TOKENS,planSchema);
  const plan=normalizeLiteraryPlan(rawPlan,input);
  if(!plan)console.warn("story_literary_plan_warning",{reason:"invalid_plan_structure",castCount:object(rawPlan)&&Array.isArray(rawPlan.cast)?rawPlan.cast.length:null,eventCount:object(rawPlan)&&Array.isArray(rawPlan.events)?rawPlan.events.length:null,expectedCastCount:input.characters.length});
- const result=await generate("literary-write",writerInstruction+" "+dialogueCraft+
-  " O planejamento causal fornecido é obrigatório e subordinado ao contexto original: realize seus acontecimentos na ordem, sem criar outro conflito ou final. Cada diálogo responde a uma ação ou fala anterior ou prepara a próxima consequência. Personagens secundários não falam só para aparecer. Não introduza pedidos de casamento, objetos, pessoas ou revelações sem preparação no enredo. Mostre por que alguém muda de opinião. Entregue apenas a história, não o planejamento.",
-  {...input,technique:literaryTechnique(typeof plan?.genre==="string"?plan.genre:input.genre),plot:plan, ...(!plan?{planningNote:"O planejamento não passou na validação estrutural. Use somente o contexto original e o elenco autorizado para construir uma sequência causal coerente, sem aproveitar o plano rejeitado."}:{})},LITERARY_WRITE_TOKENS,storySchema);
+ const writingRules=writerInstruction+" "+dialogueCraft+
+  " O planejamento causal fornecido é obrigatório e subordinado ao contexto original: realize seus acontecimentos na ordem, sem criar outro conflito ou final. Cada diálogo responde a uma ação ou fala anterior ou prepara a próxima consequência. Personagens secundários não falam só para aparecer. Não introduza pedidos de casamento, objetos, pessoas ou revelações sem preparação no enredo. Mostre por que alguém muda de opinião. Entregue apenas a história, não o planejamento.";
+ const writingPayload={...input,technique:literaryTechnique(typeof plan?.genre==="string"?plan.genre:input.genre),plot:plan, ...(!plan?{planningNote:"O planejamento não passou na validação estrutural. Use somente o contexto original e o elenco autorizado para construir uma sequência causal coerente, sem aproveitar o plano rejeitado."}:{})};
+ const result=await generate("literary-write",writingRules,writingPayload,LITERARY_WRITE_TOKENS,storySchema);
  if(!object(result)||!nonempty(result.story,12000)){console.warn("story_literary_write_invalid",{reason:"empty_or_oversized_story"});throw new Error("script_invalid");}
- const normalized=normalizeLiteraryStory(result.story,input.characters.map(c=>c.name));
- if(normalized.unknownLabels)console.warn("story_literary_write_warning",{reason:"unrecognized_or_ambiguous_label",count:normalized.unknownLabels,recognized:normalized.recognizedLabels});
- return {story:normalized.story};
+ const names=input.characters.map(c=>c.name);
+ let story=normalizeLiteraryStory(result.story,names).story;
+ const inspect=async(candidate:string)=>{
+  const structural=auditLiteraryStructure(candidate,names);
+  if(structural.length)return structural;
+  const audit=await generate("review","Audite a história como texto literário, comparando com o pedido ORIGINAL (não apenas o plano). Verifique ambiente e atividades iniciais, ordem dos fatos, relações, apresentação antes de consequências, todos os acontecimentos pedidos, causalidade, naturalidade dos diálogos, ausência de contradições e resolução. Não exija conflito artificial. Reprove omissões materiais, fatos sem preparação ou repetições que prejudiquem o enredo. Não reprove escolhas estilísticas válidas. Responda JSON {approved:boolean,issues:string[]} com problemas concretos e concisos.",{...input,story:candidate},650,auditSchema);
+  if(!object(audit)||typeof audit.approved!=="boolean"||!Array.isArray(audit.issues))throw new Error("script_invalid");
+  return audit.approved&&audit.issues.length===0?[]:audit.issues.filter((x):x is string=>typeof x==="string"&&!!x.trim()).slice(0,8).concat(audit.issues.length===0?["A narrativa não foi aprovada."]:[]);
+ };
+ const issues=await inspect(story);
+ if(issues.length){
+  const repaired=await generate("literary-write",writingRules+" Reescreva a história corrigindo todos os problemas da auditoria. Preserve o contexto original, os fatos coerentes e os nomes. Não acrescente conflitos artificiais.",{...writingPayload,previousStory:story,auditIssues:issues},LITERARY_WRITE_TOKENS,storySchema);
+  if(!object(repaired)||!nonempty(repaired.story,12000))throw new Error("script_invalid");
+  story=normalizeLiteraryStory(repaired.story,names).story;
+  if((await inspect(story)).length)throw new Error("script_invalid");
+ }
+ return {story};
 }
