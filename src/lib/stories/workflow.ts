@@ -182,8 +182,7 @@ export function makeLocalYouTubeClipDrafts(
     !cast.some(ch => ch.name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
     throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
 
-  // YouTube Create uses attached images as the ONLY character appearance reference.
-  // Do not read visual, role, legacy voice, or image-generation descriptions here. Only structured vocal profiles apply.
+  // Use the saved compact visual identity and ordered references, not full image-generation descriptions.
   const orderedCast = scene.characters.map(name => cast.find(ch =>
     ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
   const hasIdentity=orderedCast.some(ch=>normalizeCharacterProfile(ch.profile).visualIdentity);
@@ -202,7 +201,7 @@ export function makeLocalYouTubeClipDrafts(
   // A single prompt always includes every dialogue turn, in the exact source order.
   // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
   const variants = [
-    (frame + imageReferences + " Keep each character\u0027s appearance consistent with their attached image. " +
+    (frame + imageReferences + " " +
       "Action: " + actions + "." +
       (dialogue ? " " + "Dialogue: " + dialogue : ""))
       .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
@@ -210,7 +209,7 @@ export function makeLocalYouTubeClipDrafts(
   const vocal=voiceover?"":voiceDirections(scene.dialogue,orderedCast);
   const candidates=vocal?variants.map(v=>v+" "+vocal):variants;
   let text = pickStoryCandidate("youtube-create", scene, candidates);
-  if(hasIdentity){const extras=["Keep exact reference heads, bodies, clothing and proportions. No identity swaps.",...(orderedCast.length>1?["Keep identities distinct as characters move; follow the approved blocking."]:[]),...(dialogue?["Only the current speaker moves their mouth; others react silently."]:[]), "Show approved body movement and object interactions, not just hand gestures."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
+  if(hasIdentity){const extras=[...(dialogue&&orderedCast.length>1?["The speaker talks while the others listen and react naturally."]:[]),"Natural body movement and interaction with the setting."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
   return [{
     scene: scene.number, platform: "youtube-create", text,
     notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
