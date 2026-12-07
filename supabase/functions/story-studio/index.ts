@@ -335,15 +335,15 @@ Deno.serve(async (request) => {
             headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text:
-                "Analise SOMENTE a imagem enviada. Descreva fielmente o personagem visível em português brasileiro: forma, cores, rosto, roupas, acessórios, traços e estilo artístico. Não invente itens ocultos, profissão, nome ou fala; quando não souber, omita. O nome definido pelo usuário é definitivo. Devolva JSON com visual (descrição objetiva <= 1000 caracteres), imagePrompt (prompt de consistência visual <= 1100 caracteres) e role (uma função genérica curta, sem adivinhar profissão)." }] },
+                "Analise SOMENTE a imagem enviada. Descreva fielmente o personagem visível em português brasileiro: forma, cores, rosto, roupas, acessórios, traços e estilo artístico. Não invente itens ocultos, profissão, nome ou fala; quando não souber, omita. O nome definido pelo usuário é definitivo. Devolva JSON com visual (descrição objetiva <= 1000 caracteres), imagePrompt (prompt de consistência visual <= 1100 caracteres) e role (uma função genérica curta, sem adivinhar profissão), além de visualIdentity (em inglês, até 100 caracteres, espécie/cabeça, proporção adulta se visível, roupa e traços distintivos; sem cenário, nome ou características inventadas)." }] },
               contents: [{ role: "user", parts: [
                 { text: "Nome autorizado: " + name + ". Identifique apenas características visíveis da referência." },
                 { inlineData: { mimeType, data: imageData } },
               ] }],
               generationConfig: { responseMimeType: "application/json", temperature: 0.1, maxOutputTokens: 800,
                 responseSchema: { type: "object",
-                  properties: { visual: { type: "string" }, imagePrompt: { type: "string" }, role: { type: "string" } },
-                  required: ["visual","imagePrompt","role"] },
+                  properties: { visual: { type: "string" }, imagePrompt: { type: "string" }, role: { type: "string" }, visualIdentity:{type:"string"} },
+                  required: ["visual","imagePrompt","role","visualIdentity"] },
               },
             }),
           });
@@ -363,7 +363,7 @@ Deno.serve(async (request) => {
         if (!record(result) || !clean(result.visual, 1100) || !clean(result.imagePrompt, 1200))
           throw new Error("image_analysis_failed");
         return json({ visual: clean(result.visual, 1100), imagePrompt: clean(result.imagePrompt, 1200),
-          role: clean(result.role, 180) || "Personagem da história" }, 200, origin);
+          visualIdentity:clean(result.visualIdentity,100), role: clean(result.role, 180) || "Personagem da história" }, 200, origin);
       } catch (error) {
         if (controller.signal.aborted) throw new Error("gemini_timeout");
         throw error;

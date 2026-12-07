@@ -12,12 +12,12 @@ export const voiceOptions={
  tone:{"Brincalhão":"playful","Autoritário":"authoritative","Alegre":"cheerful","Maternal":"maternal","Calmo":"calm","Tímido":"shy","Rústico":"rustic","Gentil":"gentle","Misterioso":"mysterious","Jovial":"youthful","Sarcástico":"sarcastic"}
 } as const;
 export type VoiceKey=keyof typeof voiceOptions;
-export type CharacterProfile={personality:string[];expression:string;narrative:string;notes:string;voice:Record<VoiceKey,string>};
+export type CharacterProfile={visualIdentity?:string;personality:string[];expression:string;narrative:string;notes:string;voice:Record<VoiceKey,string>};
 const object=(x:unknown):Record<string,unknown>=>x&&typeof x==="object"&&!Array.isArray(x)?x as Record<string,unknown>:{};
 const allowed=(value:unknown,options:readonly string[])=>typeof value==="string"&&options.includes(value)?value:"";
 export function normalizeCharacterProfile(value:unknown):CharacterProfile{
  const p=object(value),v=object(p.voice);
- return {personality:Array.isArray(p.personality)?[...new Set(p.personality.filter((x):x is string=>typeof x==="string"&&personalityOptions.includes(x)))].slice(0,6):[],expression:allowed(p.expression,expressionOptions),narrative:allowed(p.narrative,narrativeOptions),notes:typeof p.notes==="string"?p.notes.trim().slice(0,300):"",voice:Object.fromEntries(Object.keys(voiceOptions).map(k=>[k,allowed(v[k],Object.keys(voiceOptions[k as VoiceKey]))])) as Record<VoiceKey,string>};
+ return {...(typeof p.visualIdentity==="string"&&p.visualIdentity.trim()?{visualIdentity:p.visualIdentity.trim().replace(/\s+/g," ").slice(0,100)}:{}),personality:Array.isArray(p.personality)?[...new Set(p.personality.filter((x):x is string=>typeof x==="string"&&personalityOptions.includes(x)))].slice(0,6):[],expression:allowed(p.expression,expressionOptions),narrative:allowed(p.narrative,narrativeOptions),notes:typeof p.notes==="string"?p.notes.trim().slice(0,300):"",voice:Object.fromEntries(Object.keys(voiceOptions).map(k=>[k,allowed(v[k],Object.keys(voiceOptions[k as VoiceKey]))])) as Record<VoiceKey,string>};
 }
 export function profileVoice(value:unknown,english=false):string{
  const p=normalizeCharacterProfile(value);

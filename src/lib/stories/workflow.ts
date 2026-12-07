@@ -1,4 +1,4 @@
-import { voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile.ts";
+import { normalizeCharacterProfile, voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile.ts";
 import { compileFlowPrompt } from "../../../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [
@@ -79,7 +79,7 @@ export const PLATFORM_GUIDES: Record<StoryPlatform, {
   workflow: string; reminder: string;
 }> = {
   "youtube-create": {
-    name: "YouTube Create", targetChars: 850, absoluteChars: 900,
+    name: "YouTube Create", targetChars: 890, absoluteChars: 900,
     duration: "Até 10 segundos, conforme disponibilidade no aplicativo",
     workflow: "Gere uma microação por clipe. Configure proporção e iluminação no YouTube Create e anexe referências manualmente.",
     reminder: "900 caracteres confirmados pelo YouTube; contamos unidades UTF-16 sem presumir normalização. Vídeos aceitam vários idiomas; imagens Nano Banana exigem inglês ou hindi.",
@@ -186,8 +186,9 @@ export function makeLocalYouTubeClipDrafts(
   // Do not read visual, role, legacy voice, or image-generation descriptions here. Only structured vocal profiles apply.
   const orderedCast = scene.characters.map(name => cast.find(ch =>
     ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
+  const hasIdentity=orderedCast.some(ch=>normalizeCharacterProfile(ch.profile).visualIdentity);
   const imageReferences = "References: " + orderedCast.map((character, index) =>
-    "Image " + (index + 1) + " = " + character.name
+    "Image " + (index + 1) + " = " + character.name + (normalizeCharacterProfile(character.profile).visualIdentity?", "+normalizeCharacterProfile(character.profile).visualIdentity:"")
   ).join("; ") + ".";
   // Preserve the full approved action. Cutting at the first sentence can change the story.
   const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
@@ -195,7 +196,7 @@ export function makeLocalYouTubeClipDrafts(
   const voiceover = options.youtubeAudio === "voiceover";
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const frame = "3D animation. Steady medium shot. Setting: " + setting + ". ";
+  const frame = (hasIdentity?"Fixed medium-wide shot. Setting: ":"3D animation. Steady medium shot. Setting: ") + setting + ". ";
   const dialogue = voiceover ? "" : scene.dialogue.map(line =>
     line.speaker + ' (' + "Brazilian Portuguese" + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
@@ -208,7 +209,8 @@ export function makeLocalYouTubeClipDrafts(
   ];
   const vocal=voiceover?"":voiceDirections(scene.dialogue,orderedCast);
   const candidates=vocal?variants.map(v=>v+" "+vocal):variants;
-  const text = pickStoryCandidate("youtube-create", scene, candidates);
+  let text = pickStoryCandidate("youtube-create", scene, candidates);
+  if(hasIdentity){const extras=["Keep exact reference heads, bodies, clothing and proportions. No identity swaps.",...(orderedCast.length>1?["Keep characters spatially distinct and preserve their positions."]:[]),...(dialogue?["Only the current speaker moves their mouth; others react silently."]:[]), "Natural gestures, stable anatomy and consistent ambient light."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
   return [{
     scene: scene.number, platform: "youtube-create", text,
     notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +

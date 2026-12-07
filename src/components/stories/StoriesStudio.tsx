@@ -276,14 +276,16 @@ export function StoriesStudio() {
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
     const character = project.characters[characterIndex];
     if (!character) throw new Error("Personagem não encontrado.");
+    let visualIdentity:string|undefined;
+    try{visualIdentity=await analyzeLibraryVisual({id:"",user_id:user.id,name:libraryName||character.name,description:"",voice:"",image_prompt:"",storage_path:storagePath});}catch(e){console.warn("story_visual_identity_pending",e);}
     const characters = project.characters.map((entry, i) =>
-      i === characterIndex ? { ...entry, referenceImagePath: storagePath, referenceImagePrompt: prompt.trim().slice(0,1200) } : entry);
+      i === characterIndex ? { ...entry, profile:normalizeCharacterProfile({...entry.profile,visualIdentity}), referenceImagePath: storagePath, referenceImagePrompt: prompt.trim().slice(0,1200) } : entry);
     const name = (libraryName || character.name).trim();
     if (!name || name.length > 100) throw new Error("Informe um nome de até 100 caracteres para a imagem.");
     // New image uploads must not overwrite an existing library record with the same name.
     const { error: libraryError } = await client.from("mv_story_characters").insert({
       user_id: user.id, name, description: character.visual, voice: character.voice,
-      image_prompt: prompt.trim().slice(0,1600), storage_path: storagePath,
+      image_prompt: prompt.trim().slice(0,1600), storage_path: storagePath, profile:normalizeCharacterProfile({...character.profile,visualIdentity}),
       updated_at: new Date().toISOString(),
     });
     if (libraryError) throw new Error("Não foi possível salvar o nome da imagem. Verifique se outra imagem já utiliza esse nome.");
@@ -304,7 +306,7 @@ export function StoriesStudio() {
     setBusy(true); setError("");
     try {
       const characters = project.characters.map((ch, i) => i === characterIndex
-        ? { ...ch, referenceImagePath: entry.storage_path, referenceImagePrompt: entry.image_prompt } : ch);
+        ? { ...ch, referenceImagePath: entry.storage_path, referenceImagePrompt: entry.image_prompt,profile:normalizeCharacterProfile({...ch.profile,visualIdentity:entry.profile?.visualIdentity}) } : ch);
       const { error: saveError } = await client.from("mv_story_projects")
         .update({ characters, updated_at: new Date().toISOString() })
         .eq("id", project.id).eq("user_id", user.id);
@@ -314,6 +316,30 @@ export function StoriesStudio() {
         setCharacterImageUrls(prev => ({ ...prev, [entry.storage_path]: libraryImageUrls[entry.storage_path] }));
       setMessage("Imagem de " + entry.name + " associada ao personagem " + project.characters[characterIndex].name + ".");
     } catch(e) { setError(plainError(e)); } finally { setBusy(false); }
+  }
+  async function analyzeLibraryVisual(entry:LibraryCharacter):Promise<string>{
+    const client=getSupabase();if(!client||!user)return "";
+    const {data,error}=await client.storage.from("mv-story-images").download(entry.storage_path);
+    if(error||!data)throw new Error("Imagem indisponível: "+entry.name);
+    const result=await recognizeUploadedCharacter(new File([data],entry.name+".jpg",{type:data.type||"image/jpeg"}),entry.name);
+    const identity=normalizeCharacterProfile({visualIdentity:result.visualIdentity}).visualIdentity;
+    if(!identity)throw new Error("Identidade visual não identificada: "+entry.name);
+    return identity;
+  }
+  async function updateLibraryVisuals(){
+    const client=getSupabase();if(!client||!user||busy)return;
+    setBusy(true);setError("");let done=0;const failed:string[]=[];
+    try{const pending=characterLibrary.filter(e=>!normalizeCharacterProfile(e.profile).visualIdentity);
+      for(const entry of pending){try{setSceneProgress("Analisando "+entry.name+" · "+(done+failed.length+1)+"/"+pending.length);
+        const visualIdentity=await analyzeLibraryVisual(entry);
+        const {data:current,error:readError}=await client.from("mv_story_characters").select("profile,storage_path").eq("id",entry.id).eq("user_id",user.id).single();
+        if(readError||!current||current.storage_path!==entry.storage_path)throw new Error("Cadastro alterado");
+        if(normalizeCharacterProfile(current.profile).visualIdentity){done++;continue;}
+        const {data,error}=await client.from("mv_story_characters").update({profile:{...current.profile,visualIdentity},updated_at:new Date().toISOString()}).eq("id",entry.id).eq("user_id",user.id).eq("storage_path",entry.storage_path).select("id").maybeSingle();
+        if(error||!data)throw new Error("Falha ao salvar");done++;
+      }catch{failed.push(entry.name);}}
+      await loadCharacterLibrary();setMessage(done+" identidades visuais atualizadas."+(failed.length?" Pendentes: "+failed.join(", "):""));
+    }finally{setBusy(false);setSceneProgress("");}
   }
   async function saveLibraryProfile(entry: LibraryCharacter, name: string, profile: CharacterProfile) {
     if (!user || busy) return;
@@ -1032,14 +1058,15 @@ export function StoriesStudio() {
         const voice = emptyIndex >= 0 ? characters[emptyIndex].voice : "";
         // A stable, unique library title avoids silently overwriting an existing image.
         const libraryName = (title.slice(0, 78) + " " + crypto.randomUUID().slice(0, 6)).slice(0, 100);
+        let visualIdentity:string|undefined;try{visualIdentity=(await recognizeUploadedCharacter(file,libraryName)).visualIdentity;}catch(e){console.warn("story_visual_identity_pending",e);}
         const { error: libError } = await client.from("mv_story_characters").insert({
           user_id: user.id, name: libraryName, description, voice,
-          image_prompt: description, storage_path: path,
+          image_prompt: description, storage_path: path,profile:normalizeCharacterProfile({visualIdentity}),
         });
         if (libError) throw new Error("Imagem enviada, mas falhou ao registrar " + file.name + " na biblioteca.");
         if (emptyIndex >= 0) {
           characters[emptyIndex] = { ...characters[emptyIndex], referenceImagePath: path,
-            referenceImagePrompt: description };
+            referenceImagePrompt: description,profile:normalizeCharacterProfile({...characters[emptyIndex].profile,visualIdentity}) };
           const { error: saveError } = await client.from("mv_story_projects")
             .update({ characters, updated_at: new Date().toISOString() })
             .eq("id", project.id).eq("user_id", user.id);
@@ -1269,7 +1296,7 @@ export function StoriesStudio() {
   async function recognizeUploadedCharacter(file: File, name: string) {
     const preview = await imagePreviewForAnalysis(file);
     return await invokeStory("analyze_character", { name, ...preview }) as {
-      visual: string; imagePrompt: string; role: string;
+      visual: string; imagePrompt: string; role: string; visualIdentity?:string;
     };
   }
   async function savePreScriptCharacters() {
@@ -1293,7 +1320,7 @@ export function StoriesStudio() {
           .upload(path, item.file, { contentType: item.file.type, upsert: false });
         if (uploadError) throw new Error("Falha ao enviar " + item.name + ".");
         // Visual analysis is best effort: an API quota/timeout must not lose an uploaded image.
-        let recognition: { visual: string; imagePrompt: string; role: string } | null = null;
+        let recognition: { visual: string; imagePrompt: string; role: string; visualIdentity?:string } | null = null;
         try {
           setSceneProgress("Identificando " + item.name + " pela imagem...");
           recognition = await recognizeUploadedCharacter(item.file, item.name);
@@ -1304,7 +1331,7 @@ export function StoriesStudio() {
         const { data, error: dbError } = await client.from("mv_story_characters").insert({
           user_id: user.id, name: item.name,
           description: (recognition?.visual || fallback).slice(0, 1200),
-          voice: "",
+          voice: "", profile:normalizeCharacterProfile({visualIdentity:recognition?.visualIdentity}),
           image_prompt: (recognition?.imagePrompt || recognition?.visual || fallback).slice(0, 1600),
           storage_path: path,
         }).select("id").single();
@@ -2288,7 +2315,7 @@ export function StoriesStudio() {
     </section>
 
     <section className={panel} hidden={stage !== "temas"}>
-      <h2 className="text-sm font-semibold">Personagens da história</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">Personagens da história</h2><button type="button" className={button} disabled={busy} onClick={()=>void updateLibraryVisuals()}>Analisar identidades pendentes ({characterLibrary.filter(e=>!normalizeCharacterProfile(e.profile).visualIdentity).length})</button></div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Escolher personagens salvos para o roteiro">
         {characterLibrary.map(entry => {
           const chosen = selectedCastIds.includes(entry.id);
@@ -3143,7 +3170,7 @@ export function StoriesStudio() {
       </div>)}
     </section>}
 
-    {editingLibraryId && characterLibrary.filter(entry=>entry.id===editingLibraryId).map(entry=><CharacterProfileEditor key={entry.id} entry={entry} thumb={libraryImageUrls[entry.storage_path]} busy={busy} onClose={()=>setEditingLibraryId(null)} onSave={(name,profile)=>saveLibraryProfile(entry,name,profile)} onDelete={()=>deleteLibraryCharacter(entry)}/>)}
+    {editingLibraryId && characterLibrary.filter(entry=>entry.id===editingLibraryId).map(entry=><CharacterProfileEditor key={entry.id} entry={entry} thumb={libraryImageUrls[entry.storage_path]} busy={busy} onClose={()=>setEditingLibraryId(null)} onSave={(name,profile)=>saveLibraryProfile(entry,name,profile)} onDelete={()=>deleteLibraryCharacter(entry)} onAnalyze={async()=>{setBusy(true);setError("");try{return await analyzeLibraryVisual(entry);}catch(e){setError(plainError(e));return "";}finally{setBusy(false);}}}/>)}
     {stage !== "roteiro" && <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
       <button className={button} disabled={currentStage === 0}
         onClick={() => setStage(STORY_STAGES[Math.max(0, currentStage - 1)].key)}>Etapa anterior</button>
