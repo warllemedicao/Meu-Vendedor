@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
+import { orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
@@ -19,7 +21,7 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import";
-type NarrativePlan = { sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type NarrativePlan = { flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 type DirectorReview = { approved: boolean; scenes: Scene[]; issues: { scene: number; severity: string; description: string }[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
@@ -121,7 +123,9 @@ export function StoriesStudio() {
   const [requested, setRequested] = useState(5);
   const [sceneCount, setSceneCount] = useState<6 | 8 | 12>(8);
   const [storyMode, setStoryMode] = useState<StorySourceMode>("theme");
+  const [flowDurationSeconds,setFlowDurationSeconds] = useState<number | undefined>();
   const [productionPlatform,setProductionPlatform]=useState<Platform | null>(null);
+  const flowTiming = productionPlatform === "google-flow" && flowDurationSeconds ? {flowDurationSeconds} : {};
   const [storyTitle, setStoryTitle] = useState("");
   const [storySource, setStorySource] = useState("");
   const [query, setQuery] = useState("");
@@ -692,18 +696,12 @@ export function StoriesStudio() {
     }
     const scene = project.scenes.find(entry => entry.number === sceneNumber);
     if (!scene) { setFlowStatusError("Cena não encontrada."); return; }
-    const orderedReferences: FlowReference[] = [...new Set(scene.characters)].map(name => {
-      const character = project.characters.find(item => item.name === name);
-      return { character: name, storagePath: character?.referenceImagePath || "" };
-    }).filter(item => Boolean(item.storagePath));
-    if (orderedReferences.length !== new Set(scene.characters).size) {
-      setFlowStatusError("Adicione a imagem de cada personagem desta cena antes de gerar.");
-      return;
-    }
-    if (orderedReferences.length > 3) {
-      setFlowStatusError("Esta cena tem mais de três imagens. Selecione no máximo três referências antes de gerar.");
-      return;
-    }
+    let orderedReferences: FlowReference[];
+    try {
+      orderedReferences = orderedFlowCast(scene.characters,project.characters,true).map(ch => ({
+        character: ch.name, storagePath: ch.referenceImagePath!,
+      }));
+    } catch (error) { setFlowStatusError(plainError(error)); return; }
     const mapping = flowCharacterMapping(orderedReferences);
     const materialPrompt = mapping ? mapping + "\n" + prompt : prompt;
     if (countStoryPromptCharacters(materialPrompt) > 1600) {
@@ -1423,7 +1421,7 @@ export function StoriesStudio() {
         user_id: user.id, topic_id: topic.id, title: topic.title, genre: topic.genre,
         character_style: topic.character_style || "nao_definido",
         characters: selectedCharacters, scenes: makeEmptyStoryScenes(sceneCount), status: "draft",
-        narrative_plan: { productionPlatform, sourceMode, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
+        narrative_plan: { productionPlatform, sourceMode, ...flowTiming, source: sourceOverride || topic.synopsis || topic.title, conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[] },
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível iniciar o rascunho retomável.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
@@ -1454,7 +1452,7 @@ export function StoriesStudio() {
       const {data,error:dbError} = await client.from("mv_story_projects").insert({
         user_id:user.id,title,genre,character_style:style,characters,
         scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
-        narrative_plan:{productionPlatform,sourceMode:mode,source,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
+        narrative_plan:{productionPlatform,sourceMode:mode,source,...flowTiming,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
       setActiveTopic(null); setPublishDescription(""); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]);
@@ -1470,7 +1468,7 @@ export function StoriesStudio() {
     if (!user || !working.narrative_plan?.sourceMode || !working.narrative_plan.source) throw new Error("História de origem indisponível.");
     const client = getSupabase(); if (!client) throw new Error("Supabase indisponível.");
     let plan = working.narrative_plan;
-    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters,productionPlatform:plan.productionPlatform};
+    const common = {title:working.title,genre:working.genre,totalScenes:working.scenes.length,characters:working.characters,productionPlatform:plan.productionPlatform,...(plan.productionPlatform==="google-flow" ? {flowDurationSeconds:plan.flowDurationSeconds} : {})};
     if (!plan.literaryStory) {
       setSceneProgress("Escrevendo história...");
       const literaryStory = plan.sourceMode === "import" ? plan.source : (await invokeStory("literary_story",{
@@ -1520,7 +1518,7 @@ export function StoriesStudio() {
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
-    if (!user || ![6,8,12].includes(working.scenes.length) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||countStoryWords(s)>22||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
+    if (!user || ![6,8,12].includes(working.scenes.length) || working.scenes.some((s,i)=>s.number!==i+1||s.durationSeconds!==10||!s.setting.trim()||!s.action.trim()||!s.transition.trim()||s.characters.length<1||s.characters.length>3||s.characters.some(n=>!working.characters.some(c=>c.name===n))||s.dialogue.length>2||(working.narrative_plan?.productionPlatform==="google-flow" ? countStoryWords(s)>flowSpeechBudget(working.narrative_plan.flowDurationSeconds,s.dialogue.length) : countStoryWords(s)>22)||s.dialogue.some(d=>d.speaker.toLowerCase()!=="narrador"&&!s.characters.includes(d.speaker))))
       throw new Error("Roteiro ainda não verificado.");
     if(working.narrative_plan?.productionPlatform==="youtube-create") for(const scene of working.scenes) makeLocalYouTubeClipDrafts(working.characters,scene,working.character_style);
     const snapshot = {scenes:working.scenes,characters:working.characters};
@@ -1721,7 +1719,7 @@ export function StoriesStudio() {
       const characters = await resolveSelectedCast(topic?.character_style || characterStyle || "nao_definido");
       const { data, error: dbError } = await client.from("mv_story_projects").insert({
         user_id: user.id, ...(topic ? { topic_id: topic.id } : {}), title: title.trim(),
-        narrative_plan: { productionPlatform }, genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
+        narrative_plan: { productionPlatform, ...flowTiming }, genre: topic?.genre || genre, character_style: topic?.character_style || characterStyle, characters, scenes, status: "draft",
       }).select("id,user_id,title,status,character_style,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if (dbError || !data) throw new Error("Não foi possível criar o roteiro manual.");
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
@@ -2122,6 +2120,12 @@ export function StoriesStudio() {
           </button>)}
         </div>
       </fieldset>
+      {productionPlatform === "google-flow" && <label className="block text-sm font-medium">Duração selecionada no Flow
+        <select className={field} disabled={busy} value={flowDurationSeconds ?? ""} onChange={e=>setFlowDurationSeconds(Number(e.target.value)||undefined)}>
+          <option value="">Não informada · planejar falas para 4 s</option>
+          {[4,6,8,10].map(seconds=><option key={seconds} value={seconds}>{seconds} s</option>)}
+        </select>
+      </label>}
       {productionPlatform==="youtube-create"&&<p className="text-xs text-muted">Formato curto · roteiro condensado · até 900 caracteres por prompt.</p>}
       <div className="grid grid-cols-3 gap-2" aria-label="Modo de criação">
         {([["theme","Tema"],["description","Minha história"],["import","Importar roteiro"]] as const).map(([mode,label])=><button key={mode} type="button" disabled={busy} aria-pressed={storyMode===mode} className={button+(storyMode===mode?" !border-primary !bg-primary/10":"")} onClick={()=>setStoryMode(mode)}>{label}</button>)}
@@ -2776,7 +2780,7 @@ export function StoriesStudio() {
                 <input className={field + " mt-1 py-1.5"} value={s.transition}
                   disabled={busy || (project.status !== "draft" && project.narrative_plan?.productionPlatform !== "youtube-create")} onChange={e => updateScene(i, { transition: e.target.value })}/>
               </label>
-              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords({...s,dialogue:sceneDialogueDrafts[project.id+":"+s.number]===undefined?s.dialogue:parseStoryDialogueDraft(sceneDialogueDrafts[project.id+":"+s.number]).dialogue})}/22 palavras · 10 segundos</p>
+              <p className="text-xs text-muted sm:col-span-2">Fala: {countStoryWords({...s,dialogue:sceneDialogueDrafts[project.id+":"+s.number]===undefined?s.dialogue:parseStoryDialogueDraft(sceneDialogueDrafts[project.id+":"+s.number]).dialogue})}/{project.narrative_plan?.productionPlatform==="google-flow" ? flowSpeechBudget(project.narrative_plan.flowDurationSeconds,s.dialogue.length) : 22} palavras · {project.narrative_plan?.productionPlatform==="google-flow" ? "estimativa editorial" : "10 segundos"}</p>
               {!filled && project.status === "draft" && <div className="flex flex-wrap items-center gap-2">
                 <button className={button + " !bg-primary !text-primary-foreground !border-primary"} disabled={busy} onClick={() => void generateNextScene()}>Gerar bloco a partir da cena {s.number} · IA</button>
 

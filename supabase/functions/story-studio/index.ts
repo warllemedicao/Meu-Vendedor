@@ -1,3 +1,4 @@
+import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
 import { directStory, storyInstructions } from "./shared/roteador.ts";
 import { storyPromptAgents as RULES } from "./shared/roteador.ts";
 import { generateStoryText } from "./shared/providers.ts";
@@ -232,6 +233,10 @@ async function generateCharacterImage(prompt: string): Promise<{ mimeType: strin
     if (error instanceof TypeError) throw new Error("gemini_network_error");
     throw error;
   } finally { clearTimeout(timer); }
+}
+function flowCast(values: unknown[]) {
+  return values.filter(record).map(ch => ({name:clean(ch.name,100),visual:clean(ch.visual,1100),
+    referenceImagePrompt:clean(ch.referenceImagePrompt,1200),referenceImagePath:clean(ch.referenceImagePath,1000)}));
 }
 function normalizeScene(x: unknown, index: number) {
   if (!record(x)) throw new Error("scene_invalid");
@@ -600,6 +605,10 @@ Deno.serve(async (request) => {
           imageReferencePrompt: clean(item.referenceImagePrompt, 1200) };
       });
       const scene = normalizeScene(body.scene, sceneNumber - 1);
+      if (platform === "google-flow") {
+        const [text] = await directFlowPrompts([{...scene,flowDirection:record(body.scene) ? body.scene.flowDirection : undefined}],flowCast(characters),storyText);
+        return json({prompt:{scene:sceneNumber,platform,text}},200,origin);
+      }
       const styleRule = characterStyleRule(body.characterStyle);
       const names = new Set(roster.map(ch => ch.name.toLowerCase()));
       if (!scene.setting || !scene.action || scene.characters.some(ch => !names.has(ch.toLowerCase())) ||
@@ -620,14 +629,14 @@ Deno.serve(async (request) => {
         "; máximo absoluto: " + rule.maximum + ". " + rule.notes +
         " Estilo geral (nunca sobrepor à ficha individual do personagem): " + styleRule + ". Para YouTube Create, NÃO descreva aparência, roupas, cor, espécie, idade ou características físicas dos personagens; NÃO invente tais descrições. Use SOMENTE name e attachedImage para identificar cada personagem da cena, escrevendo em inglês: References: Image 1 = [first character name]; Image 2 = [second character name]; Image 3 = [third character name, only if present]. Use only the actual attached-image order. Do not include file names or character appearance descriptions. Respeite a ordem do elenco recebido e preserve as ações e falas originais. As imagens anexadas pelo usuário definem a aparência. Não presuma associação automática por nome de arquivo. Para outras plataformas, mantenha as fichas completas. Nunca exponha endereços privados do Supabase. Gere somente o prompt desta cena, sem incluir as outras cenas. Para Flow, use contexto vizinho apenas para conservar estado inicial/final, sem encenar acontecimentos futuros; explicite ação filmável, relação espacial, câmera e luz. A referência anexada prevalece sobre estilo genérico. Não presuma elementos @ cadastrados. Associe as falas literais ao falante e à ordem exata. Aproveite o espaço disponível para ação, reação, expressão, ambiente e continuidade presentes na cena; não adicione acontecimentos nem palavras para preencher o limite.",
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster,
-          continuity: platform === "google-flow" && record(body.continuity) ? {previousEnd:clean(body.continuity.previousEnd,500),nextStart:clean(body.continuity.nextStart,1000)} : undefined },
+          continuity: undefined },
         platform === "youtube-create" ? 1100 : 1500);
       const valid = (value:unknown): value is {text:string} => record(value) && string(value.text,rule.maximum) && verifyPromptDialogue(value.text,scene.dialogue);
       if (!valid(result)) {
         const previous = record(result) && typeof result.text==="string" ? result.text.slice(0,6000) : "";
         result = await storyText("prompt",
           "Corrija apenas o prompt desta cena. Preserve integralmente a ação e o diálogo aprovado, nomes, referências e ordem das falas. Não invente conteúdo. Respeite rigorosamente as regras da plataforma: "+rule.notes+" Limite absoluto incluindo espaços: "+rule.maximum+". Para YouTube Create, instruções visuais em inglês, falas literais em português brasileiro, somente nomes e ordem das imagens, sem aparência física ou nomes de arquivos. Para Flow preserve o estado inicial/final e não encene ações futuras. Responda somente JSON {text:string}.",
-          {platform,scene,previous,characters:platform==="youtube-create"?youtubeRoster:sceneRoster,characterStyle:body.characterStyle,continuity:platform==="google-flow"?body.continuity:undefined},
+          {platform,scene,previous,characters:platform==="youtube-create"?youtubeRoster:sceneRoster,characterStyle:body.characterStyle,continuity:undefined},
           platform==="youtube-create"?1100:1500);
       }
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
@@ -639,6 +648,12 @@ Deno.serve(async (request) => {
       if (platform !== "youtube-create" && platform !== "google-flow" && platform !== "dreamina")
         return json({ error: "invalid_platform" }, 400, origin);
       const script = normalizeScript(body.script);
+      if (platform === "google-flow" && record(body.script) && Array.isArray(body.script.characters) && Array.isArray(body.script.scenes)) {
+        const cast = flowCast(body.script.characters);
+        const originals = body.script.scenes;
+        const texts = await directFlowPrompts(script.scenes.map((scene,i)=>({...scene,flowDirection:originals[i]?.flowDirection})),cast,storyText);
+        return json({prompts:texts.map((text,i)=>({scene:script.scenes[i].number,platform,text}))},200,origin);
+      }
       const rule = RULES[platform];
       const styleRule = characterStyleRule(body.characterStyle);
       const result = await storyText("prompt",

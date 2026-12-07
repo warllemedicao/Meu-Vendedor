@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
 const ui=read("src/components/stories/StoriesStudio.tsx");
 const handler=read("supabase/functions/story-studio/index.ts");
-const director=read("supabase/functions/story-studio/google_flow/flow_diretor.ts");
+const director=read("supabase/functions/story-studio/dreamina/dream_diretor.ts");
 const edge=handler + director;
 test("three source modes and original narrative persisted before adaptation",()=>{
   for(const mode of ['"theme"','"description"','"import"']) assert.ok(ui.includes(mode));
