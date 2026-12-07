@@ -1,3 +1,4 @@
+import { normalizeCharacterProfile } from "./shared/character-profile.ts";
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
 import { directStory, storyInstructions, storyClipSeconds, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
 import { storyPromptAgents as RULES } from "./shared/roteador.ts";
@@ -237,7 +238,7 @@ async function generateCharacterImage(prompt: string): Promise<{ mimeType: strin
 }
 function flowCast(values: unknown[]) {
   return values.filter(record).map(ch => ({name:clean(ch.name,100),visual:clean(ch.visual,1100),
-    referenceImagePrompt:clean(ch.referenceImagePrompt,1200),referenceImagePath:clean(ch.referenceImagePath,1000)}));
+    referenceImagePrompt:clean(ch.referenceImagePrompt,1200),referenceImagePath:clean(ch.referenceImagePath,1000),profile:normalizeCharacterProfile(ch.profile)}));
 }
 function normalizeScene(x: unknown, index: number) {
   if (!record(x)) throw new Error("scene_invalid");
@@ -260,7 +261,7 @@ function normalizeScript(result: unknown) {
     if (!record(c)) throw new Error("character_invalid");
     const name = clean(c.name, 100), role = clean(c.role, 180), visual = clean(c.visual, 1100), voice = clean(c.voice, 450);
     if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
-    return { name, role, visual, voice };
+    return { name, role, visual, voice,profile:normalizeCharacterProfile(c.profile) };
   });
   const scenes = result.scenes.map(normalizeScene);
   const names = new Set(characters.map(c => c.name.toLowerCase()));
@@ -388,7 +389,7 @@ Deno.serve(async (request) => {
         if (!record(item)) throw new Error("character_invalid");
         const name = clean(item.name,100), visual = clean(item.visual,1100), role = clean(item.role,180), voice = clean(item.voice,450);
         if (!name || !role || !voice || isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
-        return {name,visual:characterIdentityForPlanning(visual)||visual,role,voice};
+        return {name,visual:characterIdentityForPlanning(visual)||visual,role,voice,profile:normalizeCharacterProfile(item.profile)};
       });
       const names = new Set(characters.map(ch=>ch.name.toLocaleLowerCase("pt-BR")));
       if (names.size !== characters.length) throw new Error("character_invalid");
@@ -596,7 +597,7 @@ Deno.serve(async (request) => {
         const name = clean(item.name, 100), role = clean(item.role, 180);
         const visual = clean(item.visual, 1100), voice = clean(item.voice, 450);
         if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
-        return { name, role, visual, voice,
+        return { name, role, visual, voice,profile:normalizeCharacterProfile(item.profile),
           referenceImageAttached: Boolean(item.referenceImagePath),
           referenceFileName: item.referenceImagePath ? name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
             .replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70) + "." +

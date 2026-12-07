@@ -1,3 +1,4 @@
+import { voiceDirections } from "../shared/character-profile.ts";
 import { googleFlowAgent } from "./flow_regras.ts";
 import { flowIdentity, flowPhysics } from "./flow_identidade.ts";
 import { flowCamera, flowLight } from "./flow_biblioteca.ts";
@@ -17,12 +18,13 @@ export function compileFlowPrompt(scene: Scene, roster: FlowCast[], fallbackStyl
   const core = [flowIdentity, "Elenco: " + scene.characters.join(", "), ...identities, "Cena: " + scene.setting];
   const sequence = [direction?.initial && "First: " + direction.initial, "Then — Ação: " + scene.action, ...speech, direction?.final && "Finally: " + direction.final];
   const voice = scene.dialogue.length ? "Português brasileiro. One character speaks at a time. Never overlap voices. Only the speaker moves their mouth; distinct voices." : "Sem fala.";
+  const individualVoices=voiceDirections(scene.dialogue,cast);
   const detail = ["Câmera: " + camera, "Luz: " + flowLight(scene.setting,direction?.light), direction?.audio && "Áudio: " + direction.audio];
   const style = unpictured.length === cast.length && fallbackStyle ? "Estilo visual: " + fallbackStyle : "";
   const budget = googleFlowAgent.maximum - flowMapping(scene.characters).length - 1;
   // Identity, physical integrity, full action, approved dialogue and continuity are non-negotiable.
   for (const extras of [[flowPhysics,...detail,style],[flowPhysics,...detail.slice(0,2)],[flowPhysics,detail[0]], [flowPhysics],[]]) {
-    const text = [...core,...sequence,voice,...extras].filter(Boolean).join("\n");
+    const text = [...core,...sequence,voice,individualVoices,...extras].filter(Boolean).join("\n");
     if (text.length <= budget) return text;
   }
   throw new Error("Prompt e referências excedem 1600 caracteres. Divida a ação em cenas sem cortar as falas.");

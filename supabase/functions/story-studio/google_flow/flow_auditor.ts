@@ -1,5 +1,5 @@
 import { flowIdentity } from "./flow_identidade.ts";
-export type FlowCast = {name: string; referenceImagePath?: string; visual?: string; referenceImagePrompt?: string};
+export type FlowCast = {name: string; referenceImagePath?: string; visual?: string; referenceImagePrompt?: string; profile?:unknown};
 export function orderedFlowCast(names: string[], roster: FlowCast[], requireImages = false) {
   if (!names.length || names.length > 3 || new Set(names).size !== names.length)
     throw new Error("Selecione de um a três personagens distintos na cena.");

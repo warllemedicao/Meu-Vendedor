@@ -1,3 +1,4 @@
+import { voiceDirections, addVoiceDirections } from "../shared/character-profile.ts";
 import type { PromptSceneInput, PromptBatchInput } from "../shared/prompt-context.ts";
 import { verifyPromptDialogue } from "./dream_auditor.ts";
 
@@ -9,6 +10,7 @@ export async function dreamPromptScene({platform,body,origin,RULES,record,string
         scene.dialogue.some(d => d.speaker.toLowerCase() !== "narrador" && !names.has(d.speaker.toLowerCase())))
         throw new Error("scene_incomplete");
       const rule = RULES[platform];
+      const vocal=voiceDirections(scene.dialogue,roster);
       // For YouTube Create, keep only scene names and ordered image references.
       // Physical appearance must come exclusively from manually attached images.
       const sceneRoster = scene.characters.map(name => roster.find(ch => ch.name.toLowerCase() === name.toLowerCase())!);
@@ -25,7 +27,7 @@ export async function dreamPromptScene({platform,body,origin,RULES,record,string
         { platform, sceneNumber, scene, characterStyle: body.characterStyle, characters: platform === "youtube-create" ? youtubeRoster : sceneRoster,
           continuity: undefined },
         platform === "youtube-create" ? 1100 : 1500);
-      const valid = (value:unknown): value is {text:string} => record(value) && string(value.text,rule.maximum) && verifyPromptDialogue(value.text,scene.dialogue);
+      const valid = (value:unknown): value is {text:string} => record(value) && string(value.text,rule.maximum-(vocal?vocal.length+1:0)) && verifyPromptDialogue(value.text,scene.dialogue);
       if (!valid(result)) {
         const previous = record(result) && typeof result.text==="string" ? result.text.slice(0,6000) : "";
         result = await storyText("prompt",
@@ -35,7 +37,7 @@ export async function dreamPromptScene({platform,body,origin,RULES,record,string
       }
       if (!record(result) || !string(result.text, rule.maximum)) throw new Error("prompt_limit_or_sequence_invalid");
       if (!verifyPromptDialogue(result.text,scene.dialogue)) throw new Error("prompt_dialogue_mismatch");
-      return json({ prompt: { scene: sceneNumber, platform, text: result.text.trim() } }, 200, origin);
+      return json({ prompt: { scene: sceneNumber, platform, text: addVoiceDirections(result.text,vocal,rule.maximum) } }, 200, origin);
 }
 
 export async function dreamPrompts({platform,body,origin,RULES,json,storyText,characterStyleRule,script,normalizePrompts,PROMPTS_MAX_TOKENS}: PromptBatchInput) {
@@ -46,5 +48,5 @@ export async function dreamPrompts({platform,body,origin,RULES,json,storyText,ch
         { platform, script, characterStyle: body.characterStyle }, PROMPTS_MAX_TOKENS);
       const prompts = normalizePrompts(result, platform, script.scenes.length);
       if (prompts.some((p,i)=>!verifyPromptDialogue(p.text,script.scenes[i].dialogue))) throw new Error("prompt_dialogue_mismatch");
-      return json({ prompts }, 200, origin);
+      return json({ prompts:prompts.map((p,i)=>({...p,text:addVoiceDirections(p.text,voiceDirections(script.scenes[i].dialogue,script.characters),rule.maximum)})) }, 200, origin);
 }

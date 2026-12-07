@@ -1,3 +1,4 @@
+import { voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile";
 import { compileFlowPrompt } from "../../../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [
@@ -20,7 +21,7 @@ export const STORY_CHARACTER_STYLE_INSTRUCTIONS: Record<StoryCharacterStyle, str
   pessoas_cabeca_fruta: "Estilo visual: personagens com corpo humano estilizado, roupas e acessórios, mas com cabeça em forma de fruta expressiva; preservar sempre esta anatomia.",
 };
 export type StoryPlatform = "youtube-create" | "google-flow" | "dreamina";
-export type StoryCharacter = { name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
+export type StoryCharacter = { profile?:unknown; name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
 export type StoryDialogue = { speaker: string; text: string };
 /** Replace one character throughout the entire story, not only the current scene. */
 export function replaceStoryCharacterGlobally(
@@ -182,7 +183,7 @@ export function makeLocalYouTubeClipDrafts(
     throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
 
   // YouTube Create uses attached images as the ONLY character appearance reference.
-  // Do not read visual, role, voice, or image-generation descriptions here.
+  // Do not read visual, role, legacy voice, or image-generation descriptions here. Only structured vocal profiles apply.
   const orderedCast = scene.characters.map(name => cast.find(ch =>
     ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
   const imageReferences = "References: " + orderedCast.map((character, index) =>
@@ -205,7 +206,9 @@ export function makeLocalYouTubeClipDrafts(
       (dialogue ? " " + "Dialogue: " + dialogue : ""))
       .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
   ];
-  const text = pickStoryCandidate("youtube-create", scene, variants);
+  const vocal=voiceover?"":voiceDirections(scene.dialogue,orderedCast);
+  const candidates=vocal?variants.map(v=>v+" "+vocal):variants;
+  const text = pickStoryCandidate("youtube-create", scene, candidates);
   return [{
     scene: scene.number, platform: "youtube-create", text,
     notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
@@ -264,6 +267,7 @@ export function makeLocalPromptDrafts(
         "Estilo visual: " + (style || "manter identidade da referência."),
         "Qualidade/restrições: seguir referências individuais acima de regras visuais gerais.",
         speech ? speechDirection : "",
+        voiceDirections(scene.dialogue,cast,false),
       ].filter(Boolean).join("\n"));
       text = pickStoryCandidate(platform, scene, variants);
       notice = "Dreamina: confira se @Imagem 1, @Imagem 2 etc. correspondem às imagens realmente anexadas. Os rótulos não carregam arquivos automaticamente.";

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CharacterProfileEditor } from "./CharacterProfileEditor";
+import { normalizeCharacterProfile, profileVoice, type CharacterProfile } from "../../../supabase/functions/story-studio/shared/character-profile";
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
 import { auditFlowMaterial, orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -16,7 +18,7 @@ type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "dram
 type Platform = "youtube-create" | "google-flow" | "dreamina";
 type Topic = { id: string; user_id: string; subject: string; title: string; synopsis: string; genre: string; character_style: StoryCharacterStyle; saved: boolean };
 type TopicDraft = Pick<Topic, "subject" | "title" | "synopsis" | "genre" | "character_style"> & { localId: string };
-type Character = { name: string; role: string; visual: string; voice: string; referenceImagePath?: string; referenceImagePrompt?: string };
+type Character = { name: string; role: string; visual: string; voice: string; profile?: CharacterProfile; referenceImagePath?: string; referenceImagePrompt?: string };
 type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
@@ -27,7 +29,7 @@ function storyDirectorSignature(scenes: Scene[], characters: Character[]): strin
   // Compare content rather than JSONB key order, which Postgres normalizes.
   return JSON.stringify({
     characters: characters.map(ch => [ch.name, ch.role, ch.visual, ch.voice,
-      ch.referenceImagePath || "", ch.referenceImagePrompt || ""]),
+      ch.referenceImagePath || "", ch.referenceImagePrompt || "", normalizeCharacterProfile(ch.profile)]),
     scenes: scenes.map(scene => [scene.number, scene.durationSeconds, scene.title,
       scene.setting, scene.action, scene.characters,
       scene.dialogue.map(d => [d.speaker, d.text]), scene.transition]),
@@ -35,7 +37,7 @@ function storyDirectorSignature(scenes: Scene[], characters: Character[]): strin
 }
 type Prompt = { scene: number; text: string; platform: Platform };
 type StoryClip = { scene_number: number; storage_path: string; approved: boolean };
-type LibraryCharacter = { id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
+type LibraryCharacter = { profile?: CharacterProfile; id: string; user_id: string; name: string; description: string; voice: string; image_prompt: string; storage_path: string };
 
 const genres: { value: Genre; label: string }[] = [
   { value: "geral", label: "Todos os gêneros" }, { value: "comedia", label: "Comédia" },
@@ -189,8 +191,7 @@ export function StoriesStudio() {
   const [characterImageUrls, setCharacterImageUrls] = useState<Record<string,string>>({});
   const [imageNames, setImageNames] = useState<Record<number,string>>({});
   const [characterNameDrafts, setCharacterNameDrafts] = useState<Record<string,string>>({});
-  const [libraryNameDrafts, setLibraryNameDrafts] = useState<Record<string,string>>({});
-  const [renamingLibraryId, setRenamingLibraryId] = useState<string | null>(null);
+  const [editingLibraryId, setEditingLibraryId] = useState<string | null>(null);
   const [imagePrompts, setImagePrompts] = useState<Record<number,string>>({});
   const [imageConfigured, setImageConfigured] = useState(false);
   const [editingCharacterIndex, setEditingCharacterIndex] = useState<number | null>(null);
@@ -313,23 +314,16 @@ export function StoriesStudio() {
       setMessage("Imagem de " + entry.name + " associada ao personagem " + project.characters[characterIndex].name + ".");
     } catch(e) { setError(plainError(e)); } finally { setBusy(false); }
   }
-  async function renameLibraryCharacter(entry: LibraryCharacter, name: string) {
-    if (!user) return;
-    const nextName = name.trim();
-    if (!nextName || nextName.length > 100) return setError("Informe um nome de até 100 caracteres para a imagem.");
-    const client = getSupabase(); if (!client) return;
-    setBusy(true); setError("");
-    try {
-      const { error: dbError } = await client.from("mv_story_characters")
-        .update({ name: nextName, updated_at: new Date().toISOString() })
-        .eq("id", entry.id).eq("user_id", user.id);
-      if (dbError) throw new Error("Não foi possível salvar o nome da imagem. Confira se já existe outra imagem com esse nome.");
-      await loadCharacterLibrary();
-      setRenamingLibraryId(null);
-      setLibraryNameDrafts(old => { const next = { ...old }; delete next[entry.id]; return next; });
-      setMessage("Nome da imagem salvo: " + nextName);
-    } catch (error) { setError(plainError(error)); }
-    finally { setBusy(false); }
+  async function saveLibraryProfile(entry: LibraryCharacter, name: string, profile: CharacterProfile) {
+    if (!user || busy) return;
+    const nextName=name.trim(); if(!nextName||nextName.length>100)return setError("Informe um nome de até 100 caracteres.");
+    const client=getSupabase(); if(!client)return;
+    setBusy(true);setError("");
+    try{
+      const {data,error:dbError}=await client.from("mv_story_characters").update({name:nextName,profile:normalizeCharacterProfile(profile),updated_at:new Date().toISOString()}).eq("id",entry.id).eq("user_id",user.id).select("id").maybeSingle();
+      if(dbError||!data)throw new Error("Não foi possível salvar o perfil. Confira o nome e tente novamente.");
+      await loadCharacterLibrary();setEditingLibraryId(null);setMessage("Perfil salvo: "+nextName);
+    }catch(e){setError(plainError(e));}finally{setBusy(false);}
   }
   async function checkImageNameAvailable(name: string) {
     if (!user) throw new Error("Faça login para salvar uma imagem.");
@@ -1367,7 +1361,8 @@ export function StoriesStudio() {
     return chosen.map(entry => ({
       name: castDisplayName(entry.name), role: entry.description.trim() ? "Personagem visual da história" : "Personagem da história",
       visual: (entry.image_prompt.trim() || entry.description.trim() || ("Personagem " + castDisplayName(entry.name) + " conforme imagem de referência salva")).slice(0, 1100),
-      voice: entry.voice.trim() || "Voz expressiva em português brasileiro",
+      voice: profileVoice(entry.profile) || entry.voice.trim() || "Voz expressiva em português brasileiro",
+       profile: normalizeCharacterProfile(entry.profile),
       referenceImagePath: entry.storage_path,
       referenceImagePrompt: (entry.image_prompt.trim() || entry.description.trim()).slice(0, 1200),
     }));
@@ -2284,22 +2279,8 @@ export function StoriesStudio() {
               <span className="mt-1 block truncate font-semibold" title={castDisplayName(entry.name)}>{castDisplayName(entry.name)}</span>
               <span className={chosen ? "font-semibold text-primary" : "text-muted"}>{chosen ? "✓ Selecionado" : "Selecionar"}</span>
             </button>
-            <div className="mt-1 grid grid-cols-2 gap-1">
-              <button type="button" className="rounded border border-border px-1.5 py-1 text-[11px]" disabled={busy}
-                onClick={() => {setRenamingLibraryId(entry.id);setLibraryNameDrafts(old => ({...old,[entry.id]:castDisplayName(entry.name)}));}}>
-                Renomear</button>
-              <button type="button" className="rounded border border-border px-1.5 py-1 text-[11px]" disabled={busy}
-                onClick={() => void deleteLibraryCharacter(entry)}>Excluir</button>
-            </div>
-            {renamingLibraryId === entry.id && <div className="mt-2 space-y-1">
-              <input className={field + " !px-1 !py-1 !text-xs"} aria-label={"Novo nome de " + entry.name}
-                maxLength={100} value={libraryNameDrafts[entry.id] ?? castDisplayName(entry.name)}
-                onChange={e => setLibraryNameDrafts(old => ({...old,[entry.id]:e.target.value}))}/>
-              <button type="button" className={button + " !px-1 !py-1 !text-xs"} disabled={busy}
-                onClick={() => void renameLibraryCharacter(entry, libraryNameDrafts[entry.id] ?? entry.name)}>Salvar</button>
-              <button type="button" className={button + " !px-1 !py-1 !text-xs"} disabled={busy}
-                onClick={() => setRenamingLibraryId(null)}>Cancelar</button>
-            </div>}
+            {normalizeCharacterProfile(entry.profile).personality.length>0&&<p className="mt-1 truncate text-[10px] text-muted" title={normalizeCharacterProfile(entry.profile).personality.join(" · ")}>{normalizeCharacterProfile(entry.profile).personality.slice(0,2).join(" · ")}</p>}
+            <button type="button" disabled={busy} className="mt-1.5 flex w-full items-center justify-center gap-1 rounded-full border border-border px-2 py-1.5 text-[11px] font-semibold hover:border-primary hover:text-primary" onClick={()=>setEditingLibraryId(entry.id)}><span aria-hidden="true">✎</span> Editar perfil</button>
           </div>;
         })}
       </div>
@@ -2700,22 +2681,7 @@ export function StoriesStudio() {
                 onChange={e => {const files=e.currentTarget.files;void uploadCharacterBatch(files);e.currentTarget.value="";}}/>
             </label>}
             <p className="text-xs text-muted">Imagens em lote serão associadas primeiro aos personagens sem referência.</p>
-            {characterLibrary.map(entry => <div key={entry.id} className="space-y-1 border-b border-border py-2 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <span className="min-w-0 flex-1 truncate" title={entry.name}>{entry.name}</span>
-                <button type="button" className={button + " !text-xs !px-2 !py-1"} disabled={busy}
-                  onClick={() => { setRenamingLibraryId(entry.id); setLibraryNameDrafts(old => ({ ...old, [entry.id]: entry.name })); }}>Renomear</button>
-              </div>
-              {renamingLibraryId === entry.id && <div className="flex flex-wrap items-center gap-2">
-                <input className={field + " min-w-0 flex-1"} aria-label={"Novo nome da imagem " + entry.name}
-                  maxLength={100} value={libraryNameDrafts[entry.id] ?? entry.name}
-                  onChange={e => setLibraryNameDrafts(old => ({ ...old, [entry.id]: e.target.value }))}/>
-                <button type="button" className={button + " !text-xs !px-2 !py-1"} disabled={busy}
-                  onClick={() => void renameLibraryCharacter(entry, libraryNameDrafts[entry.id] ?? entry.name)}>Salvar</button>
-                <button type="button" className={button + " !text-xs !px-2 !py-1"} disabled={busy}
-                  onClick={() => setRenamingLibraryId(null)}>Cancelar</button>
-              </div>}
-            </div>)}
+            {characterLibrary.map(entry=><div key={entry.id} className="flex items-center justify-between gap-2 border-b border-border py-2 text-xs"><span className="truncate">{entry.name}</span><button type="button" disabled={busy} className={button+" !text-xs !px-2 !py-1"} onClick={()=>setEditingLibraryId(entry.id)}>Editar perfil</button></div>)}
           </div>
         </details>
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
@@ -3154,6 +3120,7 @@ export function StoriesStudio() {
       </div>)}
     </section>}
 
+    {editingLibraryId && characterLibrary.filter(entry=>entry.id===editingLibraryId).map(entry=><CharacterProfileEditor key={entry.id} entry={entry} thumb={libraryImageUrls[entry.storage_path]} busy={busy} onClose={()=>setEditingLibraryId(null)} onSave={(name,profile)=>saveLibraryProfile(entry,name,profile)} onDelete={()=>deleteLibraryCharacter(entry)}/>)}
     {stage !== "roteiro" && <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
       <button className={button} disabled={currentStage === 0}
         onClick={() => setStage(STORY_STAGES[Math.max(0, currentStage - 1)].key)}>Etapa anterior</button>

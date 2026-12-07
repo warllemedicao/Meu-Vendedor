@@ -1,7 +1,10 @@
+import { literaryProfile } from "./character-profile.ts";
+import { literaryTechnique, dialogueCraft } from "./literary-techniques.ts";
 // Literary input deliberately excludes reference-image descriptions and audiovisual constraints.
-type LiteraryCharacter = {name:string;role:string;voice:string;visual?:string};
+type LiteraryCharacter = {name:string;role:string;voice:string;visual?:string;profile?:unknown};
 export function literaryCharacters(characters: LiteraryCharacter[]) {
-  return characters.map(({name,role,voice})=>({
+  return characters.map(({name,role,voice,profile})=>({
+    ...(profile?literaryProfile(profile):{}),
     name,
     ...(role && !/^personagem visual da hist[oó]ria[.!]?$/i.test(role.trim()) ? {role} : {}),
     ...(voice && !/^voz expressiva em portugu[eê]s brasileiro[.!]?$/i.test(voice.trim()) ? {voice} : {}),
@@ -68,13 +71,13 @@ export function normalizeLiteraryStory(story:string,names:string[]):{story:strin
 }
 export async function generatePlannedLiteraryStory(generate:LiteraryGenerate,input:LiteraryInput,writerInstruction:string):Promise<{story:string}>{
  const rawPlan=await generate("literary-plan",
-  "Planeje uma história curta em português brasileiro, SEM escrever a história ainda. O contexto do usuário é a autoridade: preserve tema, local, fatos, gênero e relações informadas. Escolha um gênero dominante se livre. Defina papéis e motivações de TODOS os nomes exatos, sem outros integrantes. Crie conflito adequado ao tema, 3 a 6 acontecimentos ligados causalmente: cada efeito prepara a próxima causa; o último resolve o conflito. Use frases curtas, concretas, sem diálogos, sem objetos aleatórios e sem cenas técnicas. Prepare a revelação ou piada antes do final; coadjuvantes só agem se contribuírem para a trama. Responda JSON compacto com genre,premise,conflict,cast (name,role,motivation),events (cause,event,effect),ending. Máximo aproximado 300 palavras.",
-  input,LITERARY_PLAN_TOKENS,planSchema);
+  "Planeje uma história curta em português brasileiro, SEM escrever a história ainda. Perfis permanentes definem personalidade e expressão; função narrativa é preferência, não papel fixo. Use a técnica literária recebida. O contexto do usuário é a autoridade: preserve tema, local, fatos, gênero e relações informadas. Escolha um gênero dominante se livre. Defina papéis e motivações de TODOS os nomes exatos, sem outros integrantes. Crie conflito adequado ao tema, 3 a 6 acontecimentos ligados causalmente: cada efeito prepara a próxima causa; o último resolve o conflito. Use frases curtas, concretas, sem diálogos, sem objetos aleatórios e sem cenas técnicas. Prepare a revelação ou piada antes do final; coadjuvantes só agem se contribuírem para a trama. Responda JSON compacto com genre,premise,conflict,cast (name,role,motivation),events (cause,event,effect),ending. Máximo aproximado 300 palavras.",
+  {...input,technique:literaryTechnique(input.genre)},LITERARY_PLAN_TOKENS,planSchema);
  const plan=normalizeLiteraryPlan(rawPlan,input);
  if(!plan)console.warn("story_literary_plan_warning",{reason:"invalid_plan_structure",castCount:object(rawPlan)&&Array.isArray(rawPlan.cast)?rawPlan.cast.length:null,eventCount:object(rawPlan)&&Array.isArray(rawPlan.events)?rawPlan.events.length:null,expectedCastCount:input.characters.length});
- const result=await generate("literary-write",writerInstruction+
+ const result=await generate("literary-write",writerInstruction+" "+dialogueCraft+
   " O planejamento causal fornecido é obrigatório e subordinado ao contexto original: realize seus acontecimentos na ordem, sem criar outro conflito ou final. Cada diálogo responde a uma ação ou fala anterior ou prepara a próxima consequência. Personagens secundários não falam só para aparecer. Não introduza pedidos de casamento, objetos, pessoas ou revelações sem preparação no enredo. Mostre por que alguém muda de opinião. Entregue apenas a história, não o planejamento.",
-  {...input,plot:plan, ...(!plan?{planningNote:"O planejamento não passou na validação estrutural. Use somente o contexto original e o elenco autorizado para construir uma sequência causal coerente, sem aproveitar o plano rejeitado."}:{})},LITERARY_WRITE_TOKENS,storySchema);
+  {...input,technique:literaryTechnique(typeof plan?.genre==="string"?plan.genre:input.genre),plot:plan, ...(!plan?{planningNote:"O planejamento não passou na validação estrutural. Use somente o contexto original e o elenco autorizado para construir uma sequência causal coerente, sem aproveitar o plano rejeitado."}:{})},LITERARY_WRITE_TOKENS,storySchema);
  if(!object(result)||!nonempty(result.story,12000)){console.warn("story_literary_write_invalid",{reason:"empty_or_oversized_story"});throw new Error("script_invalid");}
  const normalized=normalizeLiteraryStory(result.story,input.characters.map(c=>c.name));
  if(normalized.unknownLabels)console.warn("story_literary_write_warning",{reason:"unrecognized_or_ambiguous_label",count:normalized.unknownLabels,recognized:normalized.recognizedLabels});
