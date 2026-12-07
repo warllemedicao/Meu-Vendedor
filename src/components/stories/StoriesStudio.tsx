@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
-import { orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
+import { auditFlowMaterial, orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
@@ -703,7 +703,10 @@ export function StoriesStudio() {
       }));
     } catch (error) { setFlowStatusError(plainError(error)); return; }
     const mapping = flowCharacterMapping(orderedReferences);
-    const materialPrompt = mapping ? mapping + "\n" + prompt : prompt;
+    let materialPrompt: string;
+    try { materialPrompt = auditFlowMaterial(prompt,scene.characters,project.characters,scene.dialogue); }
+    catch (error) { setFlowStatusError(plainError(error)); return; }
+    if (materialPrompt !== mapping + "\n" + prompt) { setFlowStatusError("Associação de referências inconsistente."); return; }
     if (countStoryPromptCharacters(materialPrompt) > 1600) {
       setFlowStatusError("Prompt e referências excedem 1600 caracteres. Reduza o texto antes de gerar.");
       return;
@@ -2122,7 +2125,7 @@ export function StoriesStudio() {
       </fieldset>
       {productionPlatform === "google-flow" && <label className="block text-sm font-medium">Duração selecionada no Flow
         <select className={field} disabled={busy} value={flowDurationSeconds ?? ""} onChange={e=>setFlowDurationSeconds(Number(e.target.value)||undefined)}>
-          <option value="">Não informada · planejar falas para 4 s</option>
+          <option value="">Não informada · estimativa editorial de 8 s</option>
           {[4,6,8,10].map(seconds=><option key={seconds} value={seconds}>{seconds} s</option>)}
         </select>
       </label>}
