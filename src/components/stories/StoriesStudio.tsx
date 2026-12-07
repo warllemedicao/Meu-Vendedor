@@ -261,6 +261,49 @@ export function StoriesStudio() {
       setImageConfigured(Boolean(config.configured));
     }).catch(() => setImageConfigured(false));
   }, [user]);
+  // Renew the actual project references, including paths not present in the library.
+  const referencePathsKey = JSON.stringify([...new Set((project?.characters || []).map(ch=>ch.referenceImagePath).filter((p): p is string=>Boolean(p)))].sort());
+  const referenceRefreshInFlight = useRef(new Map<string,Promise<void>>());
+  const referenceRefreshAttempts = useRef(new Map<string,number>());
+  const refreshReferenceImages = useCallback(async (onlyPath?: string) => {
+    const client = getSupabase(); if (!client || !user) return;
+    const paths: string[] = onlyPath ? [onlyPath] : JSON.parse(referencePathsKey);
+    await Promise.all(paths.map(path => {
+      const existing = referenceRefreshInFlight.current.get(path);
+      if (existing) return existing;
+      const task = (async () => {
+        try {
+          const {data,error:signError}=await client.storage.from("mv-story-images").createSignedUrl(path,600);
+          if (!signError && data?.signedUrl) {
+            const url=data.signedUrl;
+            setCharacterImageUrls(prev=>({...prev,[path]:url}));
+            setLibraryImageUrls(prev=>path in prev?{...prev,[path]:url}:prev);
+          } else {
+            setCharacterImageUrls(prev=>{const next={...prev};delete next[path];return next;});
+          }
+        } finally {referenceRefreshInFlight.current.delete(path);}
+      })();
+      referenceRefreshInFlight.current.set(path,task);
+      return task;
+    }));
+  },[user,referencePathsKey]);
+  const recoverReferenceImage = (path: string) => {
+    const now=Date.now();
+    if(now-(referenceRefreshAttempts.current.get(path)||0)<30000)return;
+    referenceRefreshAttempts.current.set(path,now);
+    void refreshReferenceImages(path).catch(()=>{});
+  };
+  useEffect(()=>{
+    if(!project?.id || !user)return;
+    const renew=()=>{if(document.visibilityState==="visible")void refreshReferenceImages().catch(()=>{});};
+    renew();
+    const timer=window.setInterval(renew,480000);
+    document.addEventListener("visibilitychange",renew);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",renew);};
+  },[project?.id,user,refreshReferenceImages]);
+  async function refreshCharacterImages(){
+    await Promise.all([loadCharacterLibrary(),refreshReferenceImages()]);
+  }
   const promptKey = (sceneNumber: number, provider: Platform) => provider + ":" + sceneNumber;
   async function downloadReference(storagePath: string, name: string) {
     const client = getSupabase(); if (!client) return;
@@ -2610,7 +2653,7 @@ export function StoriesStudio() {
       </div>}
       {sceneWorkbenchStep === "personagens" && <div className="rounded-xl border border-border p-3 space-y-3">
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Imagens dos personagens</h3>
-          <button className={button + " !text-xs !px-2 !py-1"} disabled={busy} onClick={() => void loadCharacterLibrary()}>Atualizar</button></div>
+          <button className={button + " !text-xs !px-2 !py-1"} disabled={busy} onClick={() => void refreshCharacterImages().catch(()=>setError("Não foi possível atualizar as imagens."))}>Atualizar</button></div>
         {project.scenes.filter(scene => scene.number === expandedScene).map(scene => {
           const present = project.characters.map((character,index) => ({character,index}))
             .filter(({character}) => scene.characters.includes(character.name));
@@ -2624,7 +2667,7 @@ export function StoriesStudio() {
               const adding = addingCharacterImageIndex === ci;
               return <div key={ci} className="rounded-xl border border-border p-3 space-y-3">
                 <div className="flex items-center gap-2">
-                  {url ? <img src={url} alt={char.name} className="h-12 w-12 rounded-lg object-cover"/> : <div className="h-12 w-12 rounded-lg bg-surface-secondary"/>}
+                  {url ? <img src={url} alt={char.name} onError={()=>{if(path)recoverReferenceImage(path);}} className="h-12 w-12 rounded-lg object-cover"/> : <div className="h-12 w-12 rounded-lg bg-surface-secondary"/>}
                   <div className="min-w-0 flex-1"><p className="text-sm font-semibold">{char.name}</p>
                     {path && <p className="text-xs text-muted">Imagem salva</p>}</div>
                 </div>
@@ -2886,7 +2929,7 @@ export function StoriesStudio() {
                     const imagePath=char.referenceImagePath;
                     const url=imagePath && (characterImageUrls[imagePath] || libraryImageUrls[imagePath]);
                     return <div key={char.name} className="w-20 space-y-1 text-center">
-                      {url ? <img src={url} alt={"Imagem de " + char.name} className="aspect-square w-full rounded-lg object-cover"/> :
+                      {url ? <img src={url} alt={"Imagem de " + char.name} onError={()=>{if(imagePath)recoverReferenceImage(imagePath);}} className="aspect-square w-full rounded-lg object-cover"/> :
                         <div className="flex aspect-square items-center justify-center rounded-lg border border-dashed border-border text-xs text-muted">Sem foto</div>}
                       <p className="truncate text-xs font-medium" title={char.name}>Imagem {imageIndex + 1} · {char.name}</p>
                     </div>;
