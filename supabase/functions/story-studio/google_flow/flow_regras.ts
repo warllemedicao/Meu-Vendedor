@@ -8,9 +8,10 @@ export const googleFlowAgent = {
 } as const;
 
 // The executor does not report the active clip duration. Use a conservative
-// editorial estimate until an explicit duration is available for this request.
+// editorial estimate until an explicit duration is available for this request. Eight seconds is an
+// editorial planning assumption, not a claim about the active model.
 export function flowSpeechBudget(seconds: unknown, turns: number) {
-  const available = typeof seconds === "number" && [4,6,8,10].includes(seconds) ? seconds : 4;
+  const available = typeof seconds === "number" && [4,6,8,10].includes(seconds) ? seconds : 8;
   const actionAndPauses = 1 + Math.max(0, turns - 1) * 0.5;
   return Math.floor((available - actionAndPauses) * 150 / 60);
 }

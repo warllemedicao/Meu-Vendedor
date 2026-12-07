@@ -2125,7 +2125,7 @@ export function StoriesStudio() {
       </fieldset>
       {productionPlatform === "google-flow" && <label className="block text-sm font-medium">Duração selecionada no Flow
         <select className={field} disabled={busy} value={flowDurationSeconds ?? ""} onChange={e=>setFlowDurationSeconds(Number(e.target.value)||undefined)}>
-          <option value="">Não informada · planejar falas para 4 s</option>
+          <option value="">Não informada · estimativa editorial de 8 s</option>
           {[4,6,8,10].map(seconds=><option key={seconds} value={seconds}>{seconds} s</option>)}
         </select>
       </label>}

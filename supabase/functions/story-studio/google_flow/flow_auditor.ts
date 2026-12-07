@@ -34,3 +34,19 @@ export function auditFlowMaterial(prompt: string, names: string[], roster: FlowC
   }
   return material;
 }
+
+// Parse explicit speaker-labelled source lines without guessing prose dialogue.
+export function flowSourceLines(source: string, names: string[]) {
+  const lookup = new Map(names.map(name=>[name.toLocaleLowerCase("pt-BR"),name]));
+  return source.split(/\r?\n/).flatMap(line=>{
+    const match = line.trim().match(/^([^:\n]{1,100}):\s*(.+)$/);
+    if (!match) return [];
+    const speaker = lookup.get(match[1].trim().toLocaleLowerCase("pt-BR"));
+    return speaker ? [{speaker,text:match[2].trim().replace(/^["“]|["”]$/g,"")}] : [];
+  });
+}
+export function flowDialogueIssues(dialogue: {speaker:string;text:string}[], source: {speaker:string;text:string}[]) {
+  if (!source.length) return [];
+  const norm = (text:string)=>text.normalize("NFC").replace(/\s+/g," ").trim();
+  return dialogue.filter(line=>line.speaker.toLowerCase()!=="narrador" && !source.some(original=>original.speaker===line.speaker && norm(original.text).includes(norm(line.text)))).map(line=>"Preservar a fala original de "+line.speaker+" sem inventar texto");
+}

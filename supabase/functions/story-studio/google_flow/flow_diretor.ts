@@ -1,3 +1,4 @@
+import { flowSourceLines, flowDialogueIssues } from "./flow_auditor.ts";
 import { flowAdaptation, directionSchema, readDirection } from "./flow_roteiro.ts";
 import { flowSpeechBudget } from "./flow_regras.ts";
 import type { AdaptationInput } from "../shared/direcao.ts";
@@ -12,6 +13,7 @@ export async function directFlow({body,title,source,totalScenes,origin,character
       const saved = Array.isArray(body.savedScenes) && body.savedScenes.length===totalScenes ? body.savedScenes : [];
       const locked = new Set<number>();
       const candidates: unknown[] = Array.from({length:totalScenes},(_,i)=>saved[i]||null);
+      const sourceLines = flowSourceLines(source,characters.map(ch=>ch.name));
       const canonical = new Map(characters.map(ch=>[ch.name.toLocaleLowerCase("pt-BR"),ch.name]));
       function inspect(raw:unknown,index:number) {
         if (!record(raw)) return {scene:null,issues:["estrutura inválida"]};
@@ -30,6 +32,7 @@ export async function directFlow({body,title,source,totalScenes,origin,character
         if(scene.dialogue.length>2 || words>budget) issues.push("redistribuir frases completas: até "+budget+" palavras nesta cena");
         const direction = readDirection(raw.flowDirection);
         if (!direction && raw !== saved[index]) issues.push("completar os cinco campos da direção");
+        if(raw !== saved[index]) issues.push(...flowDialogueIssues(scene.dialogue,sourceLines));
         if(scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador"&&!scene.characters.includes(d.speaker))) issues.push("falante precisa estar presente ou ser narrador");
         return {scene:direction ? {...scene,flowDirection:direction} : scene,issues};
       }

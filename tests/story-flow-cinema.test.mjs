@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compileFlowPrompt, directFlowPrompts } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
-import { flowMapping,orderedFlowCast,auditFlowMaterial } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
+import { flowMapping,orderedFlowCast,auditFlowMaterial,flowSourceLines,flowDialogueIssues } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
 import { flowSpeechBudget } from "../supabase/functions/story-studio/google_flow/flow_regras.ts";
 import { directStory,storyInstructions } from "../supabase/functions/story-studio/shared/roteador.ts";
 
@@ -22,7 +22,7 @@ test("Flow locks attachment order even when the library order is reversed",()=>{
 test("Flow plans speech using clip time and pauses, keeping legacy routing",()=>{
   assert.ok(flowSpeechBudget(8,1)>flowSpeechBudget(4,1));
   assert.ok(flowSpeechBudget(8,2)<flowSpeechBudget(8,1));
-  assert.equal(flowSpeechBudget(undefined,1),flowSpeechBudget(4,1));
+  assert.equal(flowSpeechBudget(undefined,1),flowSpeechBudget(8,1));
   assert.equal(storyInstructions(undefined,6),storyInstructions("dreamina",6));
   assert.notEqual(storyInstructions("google-flow",6),storyInstructions("dreamina",6));
 });
@@ -58,4 +58,12 @@ test("Flow rejects missing speech, duplicate image mapping and incorrect referen
  assert.throws(()=>auditFlowMaterial(prompt.replace("Vamos conversar.",""),names,cast,dialogue));
  assert.throws(()=>auditFlowMaterial(flowMapping(names)+"\n"+prompt,names,cast,dialogue));
  assert.throws(()=>auditFlowMaterial(prompt,names,[cast[0],{name:"Charlote"}],dialogue));
+});
+
+test("Flow audits explicit source dialogue without guessing prose",()=>{
+ const source=flowSourceLines('Galeto: Vamos conversar amanhã.\nCharlote: Está bem.\nUma descrição.',["Galeto","Charlote"]);
+ assert.equal(source.length,2);
+ assert.deepEqual(flowDialogueIssues([{speaker:"Galeto",text:"Vamos conversar amanhã."}],source),[]);
+ assert.equal(flowDialogueIssues([{speaker:"Charlote",text:"Vamos conversar amanhã."}],source).length,1);
+ assert.deepEqual(flowDialogueIssues([{speaker:"Galeto",text:"Olá."}],[]),[]);
 });
