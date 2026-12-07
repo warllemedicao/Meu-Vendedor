@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compileFlowPrompt, directFlowPrompts } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
-import { flowMapping,orderedFlowCast } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
+import { flowMapping,orderedFlowCast,auditFlowMaterial } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
 import { flowSpeechBudget } from "../supabase/functions/story-studio/google_flow/flow_regras.ts";
 import { directStory,storyInstructions } from "../supabase/functions/story-studio/shared/roteador.ts";
 
@@ -48,3 +48,14 @@ test("Flow adapts a silent scene once with structured direction", async()=>{
  const outputs=await directFlowPrompts([scene,{...scene,flowDirection:undefined}],cast,writer);
  assert.equal(calls,1);assert.equal(outputs[0],approved);assert.match(outputs[1],/Plano geral/);assert.match(outputs[0],/Vamos conversar amanhã\./);
  });
+
+test("Flow rejects missing speech, duplicate image mapping and incorrect reference paths before submission",()=>{
+ const cast=[{name:"Galeto",referenceImagePath:"g"},{name:"Charlote",referenceImagePath:"c"}];
+ const names=["Charlote","Galeto"], dialogue=[{speaker:"Charlote",text:"Vamos conversar."}];
+ const scene={setting:"Pátio",action:"Charlote olha para Galeto.",characters:names,dialogue};
+ const prompt=compileFlowPrompt(scene,cast);
+ assert.equal(auditFlowMaterial(prompt,names,cast,dialogue),flowMapping(names)+"\n"+prompt);
+ assert.throws(()=>auditFlowMaterial(prompt.replace("Vamos conversar.",""),names,cast,dialogue));
+ assert.throws(()=>auditFlowMaterial(flowMapping(names)+"\n"+prompt,names,cast,dialogue));
+ assert.throws(()=>auditFlowMaterial(prompt,names,[cast[0],{name:"Charlote"}],dialogue));
+});

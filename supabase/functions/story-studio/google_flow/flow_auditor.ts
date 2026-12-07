@@ -17,3 +17,20 @@ export function orderedFlowCast(names: string[], roster: FlowCast[], requireImag
 export function flowMapping(names: string[]) {
   return names.map((name,index) => "Imagem " + (index+1) + " anexada = " + name.trim()).join("; ");
 }
+
+// Verify the authored material before submitting a paid video request.
+// Image paths establish association, not pixel-level fidelity of the rendered video.
+export function auditFlowMaterial(prompt: string, names: string[], roster: FlowCast[], dialogue: {speaker:string;text:string}[], maximum = 1600) {
+  orderedFlowCast(names, roster, true);
+  if (!prompt.trim()) throw new Error("Prepare o prompt da cena.");
+  if (/^\s*Imagem\s+\d+\s+anexada\s*=/im.test(prompt)) throw new Error("Remova o mapeamento duplicado das imagens; o sistema já o inclui.");
+  const material = flowMapping(names) + "\n" + prompt.trim();
+  if (material.length > maximum) throw new Error("Prompt e referências excedem 1600 caracteres.");
+  let cursor = 0;
+  for (const line of dialogue) {
+    const index = prompt.indexOf(line.text,cursor);
+    if (index < 0 || !prompt.slice(cursor,index).toLocaleLowerCase("pt-BR").includes(line.speaker.toLocaleLowerCase("pt-BR"))) throw new Error("O prompt não preserva a fala de " + line.speaker + " na ordem aprovada.");
+    cursor = index + line.text.length;
+  }
+  return material;
+}

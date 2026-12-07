@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
-import { orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
+import { auditFlowMaterial, orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
@@ -703,7 +703,10 @@ export function StoriesStudio() {
       }));
     } catch (error) { setFlowStatusError(plainError(error)); return; }
     const mapping = flowCharacterMapping(orderedReferences);
-    const materialPrompt = mapping ? mapping + "\n" + prompt : prompt;
+    let materialPrompt: string;
+    try { materialPrompt = auditFlowMaterial(prompt,scene.characters,project.characters,scene.dialogue); }
+    catch (error) { setFlowStatusError(plainError(error)); return; }
+    if (materialPrompt !== mapping + "\n" + prompt) { setFlowStatusError("Associação de referências inconsistente."); return; }
     if (countStoryPromptCharacters(materialPrompt) > 1600) {
       setFlowStatusError("Prompt e referências excedem 1600 caracteres. Reduza o texto antes de gerar.");
       return;
