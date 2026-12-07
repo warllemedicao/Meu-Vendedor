@@ -196,7 +196,7 @@ export function makeLocalYouTubeClipDrafts(
   const voiceover = options.youtubeAudio === "voiceover";
   const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
     !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const frame = (hasIdentity?"Fixed medium-wide shot. Setting: ":"3D animation. Steady medium shot. Setting: ") + setting + ". ";
+  const frame = (hasIdentity?"Medium-wide shot following the action. Setting: ":"3D animation. Steady medium shot. Setting: ") + setting + ". ";
   const dialogue = voiceover ? "" : scene.dialogue.map(line =>
     line.speaker + ' (' + "Brazilian Portuguese" + '): "' + line.text + '"').join(" ");
   // A single prompt always includes every dialogue turn, in the exact source order.
@@ -210,7 +210,7 @@ export function makeLocalYouTubeClipDrafts(
   const vocal=voiceover?"":voiceDirections(scene.dialogue,orderedCast);
   const candidates=vocal?variants.map(v=>v+" "+vocal):variants;
   let text = pickStoryCandidate("youtube-create", scene, candidates);
-  if(hasIdentity){const extras=["Keep exact reference heads, bodies, clothing and proportions. No identity swaps.",...(orderedCast.length>1?["Keep characters spatially distinct and preserve their positions."]:[]),...(dialogue?["Only the current speaker moves their mouth; others react silently."]:[]), "Natural gestures, stable anatomy and consistent ambient light."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
+  if(hasIdentity){const extras=["Keep exact reference heads, bodies, clothing and proportions. No identity swaps.",...(orderedCast.length>1?["Keep identities distinct as characters move; follow the approved blocking."]:[]),...(dialogue?["Only the current speaker moves their mouth; others react silently."]:[]), "Show approved body movement and object interactions, not just hand gestures."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
   return [{
     scene: scene.number, platform: "youtube-create", text,
     notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
