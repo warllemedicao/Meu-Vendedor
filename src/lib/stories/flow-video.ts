@@ -1,3 +1,4 @@
+import {flowMapping} from "../../../supabase/functions/story-studio/google_flow/flow_auditor.ts";
 /** Prepare scene references in their explicit Image 1 → 2 → 3 order.
  * Source images remain intact in the private Story Images bucket. */
 export type FlowReference = { character: string; storagePath: string };
@@ -62,8 +63,7 @@ export async function prepareFlowReferenceImages(
 }
 
 export function flowCharacterMapping(references: FlowReference[]): string {
-  return references.map((ref, index) =>
-    "Imagem " + (index + 1) + " anexada = " + ref.character.trim()).join("; ");
+  return flowMapping(references.map(ref => ref.character));
 }
 
 export type FlowSceneJob = {

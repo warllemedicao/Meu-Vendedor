@@ -27,7 +27,7 @@ test('HIST_FLOW scenes start without viewer and show compact GERAR/9:16 video', 
 test('referenced images keep scene-defined 1->2->3 order and no fake completion', async () => {
   const studioCode = await readFile(studio, 'utf8');
   const helper = await readFile(flowUtil, 'utf8');
-  assert.match(studioCode, /new Set\(scene.characters\)/);
+  assert.match(studioCode, /orderedFlowCast\(scene.characters,project.characters,true\)/);
   assert.match(studioCode, /flowCharacterMapping\(orderedReferences\)/);
   assert.match(helper, /for \(const \[index, ref\] of references.entries\(\)\)/);
   assert.match(helper, /if \(job.status === "completed"\) return 100/);

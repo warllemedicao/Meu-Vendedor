@@ -1,0 +1,38 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { compileFlowPrompt } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
+import { flowMapping,orderedFlowCast } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
+import { flowSpeechBudget } from "../supabase/functions/story-studio/google_flow/flow_regras.ts";
+import { directStory,storyInstructions } from "../supabase/functions/story-studio/shared/roteador.ts";
+
+test("Flow locks attachment order even when the library order is reversed",()=>{
+  const roster=[{name:"Galeto",referenceImagePath:"g",visual:"generic human"},{name:"Charlote",referenceImagePath:"c"}];
+  const scene={characters:["Charlote","Galeto"],setting:"Fazenda",action:"Charlote olha para Galeto.",dialogue:[]};
+  const refs=orderedFlowCast(scene.characters,roster,true);
+  assert.deepEqual(refs.map(ch=>ch.referenceImagePath),["c","g"]);
+  const prompt=compileFlowPrompt(scene,roster);
+  const material=flowMapping(refs.map(ch=>ch.name))+"\n"+prompt;
+  assert.match(material,/^Imagem 1 anexada = Charlote; Imagem 2 anexada = Galeto/);
+  assert.doesNotMatch(prompt,/generic human|Imagem 1|@/);
+  assert.ok(material.length<=1600);
+  assert.throws(()=>orderedFlowCast(scene.characters,[roster[0],{...roster[1],referenceImagePath:"g"}],true));
+  assert.throws(()=>orderedFlowCast(scene.characters,[roster[0],{name:"Charlote"}],true));
+  assert.throws(()=>compileFlowPrompt({...scene,action:"a".repeat(1600)},roster));
+});
+test("Flow plans speech using clip time and pauses, keeping legacy routing",()=>{
+  assert.ok(flowSpeechBudget(8,1)>flowSpeechBudget(4,1));
+  assert.ok(flowSpeechBudget(8,2)<flowSpeechBudget(8,1));
+  assert.equal(flowSpeechBudget(undefined,1),flowSpeechBudget(4,1));
+  assert.equal(storyInstructions(undefined,6),storyInstructions("dreamina",6));
+  assert.notEqual(storyInstructions("google-flow",6),storyInstructions("dreamina",6));
+});
+test("Flow adapts a silent scene once with structured direction", async()=>{
+  const scene={title:"A espera",setting:"Pátio",action:"Galeto espera.",characters:["Galeto"],dialogue:[],transition:"Anoitece.",flowDirection:{initial:"Em pé",camera:"Plano geral",light:"Sol baixo",audio:"Vento",final:"Imóvel"}};
+  const context={body:{productionPlatform:"google-flow"},title:"A espera",source:"Galeto espera.",totalScenes:6,origin:"test",characters:[{name:"Galeto"}],names:new Set(["galeto"]),record:x=>x!==null&&typeof x==="object",json:x=>x,clean:x=>x||"",normalizeScene:(x,i)=>({...x,number:i+1,durationSeconds:10})};
+  let calls=0;
+  const result=await directStory({...context,storyText:async()=>{calls++;return {scenes:Array(6).fill(scene)}}});
+  assert.equal(calls,1); assert.ok(result.validated); assert.deepEqual(result.scenes[0].flowDirection,scene.flowDirection);
+  const savedScenes=result.scenes.slice(); savedScenes[3]=null;
+  const resumed=await directStory({...context,body:{...context.body,savedScenes},storyText:async()=>({corrections:[{...scene,number:4}]})});
+  assert.deepEqual(resumed.scenes,result.scenes);
+});

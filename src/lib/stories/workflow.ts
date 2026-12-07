@@ -1,3 +1,4 @@
+import { compileFlowPrompt } from "../../../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [
   { key: "temas", title: "Temas", description: "Escolha uma ideia" },
@@ -234,13 +235,6 @@ export function makeLocalPromptDrafts(
     const speechDirection = directedSpeech(scene);
     const reviewNotes = reviewStoryScene(scene);
     const style = STORY_CHARACTER_STYLE_INSTRUCTIONS[characterStyle];
-    const styleLine = style ? "Tipo visual da história: " + style : "Tipo visual: seguir integralmente as imagens de referência.";
-    const identityLines = (limit: number) => cast.map(ch => {
-      const visual = cleanStoryText(ch.referenceImagePrompt || ch.visual)
-        .replace(/\b(?:reference image attached manually|attach(?:ed)? reference image manually)\b/gi, "").trim();
-      const concise = visual.length > limit ? visual.slice(0, limit).replace(/\s+\S*$/, "").trim() + "…" : visual;
-      return ch.name + ": " + (concise || "seguir imagem de referência aprovada");
-    }).join("; ");
     if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
       !characterNames.has(line.speaker.trim().toLocaleLowerCase("pt-BR"))))
       throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
@@ -254,17 +248,7 @@ export function makeLocalPromptDrafts(
       text = clips[0].text;
       notice = clips.map(clip => clip.notice).filter(Boolean).join(" ");
     } else if (platform === "google-flow") {
-      const subject = scene.characters.join(", ");
-      const dialogue = speech ? speechDirection : "";
-      const variants = [220, 130, 65].map(limit => [
-        styleLine,
-        "Personagens: " + subject + ". Preserve a anatomia, cores, roupas e acessórios das imagens anexadas acima de qualquer estilo geral.",
-        "Identidades das imagens aprovadas: " + identityLines(limit),
-        "Ação do roteiro: " + action,
-        "Ambiente do roteiro: " + setting,
-        dialogue,
-      ].filter(Boolean).join("\n"));
-      text = pickStoryCandidate(platform, scene, variants);
+      text = compileFlowPrompt(scene,characters,style);
       notice = "O Flow recebe a associação real entre nomes e imagens anexadas; preserve a ordem do elenco. Não presuma elementos @ cadastrados.";
     } else {
       const labeledAction = cast.reduce((value, ch, i) =>

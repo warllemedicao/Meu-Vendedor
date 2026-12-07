@@ -1,3 +1,4 @@
+import { flowStoryInstructions } from "../google_flow/flow_historia.ts";
 import type { AdaptationInput } from "./direcao.ts";
 import { directFlow } from "../google_flow/flow_diretor.ts";
 import { directDreamina } from "../dreamina/dream_diretor.ts";
@@ -20,9 +21,10 @@ export function directStory(input: AdaptationInput) {
   const {body} = input;
   if(body.productionPlatform==="youtube-create") return directYoutube(input);
   if (body.productionPlatform === "dreamina") return directDreamina(input);
-  return directFlow(input);
+  return body.productionPlatform === "google-flow" ? directFlow(input) : directDreamina(input);
 }
 
 export function storyInstructions(platform: unknown, totalScenes: number) {
+  if (platform === "google-flow") return flowStoryInstructions(totalScenes);
   return platform === "youtube-create" ? youtubeStoryInstructions(totalScenes) : originalStoryInstructions;
 }
