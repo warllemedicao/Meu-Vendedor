@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { compileFlowPrompt, directFlowPrompts } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 import { flowMapping,orderedFlowCast,auditFlowMaterial,flowSourceLines,flowDialogueIssues } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
 import { flowSpeechBudget } from "../supabase/functions/story-studio/google_flow/flow_regras.ts";
-import { directStory,storyInstructions } from "../supabase/functions/story-studio/shared/roteador.ts";
+import { directStory,storyInstructions,storyClipSeconds } from "../supabase/functions/story-studio/shared/roteador.ts";
 
 test("Flow locks attachment order even when the library order is reversed",()=>{
   const roster=[{name:"Galeto",referenceImagePath:"g",visual:"generic human"},{name:"Charlote",referenceImagePath:"c"}];
@@ -24,7 +24,20 @@ test("Flow plans speech using clip time and pauses, keeping legacy routing",()=>
   assert.ok(flowSpeechBudget(8,2)<flowSpeechBudget(8,1));
   assert.equal(flowSpeechBudget(undefined,1),flowSpeechBudget(8,1));
   assert.equal(storyInstructions(undefined,6),storyInstructions("dreamina",6));
-  assert.notEqual(storyInstructions("google-flow",6),storyInstructions("dreamina",6));
+  assert.equal(storyInstructions("google-flow",6,10),storyInstructions("dreamina",6));
+  assert.equal(storyInstructions("youtube-create",6),storyInstructions("dreamina",6));
+  assert.notEqual(storyInstructions("google-flow",6,4),storyInstructions("google-flow",6,10));
+  assert.match(storyInstructions("google-flow",6,4),/24 segundos/);
+  assert.match(storyInstructions("google-flow",6),/48 segundos/);
+  assert.match(storyInstructions("youtube-create",6),/60 segundos/);
+  assert.equal(storyClipSeconds("google-flow",99),8);
+  assert.equal(storyClipSeconds("dreamina",4),10);
+});
+test("one literary authority preserves narrative quality and dialogue format for all platforms",()=>{
+  const instruction=storyInstructions("youtube-create",8);
+  for(const rule of [/causa e consequência/,/nomes EXATOS/,/Nome: fala/,/até três personagens/,/desfecho/,/trocadilhos/,/Não escreva prompts/,/144 palavras/]) assert.match(instruction,rule);
+  assert.equal(instruction,storyInstructions("google-flow",8,10));
+  assert.equal(instruction,storyInstructions("dreamina",8));
 });
 test("Flow adapts a silent scene once with structured direction", async()=>{
   const scene={title:"A espera",setting:"Pátio",action:"Galeto espera.",characters:["Galeto"],dialogue:[],transition:"Anoitece.",flowDirection:{initial:"Em pé",camera:"Plano geral",light:"Sol baixo",audio:"Vento",final:"Imóvel"}};

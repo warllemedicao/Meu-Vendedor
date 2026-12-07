@@ -1,5 +1,5 @@
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
-import { directStory, storyInstructions, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
+import { directStory, storyInstructions, storyClipSeconds, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
 import { storyPromptAgents as RULES } from "./shared/roteador.ts";
 import { generateStoryText } from "./shared/providers.ts";
 import { isUnverifiedVisual } from "./shared/editorial.ts";
@@ -393,8 +393,8 @@ Deno.serve(async (request) => {
       if (names.size !== characters.length) throw new Error("character_invalid");
       if (body.action === "literary_story") {
         const result = await storyText("creative",
-          storyInstructions(body.productionPlatform,totalScenes),
-          {title,source,genre:clean(body.genre,80),characters,durationSeconds:totalScenes*10},3000,
+          storyInstructions(body.productionPlatform,totalScenes,body.flowDurationSeconds),
+          {title,source,genre:clean(body.genre,80),characters,durationSeconds:totalScenes*storyClipSeconds(body.productionPlatform,body.flowDurationSeconds)},3000,
           {type:"object",properties:{story:{type:"string"}},required:["story"]});
         if (!record(result) || !string(result.story,12000)) throw new Error("script_invalid");
         return json({story:result.story.trim()},200,origin);
