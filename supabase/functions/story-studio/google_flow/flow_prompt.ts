@@ -14,7 +14,7 @@ export function compileFlowPrompt(scene: Scene, roster: FlowCast[], fallbackStyl
   const essential = [flowIdentity, "Elenco: " + scene.characters.join(", "), ...identities,
     "Cena: " + scene.setting, "Ação: " + scene.action,
     ...scene.dialogue.map(d => d.speaker + ': "' + d.text + '"'),
-    scene.dialogue.length ? "Português brasileiro. One character speaks at a time; only the speaker moves their mouth. Distinct voices; never overlap." : "Sem fala."];
+    scene.dialogue.length ? "Português brasileiro. One character speaks at a time. Never overlap voices. Only the speaker moves their mouth; distinct voices." : "Sem fala."];
   const detail = [direction?.initial && "Início: " + direction.initial, "Câmera: " + camera,
     direction?.light && "Luz: " + direction.light, direction?.audio && "Áudio: " + direction.audio,
     direction?.final && "Final: " + direction.final];
