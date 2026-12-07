@@ -15,6 +15,7 @@ on:
       - fix/historias-compilador-youtube
       - fix/youtube-alertas-editoriais
       - fix/youtube-dialogue-complete
+      - fix/historias-flow-fidelidade
       - main
     paths:
       - "src/components/stories/**"

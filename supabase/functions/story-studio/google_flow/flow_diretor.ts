@@ -63,8 +63,8 @@ export async function directFlow({body,title,source,totalScenes,origin,character
         try {
         console.info("story_adaptation_repair",JSON.stringify(invalid.map(({number,issues})=>({number,issues}))));
         const repair = await storyText("direction",
-          flowAdaptation+" Corrija somente os números indicados, preservando as cenas válidas e suas falas. Responda JSON {corrections:[...]}.",
-          {title,characters,story:source,lockedScenes:[...locked].map(number=>({number,scene:candidates[number-1]})),invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
+          flowAdaptation+" Orçamento de palavras para um ou dois turnos: "+[1,2].map(n=>flowSpeechBudget(body.flowDurationSeconds,n)).join("/")+". Corrija somente os números indicados, preservando as cenas válidas e suas falas. Responda JSON {corrections:[...]}.",
+          {title,characters,story:source,lockedScenes:inspected.filter(x=>x.scene&&!invalid.includes(x)).map(x=>({number:x.number,scene:x.scene})),invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
           Math.min(5500,invalid.length*500+300),
           {type:"object",properties:{corrections:{type:"array",items:{...sceneSchema,properties:{...sceneSchema.properties,number:{type:"integer"}},required:[...sceneSchema.required,"number"]},minItems:invalid.length,maxItems:invalid.length}},required:["corrections"]});
         if(!record(repair)||!Array.isArray(repair.corrections)) throw new Error("scene_incomplete");

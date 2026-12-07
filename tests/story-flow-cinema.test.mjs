@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compileFlowPrompt } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
+import { compileFlowPrompt, directFlowPrompts } from "../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 import { flowMapping,orderedFlowCast } from "../supabase/functions/story-studio/google_flow/flow_auditor.ts";
 import { flowSpeechBudget } from "../supabase/functions/story-studio/google_flow/flow_regras.ts";
 import { directStory,storyInstructions } from "../supabase/functions/story-studio/shared/roteador.ts";
@@ -36,3 +36,15 @@ test("Flow adapts a silent scene once with structured direction", async()=>{
   const resumed=await directStory({...context,body:{...context.body,savedScenes},storyText:async()=>({corrections:[{...scene,number:4}]})});
   assert.deepEqual(resumed.scenes,result.scenes);
 });
+
+ test("approved Flow direction compiles without another AI call; missing direction alone is requested",async()=>{
+ const cast=[{name:"Galeto",referenceImagePath:"g"},{name:"Charlote",referenceImagePath:"c"}];
+ const direction={initial:"Galeto à esquerda",camera:"Plano médio fixo",light:"Sol suave",audio:"Vento",final:"Galeto permanece à esquerda"};
+ const scene={setting:"Fazenda",action:"Galeto olha para Charlote.",characters:["Galeto","Charlote"],dialogue:[{speaker:"Galeto",text:"Vamos conversar amanhã."}],flowDirection:direction};
+ let calls=0;
+ const writer=async(role,instruction,payload)=>{calls++;assert.equal(payload.scenes.length,1);return {directions:[{...direction,camera:"Plano geral"}]}};
+ const [approved]=await directFlowPrompts([scene],cast,writer);
+ assert.equal(calls,0);assert.equal(approved,compileFlowPrompt(scene,cast));
+ const outputs=await directFlowPrompts([scene,{...scene,flowDirection:undefined}],cast,writer);
+ assert.equal(calls,1);assert.equal(outputs[0],approved);assert.match(outputs[1],/Plano geral/);assert.match(outputs[0],/Vamos conversar amanhã\./);
+ });
