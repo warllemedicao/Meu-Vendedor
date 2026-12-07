@@ -16,7 +16,7 @@ test("fallback after explicit rejection reaches Qwen then free OpenRouter",async
   assert.equal(calls.length,3);
   assert.equal(calls[0].body.max_completion_tokens,650);
   assert.equal(calls[0].body.reasoning_effort,"high");
-  assert.equal(calls[1].body.reasoning_effort,"none");
+  assert.equal(calls[1].body.reasoning_effort,"medium");
   assert.equal(calls[1].body.model,"qwen/qwen3.8-27b");
   assert.equal(calls[2].body.model,"openrouter/free");
   assert.deepEqual(calls[2].body.provider.max_price,{prompt:0,completion:0});
@@ -87,5 +87,21 @@ test("Gemini leads direction and prompt but not literary creation",()=>{assert.e
 });
 test("literary instructions resolve generic roles without altering character profiles and require actual consequences",()=>{
  const code=readFileSync(new URL("../supabase/functions/story-studio/shared/historia-original.ts",import.meta.url),"utf8");
- assert.match(code,/papéis narrativos e relações/);assert.match(code,/preserve qualquer papel ou relação explicitamente informada/);assert.match(code,/não alteram as fichas/);assert.match(code,/Execute os acontecimentos na narrativa/);
+ assert.match(code,/papéis narrativos e relações/);assert.match(code,/Preserve relações explicitamente definidas/);assert.match(code,/não alteram as fichas/);assert.match(code,/Execute os acontecimentos na narrativa/);
+});
+
+import { literaryCharacters, literaryGenre, originalStoryInstructions } from "../supabase/functions/story-studio/shared/historia-original.ts";
+test("literary input discards visual references and generic character labels, preserving meaningful roles",()=>{
+ const input=[{name:"Marinete",role:"Personagem visual da história",voice:"Voz expressiva em português brasileiro",visual:"Sivirino in a laboratory"},{name:"Galeto",role:"Pai de Charlote",voice:"Mineiro desconfiado",visual:"crossed arms"}];
+ assert.deepEqual(literaryCharacters(input),[{name:"Marinete"},{name:"Galeto",role:"Pai de Charlote",voice:"Mineiro desconfiado"}]);
+ assert.match(literaryGenre("geral"),/gênero dominante/);assert.equal(literaryGenre("comedia"),"comedia");
+});
+test("literary Groq requests return plain prose wrapped server-side, preserving JSON API contract",async()=>{
+ const calls=[];const schema={type:"object",properties:{story:{type:"string"}},required:["story"]};
+ const prose="Charlote entrou na cozinha.\nCharlote: Mãe, tenho uma novidade.\nMarinete sorriu.";
+ const deps={env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push(JSON.parse(init.body));return calls.length===1?new Response(JSON.stringify({error:{code:"json_validate_failed"}}),{status:400}):new Response(JSON.stringify({choices:[{finish_reason:"stop",message:{content:prose}}]}));}};
+ const result=await generateStoryText(deps,"creative",originalStoryInstructions(8),{},3000,schema);
+ assert.deepEqual(result,{story:prose});assert.equal(calls.length,2);
+ assert.equal(calls[0].reasoning_effort,"high");assert.equal(calls[0].include_reasoning,false);assert.equal(calls[0].reasoning_format,undefined);assert.equal(calls[1].reasoning_effort,"medium");assert.equal(calls[1].reasoning_format,"hidden");
+ for(const call of calls){assert.equal(call.response_format.type,"text");assert.equal(call.max_completion_tokens,3000);assert.doesNotMatch(call.messages[0].content,/JSON schema:|Responda somente JSON/);}
 });

@@ -52,7 +52,9 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
       }
       const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
       const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
-      const reasoningEffort = provider==="groq" ? (role==="creative" ? "high" : "low") : provider==="groq-qwen" ? "none" : provider==="cloudflare" ? "low" : undefined;
+      const reasoningEffort = provider==="groq" ? (role==="creative" ? "high" : "low") : provider==="groq-qwen" ? (role==="creative" ? "medium" : "none") : provider==="cloudflare" ? "low" : undefined;
+      const literaryText = isGroq && role==="creative" && obj(schema) && obj(schema.properties) && Object.keys(schema.properties).length===1 && obj(schema.properties.story) && schema.properties.story.type==="string";
+      const literaryInstruction = literaryText ? instruction.replace("Responda somente JSON {story:string}, com a história completa.","Entregue somente o texto completo da história, sem JSON, título adicional ou comentário.") : instruction;
       const controller=new AbortController();
       const timer=setTimeout(()=>controller.abort(),Math.min(STORY_REQUEST_TIMEOUT_MS,Math.max(1000,STORY_DEADLINE_MS-(Date.now()-started))));
       try {
@@ -60,13 +62,15 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
           method:"POST",redirect:"error",signal:controller.signal,
           headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
           body:JSON.stringify({
-            model,messages:[{role:"system",content:instruction+(schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:payloadText}],
-            temperature:0.6,response_format:{type:"json_object"},
-            ...(isGroq?{max_completion_tokens:maxTokens,reasoning_effort:reasoningEffort}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:reasoningEffort}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
+            model,messages:[{role:"system",content:literaryInstruction+(!literaryText&&schema?"\nJSON schema: "+JSON.stringify(schema):"")},{role:"user",content:payloadText}],
+            temperature:0.6,response_format:{type:literaryText?"text":"json_object"},
+            ...(isGroq?{max_completion_tokens:maxTokens,reasoning_effort:reasoningEffort,...(role==="creative"?(provider==="groq"?{include_reasoning:false}:{reasoning_format:"hidden"}):{})}:provider==="cloudflare"?{max_tokens:maxTokens,reasoning_effort:reasoningEffort}:{max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0},require_parameters:true,allow_fallbacks:false}}),
           }),
         });
         if(!response.ok){
-          console.warn("story_text_provider_rejected",{provider,model,status:response.status,role});
+          let errorCode: string | null = null;
+          try { const failure:unknown=await response.json(); if(obj(failure)&&obj(failure.error)&&typeof failure.error.code==="string"&&/^[a-zA-Z0-9_-]{1,80}$/.test(failure.error.code)) errorCode=failure.error.code; } catch { /* Do not log raw provider bodies or user content. */ }
+          console.warn("story_text_provider_rejected",{provider,model,status:response.status,role,reasoningEffort,errorCode});
           if(response.status===429){const retry=Number(response.headers.get("retry-after"));cooldown.set(provider,Date.now()+Math.max(60,Math.min(86400,Number.isFinite(retry)?retry:60))*1000);throw new Error("story_provider_quota");}
           if([401,402,403,404].includes(response.status))throw new Error("story_provider_unavailable");
           throw new Error("story_provider_request_failed");
@@ -79,7 +83,8 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
         if(choice.finish_reason==="length")throw new Error("story_provider_output_truncated");
         if(choice.finish_reason!=="stop"||!obj(choice.message)||typeof choice.message.content!=="string"||choice.message.content.length>180_000)throw new Error("story_provider_invalid_response");
         let parsed:unknown;
-        try{parsed=JSON.parse(choice.message.content)}catch{throw new Error("story_provider_invalid_response")}
+        try{parsed=literaryText?{story:choice.message.content.trim()}:JSON.parse(choice.message.content)}catch{throw new Error("story_provider_invalid_response")}
+        if(literaryText&&obj(parsed)&&(!parsed.story||typeof parsed.story!=="string"||parsed.story.length>12000))throw new Error("story_provider_invalid_response");
         if(!matchesSchema(parsed,schema))throw new Error("story_provider_invalid_response");
         return parsed;
       }catch(error){

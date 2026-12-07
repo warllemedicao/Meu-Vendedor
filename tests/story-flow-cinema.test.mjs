@@ -35,7 +35,7 @@ test("Flow plans speech using clip time and pauses, keeping legacy routing",()=>
 });
 test("one literary authority preserves narrative quality and dialogue format for all platforms",()=>{
   const instruction=storyInstructions("youtube-create",8);
-  for(const rule of [/causa e consequência/,/nomes EXATOS/,/Nome: fala/,/até três personagens/,/desfecho/,/trocadilhos/,/Não escreva prompts/,/144 palavras/]) assert.match(instruction,rule);
+  for(const rule of [/causa e consequência/,/nomes EXATOS/,/Nome: fala/,/sem dividir em cenas/,/desfecho/,/trocadilhos/,/Não escreva prompts/,/80 segundos/]) assert.match(instruction,rule);
   assert.equal(instruction,storyInstructions("google-flow",8,10));
   assert.equal(instruction,storyInstructions("dreamina",8));
 });
