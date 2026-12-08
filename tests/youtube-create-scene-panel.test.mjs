@@ -39,13 +39,19 @@ test("Configurações não mostra mais o painel do Android Automate", () => {
   assert.doesNotMatch(settings, /YouTubeCreateAutomateSettings/);
 });
 
-test("Interrupção do Automate libera a geração sem painéis adicionais", () => {
-  assert.match(source, /result\.status === "failed"/);
-  assert.match(source, /setNote\("Processo interrompido"\)/);
-  assert.match(source, /window\.localStorage\.removeItem\(jobKey\)/);
-  assert.match(source, /setJobId\(" "\)|setJobId\(""\)/);
-  assert.match(source, /setPhase\("idle"\)/);
+test("Falha libera GERAR e exibe a mensagem somente na cena associada ao job", () => {
+  assert.match(source, /const jobKey = .*ownerId.*projectId.*sceneNumber/);
+  assert.match(source, /\.select\("id,status,video_path,error_message"\)\.eq\("user_id",ownerId\)\s*\.eq\("id",jobId\)/);
+  assert.match(source, /if \(disposed\) return;[\s\S]*if \(result\.id !== jobId\) return;/);
+  const failed = source.split('if (result.status === "failed") {')[1].split('return;')[0];
+  assert.match(failed, /window\.localStorage\.removeItem\(jobKey\)/);
+  assert.match(failed, /setJobId\(""\)/);
+  assert.match(failed, /setPercent\(0\)/);
+  assert.match(failed, /setPhase\("idle"\)/);
+  assert.match(failed, /setFailure\(result\.error_message\?\.trim\(\) \|\| "Processo interrompido/);
+  assert.match(source, /failure && !clipUrl && <p .*role="alert">\{failure\}/);
 });
+
 test("Servidor aceita interrupção somente do dispositivo pareado e preserva vídeo concluído", () => {
   const endpoint=readFileSync(new URL("../supabase/functions/ytc-automate-pair/index.ts", import.meta.url),"utf8");
   assert.match(endpoint, /robot_stopped/);

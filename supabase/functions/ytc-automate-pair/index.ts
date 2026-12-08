@@ -120,8 +120,18 @@ Deno.serve(async (req) => {
         if (heartbeatError) return json(500,{error:"heartbeat_failed"});
         return json(200,{ok:true,job_id:jobId,active:!!active});
       }
+      const errorCode = "error_code" in body ? body.error_code : undefined;
+      const message = "message" in body ? body.message : undefined;
+      const failure = {status:"failed", error_code: null as string | null, error_message: null as string | null};
+      if (errorCode !== undefined || message !== undefined) {
+        if (typeof errorCode !== "string" || !/^[A-Z][A-Z0-9_]{0,63}$/.test(errorCode) ||
+            typeof message !== "string" || message.length > 300 || !message.trim() || /\p{Cc}/u.test(message))
+          return json(400,{error:"invalid_robot_error_details"});
+        failure.error_code = errorCode;
+        failure.error_message = message.trim();
+      }
       const {data: stopped,error: stopError} = await admin.from("mv_ytc_imports")
-        .update({status:"failed"}).eq("id",jobId).eq("user_id",device.user_id)
+        .update(failure).eq("id",jobId).eq("user_id",device.user_id)
         .in("status",["awaiting_upload","processing"]).is("video_path",null)
         .select("id").maybeSingle();
       if (stopError) return json(500,{error:"robot_stop_update_failed"});

@@ -14,7 +14,7 @@ type Props = {
   onDownload: () => Promise<void>;
   onDelete: () => Promise<void>;
 };
-type ImportRow = { id: string; status: string; video_path: string | null; created_at: string };
+type ImportRow = { id: string; status: string; video_path: string | null; error_message: string | null };
 type Phase = "idle" | "preparing" | "waiting" | "saving" | "complete";
 const LIMIT = 900;
 const WAIT_LIMIT_MS = 45 * 60_000;
@@ -24,6 +24,7 @@ export function YouTubeCreateScenePanel({
 }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [percent, setPercent] = useState(0);
+  const [failure, setFailure] = useState("");
   const [note, setNote] = useState("");
   const [showPlayer, setShowPlayer] = useState(false);
   const [jobId, setJobId] = useState("");
@@ -73,7 +74,7 @@ export function YouTubeCreateScenePanel({
     const client = getSupabase();
     if (!client) { setNote("Supabase indisponível."); return; }
     claimRef.current = true;
-    setPhase("preparing"); setPercent(5); setNote("");
+    setPhase("preparing"); setPercent(5); setNote(""); setFailure("");
     try {
       const {data: existing, error: existingError} = await client.from("mv_story_clips")
         .select("id").eq("user_id",ownerId).eq("project_id",projectId)
@@ -147,8 +148,9 @@ export function YouTubeCreateScenePanel({
         const client=getSupabase();
         if (!client) throw new Error("Supabase indisponível.");
         const {data,error}=await client.from("mv_ytc_imports")
-          .select("id,status,video_path,created_at").eq("user_id",ownerId)
+          .select("id,status,video_path,error_message").eq("user_id",ownerId)
           .eq("id",jobId).maybeSingle();
+        if (disposed) return;
         if (error) throw new Error("Não foi possível consultar a tarefa enviada.");
         if (!data) {
           // A previous finished/abandoned task may have been purged from the server.
@@ -159,6 +161,7 @@ export function YouTubeCreateScenePanel({
           return;
         }
         const result=data as ImportRow;
+        if (result.id !== jobId) return;
         if (result.status === "failed") {
           // A stopped robot is terminal: unlock GERAR and keep the UI minimal.
           // Never reuse its job id for the next attempt.
@@ -166,7 +169,8 @@ export function YouTubeCreateScenePanel({
           setJobId("");
           setPercent(0);
           setPhase("idle");
-          setNote("Processo interrompido");
+          setNote("");
+          setFailure(result.error_message?.trim() || "Processo interrompido. Você pode tentar gerar novamente.");
           return;
         }
         if (result.status !== "completed" || !result.video_path) {
@@ -235,6 +239,7 @@ export function YouTubeCreateScenePanel({
       </button>}
     </div>
     {jobId && waiting && phase !== "saving" && <button type="button" disabled={cancelling} onClick={()=>void cancelJob()} className="rounded-lg border border-border px-3 py-1.5 text-xs text-red-600 disabled:opacity-50">{cancelling ? "Cancelando..." : "Cancelar geração"}</button>}
+    {failure && !clipUrl && <p className="max-w-sm rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200" role="alert">{failure}</p>}
     {note && <p className="max-w-xs text-xs text-muted" role="status">{note}</p>}
     {showPlayer && clipUrl && <div role="dialog" aria-modal="true" aria-label="Vídeo YouTube Create"
       className="fixed inset-0 z-50 grid place-items-center bg-black/85 p-4">
