@@ -1,9 +1,7 @@
-import { normalizeCharacterProfile, voiceDirections } from "../../../supabase/functions/story-studio/shared/character-profile.ts";
-import { compileFlowPrompt } from "../../../supabase/functions/story-studio/google_flow/flow_prompt.ts";
 /** Local editorial helpers. These functions never call a video provider or generate media. */
 export const STORY_STAGES = [
   { key: "temas", title: "Temas", description: "Escolha uma ideia" },
-  { key: "roteiro", title: "Roteiro", description: "6 ou 8 cenas e personagens" },
+  { key: "roteiro", title: "Roteiro", description: "Cenas e personagens" },
   { key: "gerador", title: "Ferramenta", description: "Selecione onde criar" },
   { key: "prompts", title: "Prompts", description: "Revise os comandos" },
 ] as const;
@@ -115,36 +113,6 @@ export type LocalStoryPrompt = { scene: number; text: string; platform: StoryPla
 export function countStoryPromptCharacters(text: string): number {
   return text.length;
 }
-function cleanStoryText(value: string): string {
-  return value.trim().replace(/\s+/g, " ");
-}
-function pickStoryCandidate(platform: StoryPlatform, scene: StoryScene, texts: string[]): string {
-  const cap = PLATFORM_GUIDES[platform].absoluteChars;
-  const result = texts.find(text => countStoryPromptCharacters(text) <= cap);
-  if (!result) throw new Error("O conteúdo essencial da cena " + scene.number +
-    " excede " + cap + " caracteres em " + PLATFORM_GUIDES[platform].name +
-    ". Divida a ação ou reduza as falas no roteiro; o gerador não apaga texto silenciosamente.");
-  return result;
-}
-
-/** Detect ambiguous physical actions; never invent a route through an obstacle. */
-export function reviewStoryScene(scene: StoryScene): string[] {
-  const issues: string[] = [];
-  if (/(atravess|passa|passou).{0,55}(corda|parede|grade|cerca|barreira|mesa|obstáculo)/i.test(scene.action) &&
-      !/(por baixo|por cima|ao redor|contorn|pela abertura|pela porta|salt|escal|desvi)/i.test(scene.action)) {
-    issues.push("Explique se o personagem passa por baixo, por cima ou ao redor do obstáculo.");
-  }
-  if (scene.dialogue.length > 1 && !/(depois|em seguida|responde|espera|termina|na sequência)/i.test(scene.action)) {
-    issues.push("Confira a ordem das falas para evitar vozes simultâneas.");
-  }
-  return issues;
-}
-function directedSpeech(scene: StoryScene): string {
-  if (!scene.dialogue.length) return "";
-  const turns = scene.dialogue.map((line, i) => (i + 1) + ". " + line.speaker + ': "' + line.text + '"').join("\n");
-  return "Exact dialogue in Brazilian Portuguese, in this order. One character speaks at a time; all others stay silent with mouths closed. Never overlap voices:\n" + turns;
-}
-
 /** Global visual identity belongs in the Flow Agent/project configuration, not repeated scene by scene. */
 export function makeStoryFlowAgentInstructions(
   characters: StoryCharacter[], style: StoryCharacterStyle = "nao_definido",
@@ -164,116 +132,3 @@ export function storyReferenceFileName(name: string, storagePath: string): strin
   return stem + "." + (["png", "jpg", "jpeg", "webp"].includes(extension || "") ? extension : "png");
 }
 
-/** One YouTube Create clip per dialogue turn. Source language is kept when no translation AI is used. */
-export function makeLocalYouTubeClipDrafts(
-  characters: StoryCharacter[], scene: StoryScene,
-  _characterStyle: StoryCharacterStyle = "nao_definido",
-  options: { youtubeAudio?: "dialogue" | "voiceover" } = {},
-): LocalStoryPrompt[] {
-  const cast = characters.filter(ch => scene.characters.some(name =>
-    name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
-  const missing = scene.characters.filter(name => !cast.some(ch =>
-    name.trim().toLocaleLowerCase("pt-BR") === ch.name.trim().toLocaleLowerCase("pt-BR")));
-  if (!cast.length || missing.length)
-    throw new Error("A cena " + scene.number + " contém personagens que não correspondem à ficha salva.");
-  if (!scene.setting.trim() || !scene.action.trim())
-    throw new Error("A cena " + scene.number + " precisa de ambiente e ação.");
-  if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
-    !cast.some(ch => ch.name.toLocaleLowerCase("pt-BR") === line.speaker.toLocaleLowerCase("pt-BR"))))
-    throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
-
-  // Use the saved compact visual identity and ordered references, not full image-generation descriptions.
-  const orderedCast = scene.characters.map(name => cast.find(ch =>
-    ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR"))!);
-  const hasIdentity=orderedCast.some(ch=>normalizeCharacterProfile(ch.profile).visualIdentity);
-  const imageReferences = "References: " + orderedCast.map((character, index) =>
-    "Image " + (index + 1) + " = " + character.name + (normalizeCharacterProfile(character.profile).visualIdentity?", "+normalizeCharacterProfile(character.profile).visualIdentity:"")
-  ).join("; ") + ".";
-  // Preserve the full approved action. Cutting at the first sentence can change the story.
-  const setting = cleanStoryText(scene.setting).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
-  const actions = cleanStoryText(scene.action).replace(/\.{3,}|…/g, "").replace(/[.!?]+$/, "");
-  const voiceover = options.youtubeAudio === "voiceover";
-  const sourceIsEnglish = /\b(?:the|with|inside|walks|follows|holding|warehouse|factory)\b/i.test(setting + " " + actions) &&
-    !/\b(?:enquanto|pegadas|corredor|fábrica|cena|com|depósito)\b/i.test(setting + " " + actions);
-  const frame = (hasIdentity?"Medium-wide shot following the action. Setting: ":"3D animation. Steady medium shot. Setting: ") + setting + ". ";
-  const dialogue = voiceover ? "" : scene.dialogue.map(line =>
-    line.speaker + ' (' + "Brazilian Portuguese" + '): "' + line.text + '"').join(" ");
-  // A single prompt always includes every dialogue turn, in the exact source order.
-  // Reduce optional descriptions only. Never shorten, omit or split approved dialogue.
-  const variants = [
-    (frame + imageReferences + " " +
-      "Action: " + actions + "." +
-      (dialogue ? " " + "Dialogue: " + dialogue : ""))
-      .trim().replace(/\.{3,}|…/g, "").replace(/\s+/g, " "),
-  ];
-  const vocal=voiceover?"":voiceDirections(scene.dialogue,orderedCast);
-  const candidates=vocal?variants.map(v=>v+" "+vocal):variants;
-  let text = pickStoryCandidate("youtube-create", scene, candidates);
-  if(hasIdentity){const extras=[...(dialogue&&orderedCast.length>1?["The speaker talks while the others listen and react naturally."]:[]),"Natural body movement and interaction with the setting."];for(const extra of extras)if(text.length+1+extra.length<=890)text+=" "+extra;}
-  return [{
-    scene: scene.number, platform: "youtube-create", text,
-    notice: "Prompt local sem tradução automática do cenário e da ação. Para inglês integral, gere com Gemini. " +
-      "Anexe as imagens no YouTube Create. " +
-      (voiceover ? "Modo de locução: as falas continuam salvas no roteiro para gravar no editor." :
-        "As falas dos personagens estão juntas neste prompt."),
-  }];
-}
-
-/** One scene => one prompt. Essential dialogue remains verbatim. */
-export function makeLocalPromptDrafts(
-  platform: StoryPlatform, characters: StoryCharacter[], scenes: StoryScene[],
-  characterStyle: StoryCharacterStyle = "nao_definido",
-  options: { youtubeAudio?: "dialogue" | "voiceover" } = {},
-): LocalStoryPrompt[] {
-  return scenes.map(scene => {
-    // Resolve the cast by saved identity, not by array order or an old generic preset.
-    const characterNames = new Set(scene.characters.map(name => name.trim().toLocaleLowerCase("pt-BR")));
-    const cast = characters.filter(ch => characterNames.has(ch.name.trim().toLocaleLowerCase("pt-BR")));
-    const missing = scene.characters.filter(name => !characters.some(ch =>
-      ch.name.trim().toLocaleLowerCase("pt-BR") === name.trim().toLocaleLowerCase("pt-BR")));
-    if (missing.length || !cast.length)
-      throw new Error("A cena " + scene.number + " contém personagens que não correspondem à ficha salva. Revise o elenco antes de gerar o prompt.");
-    const setting = cleanStoryText(scene.setting);
-    const action = cleanStoryText(scene.action);
-    const speech = scene.dialogue.map(line => line.speaker + ': "' + line.text + '"').join("\n");
-    const speechDirection = directedSpeech(scene);
-    const reviewNotes = reviewStoryScene(scene);
-    const style = STORY_CHARACTER_STYLE_INSTRUCTIONS[characterStyle];
-    if (scene.dialogue.some(line => line.speaker.toLocaleLowerCase("pt-BR") !== "narrador" &&
-      !characterNames.has(line.speaker.trim().toLocaleLowerCase("pt-BR"))))
-      throw new Error("A fala da cena " + scene.number + " menciona um personagem fora do elenco.");
-
-    if (!setting || !action) throw new Error("A cena " + scene.number + " precisa de ambiente e ação.");
-
-    let text = "";
-    let notice: string | undefined;
-    if (platform === "youtube-create") {
-      const clips = makeLocalYouTubeClipDrafts(characters, scene, characterStyle, options);
-      text = clips[0].text;
-      notice = clips.map(clip => clip.notice).filter(Boolean).join(" ");
-    } else if (platform === "google-flow") {
-      text = compileFlowPrompt(scene,characters,style);
-      notice = "O Flow recebe a associação real entre nomes e imagens anexadas; preserve a ordem do elenco. Não presuma elementos @ cadastrados.";
-    } else {
-      const labeledAction = cast.reduce((value, ch, i) =>
-        value.replaceAll(ch.name, "Sujeito " + (i + 1)), action);
-      const variants = [230, 140, 70].map(limit => [
-        "Sujeito preciso: " + cast.map((ch,i) => "Sujeito " + (i + 1) + ": " +
-          ch.name + (ch.referenceImagePath ? " (@Imagem " + (i + 1) + ")" : "") + ", " +
-          cleanStoryText(ch.referenceImagePrompt || ch.visual).slice(0, limit)).join("; "),
-        "Ação: " + labeledAction,
-        "Ambiente: " + setting,
-        "Iluminação e cor: seguir as referências visuais.",
-        "Câmera: plano médio contínuo.",
-        "Estilo visual: " + (style || "manter identidade da referência."),
-        "Qualidade/restrições: seguir referências individuais acima de regras visuais gerais.",
-        speech ? speechDirection : "",
-        voiceDirections(scene.dialogue,cast,false),
-      ].filter(Boolean).join("\n"));
-      text = pickStoryCandidate(platform, scene, variants);
-      notice = "Dreamina: confira se @Imagem 1, @Imagem 2 etc. correspondem às imagens realmente anexadas. Os rótulos não carregam arquivos automaticamente.";
-    }
-    if (reviewNotes.length) notice = [notice, ...reviewNotes].filter(Boolean).join(" ");
-    return { scene: scene.number, platform, text, ...(notice ? { notice } : {}) };
-  });
-}
