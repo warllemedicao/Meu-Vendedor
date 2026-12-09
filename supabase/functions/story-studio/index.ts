@@ -1,3 +1,4 @@
+import { readContinuity } from "./shared/continuidade/estado.ts";
 import { validYoutubeCount } from "./youtube_create/yt_dinamico.ts";
 import { normalizeCharacterProfile } from "./shared/character-profile.ts";
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
@@ -253,7 +254,7 @@ function normalizeScene(x: unknown, index: number) {
     title: clean(x.title, 160) || "Cena " + (index + 1),
     setting: clean(x.setting, 1000),
     action: clean(x.action, 1600),
-    characters, dialogue, transition: clean(x.transition, 500) };
+    characters, dialogue, continuity:readContinuity(x.continuity), transition: clean(x.transition, 500) };
 }
 function normalizeScript(result: unknown) {
   if (!record(result) || !Array.isArray(result.scenes) || ![6, 8, 12].includes(result.scenes.length) ||
