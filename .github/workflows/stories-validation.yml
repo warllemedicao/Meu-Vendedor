@@ -22,6 +22,7 @@ on:
       - feat/historias-dialogo-situacional
       - fix/historias-retencao-e-fallback
       - feat/historias-motor-limpo
+      - refactor/historias-remover-legado
       - main
     paths:
       - "src/components/stories/**"
