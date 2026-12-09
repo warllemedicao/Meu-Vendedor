@@ -11,6 +11,7 @@ import { marketplaceAction, displayDate } from "@/lib/marketplace";
 import { shopeeSummaryState } from "@/lib/marketplace-status";
 import { Badge } from "@/components/ui/Badge";
 import { YouTubeConnection } from "./YouTubeConnection";
+import { EditorDriveConnection } from "./EditorDriveConnection";
 import { FacebookConnection } from "./FacebookConnection";
 import { TikTokConnection } from "./TikTokConnection";
 import { FlowBrowserAccounts } from "./FlowBrowserAccounts";
@@ -104,6 +105,7 @@ export function AccountHub() {
       <div className="grid gap-3 sm:grid-cols-2">
         <FacebookConnection key={`facebook:${user?.id ?? "anonymous"}`} />
         <YouTubeConnection key={`youtube:${user?.id ?? "anonymous"}`} compact />
+        {user && <EditorDriveConnection key={user.id} />}
         <TikTokConnection key={`tiktok:${user?.id ?? "anonymous"}`} />
         {user && <FlowBrowserAccounts key={`flow-browsers:${user.id}`} />}
         {[
