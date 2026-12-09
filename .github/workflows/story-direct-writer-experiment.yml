@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        provider: [zai, openrouter]
+        provider: [openrouter]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     environment: production
@@ -55,7 +55,7 @@ jobs:
            const results=[];
            const chosen=models.filter(x=>x.provider==="PROVIDER_PLACEHOLDER" && ["glm-4.7-flash","particle-ai/particle-1:free"].includes(x.model));
            const blocked=new Set<string>();
-           for(const test of cases.filter(t=>t.etapa===("PROVIDER_PLACEHOLDER"==="zai"?1:2))){
+           for(const test of cases.filter(t=>t.etapa===3)){
            for(const {provider,model} of chosen){
            const meta={etapa:test.etapa,provider,model};
            const key=Deno.env.get(provider==="zai"?"HIST_ROTEIRO_ZAI_API_KEY":"HIST_ROTEIRO__OPENROUTER");
