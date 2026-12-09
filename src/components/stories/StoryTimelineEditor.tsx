@@ -67,8 +67,9 @@ function formatTime(seconds: number) {
   return seconds.toFixed(1).replace(".", ",") + " s";
 }
 
-export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
+export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onImported }: {
   ownerId: string; projectId: string; scenes: Scene[]; imported?: { id: string; stamp: number };
+  onImported: (stamp: number) => void;
 }) {
   const montage = useMontage(ownerId, projectId);
   const timeline = montage.timeline ?? emptyTimeline;
@@ -97,6 +98,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
   const handled = useRef(0);
   const retryIds = useRef(new Map<string, string>());
   const [starting, setStarting] = useState(false);
+  const playbackTime = useRef(0);
 
   useEffect(() => { latest.current = timeline; edit.current = montage.editTimeline; }, [timeline, montage.editTimeline]);
 
@@ -182,8 +184,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
     void reload().then(async list => {
       const item = list.find(asset => asset.id === imported.id);
       if (item) await addAsset(item);
-    }).catch(cause => setError(cause.message));
-  }, [imported, montage.status, reload, addAsset]);
+    }).catch(cause => setError(cause.message)).finally(() => onImported(imported.stamp));
+  }, [imported, montage.status, reload, addAsset, onImported]);
 
   useEffect(() => {
     let open = true;
@@ -203,6 +205,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
   }, [projectId]);
 
   const duration = Math.max(0, ...timeline.clips.map(endAt));
+  useEffect(() => { playbackTime.current = cursor; }, [cursor]);
   const videoClips = sortLane(timeline.clips, "video");
   const width = Math.max(640, (duration + 4) * zoom);
   const tick = zoom >= 42 ? 1 : zoom >= 22 ? 2 : 5;
@@ -218,8 +221,11 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
     function advance(now: number) {
       const elapsed = (now - previous) / 1000;
       previous = now;
-      setCursor(time => Math.min(duration, time + elapsed));
-      frame = requestAnimationFrame(advance);
+      const time = Math.min(duration, playbackTime.current + elapsed);
+      playbackTime.current = time;
+      setCursor(time);
+      if (time >= duration) setPlaying(false);
+      else frame = requestAnimationFrame(advance);
     }
     frame = requestAnimationFrame(advance);
     return () => cancelAnimationFrame(frame);
@@ -373,6 +379,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
       const metadata = sources[clip.assetId]?.metadata;
       const prior = ordered[index - 1];
       const overlap = lane === "video" && prior ? Math.max(0, Math.min(length(clip), endAt(prior) - clip.position)) : 0;
+      const peaks = metadata?.peaks.slice(Math.floor(clip.start / metadata.duration * metadata.peaks.length),
+        Math.ceil(clip.end / metadata.duration * metadata.peaks.length)) ?? [];
       const handlers = {
         onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => { if (drag.current) setDragged(dragValue(event.clientX)); },
         onPointerUp: finishDrag,
@@ -388,8 +396,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
           {lane === "video" && metadata?.thumb && <img src={metadata.thumb} alt="" className="h-full max-w-16 object-cover opacity-70" />}
           <span className="truncate">{asset?.name ?? "Mídia"}</span>
         </button>
-        {lane === "audio" && metadata?.peaks.length ? <div className="pointer-events-none absolute inset-x-2 bottom-1 flex h-6 items-end gap-px opacity-65" aria-hidden="true">
-          {metadata.peaks.map((peak, i) => <span key={i} className="flex-1 bg-emerald-300" style={{ height: Math.max(7, peak * 100) + "%" }} />)}
+        {lane === "audio" && peaks.length ? <div className="pointer-events-none absolute inset-x-2 bottom-1 flex h-6 items-end gap-px opacity-65" aria-hidden="true">
+          {peaks.map((peak, i) => <span key={i} className="flex-1 bg-emerald-300" style={{ height: Math.max(7, peak * 100) + "%" }} />)}
         </div> : null}
         {overlap > 0 && <div title={"Sobreposição: " + formatTime(overlap)} className="pointer-events-none absolute inset-y-0 left-0 bg-violet-400/45"
           style={{ width: overlap * zoom }} />}

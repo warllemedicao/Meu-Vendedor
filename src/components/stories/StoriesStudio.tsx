@@ -3171,7 +3171,8 @@ export function StoriesStudio() {
           {!legacyVideoEditor && <StoryTimelineEditor key={project.id} ownerId={user.id}
             projectId={project.id} scenes={Object.values(storyClips).map(clip => ({
               sceneNumber: clip.scene_number, storagePath: clip.storage_path,
-            }))} imported={editorImport?.projectId === project.id ? editorImport : undefined} />}
+            }))} imported={editorImport?.projectId === project.id ? editorImport : undefined}
+            onImported={stamp => setEditorImport(current => current?.stamp === stamp ? undefined : current)} />}
         </div>}
         {videoEditorOpen && legacyVideoEditor && <StoryVideoEditor
           key={project.id}
