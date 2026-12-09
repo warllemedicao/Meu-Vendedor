@@ -25,7 +25,8 @@ test("video completion unlocks Next scene without requiring copy prompt", () => 
 
 test("montage editor orders original private clips and does not alter Storage", () => {
   assert.match(studio, /Editor de vídeo · Montar cenas/);
-  assert.match(studio, /<StoryVideoEditor/);
+  assert.match(studio, /<StoryTimelineEditor/);
+  assert.doesNotMatch(studio, /<StoryVideoEditor|Abrir montagem anterior/);
   assert.match(editor, /const available = useMemo\(\(\) => orderedStoryClips\(clips, sceneCount\)/);
   assert.match(editor, /moveClip\(clip\.sceneNumber, -1\)/);
   assert.match(editor, /moveClip\(clip\.sceneNumber, 1\)/);
@@ -53,7 +54,6 @@ test("editor records 720x1280 MP4 with original audio, not a renamed WebM", () =
 
 
 test("montage can remove, restore and export a subset without deleting the original", () => {
-  assert.ok(studio.includes('deletingDisabled={busy}'));
   assert.ok(editor.includes('Remover cena '));
   assert.ok(editor.includes('Reinserir cena '));
   assert.ok(editor.includes('!sequence.length'));
