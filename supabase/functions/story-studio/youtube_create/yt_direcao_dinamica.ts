@@ -1,4 +1,5 @@
-import { continuityInstruction, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
+import { sceneDialogueCraft } from "../shared/literary-techniques.ts";
+import { continuityInstruction+sceneDialogueCraft, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
 import { planYoutubeSlots, auditYoutubeSlots, matchesYoutubeSlot, YOUTUBE_BLOCK_SIZE } from "./yt_dinamico.ts";
 import { isSavedYoutubeScene, compileYoutubeScene, type ClipScene } from "./yt_roteiro.ts";
 import { youtubeCreateAgent } from "./yt_regras.ts";
