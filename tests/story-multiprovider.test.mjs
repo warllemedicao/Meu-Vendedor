@@ -78,11 +78,11 @@ test("director validates and repairs reference background drift before storing a
 
 test("Gemini leads direction and prompt but not literary creation",()=>{assert.equal(providerOrder("direction")[0],"gemini");assert.equal(providerOrder("prompt")[0],"gemini");assert.equal(providerOrder("creative")[0],"groq");});
 
- test("high reasoning is isolated to literary GPT-OSS; other roles keep low and token ceilings",async()=>{
+ test("review uses medium reasoning; direction and prompt keep low and token ceilings",async()=>{
   for(const role of ["creative","direction","prompt","review","verification"]){
     const calls=[];
     const result=await generateStoryText({env:key=>key==="HIST_ROTEIRO_GROQ_API_KEY"?"fake":undefined,gemini:async()=>{throw Error("unexpected Gemini")},request:async(url,init)=>{calls.push({url,body:JSON.parse(init.body)});return success();}},role,"JSON",{},3000);
-    assert.deepEqual(result,{ok:true});assert.equal(calls.length,1);assert.equal(calls[0].body.model,"openai/gpt-oss-120b");assert.equal(calls[0].body.reasoning_effort,role==="creative"?"high":"low");assert.equal(calls[0].body.max_completion_tokens,3000);assert.equal(calls[0].body.temperature,0.6);
+    assert.deepEqual(result,{ok:true});assert.equal(calls.length,1);assert.equal(calls[0].body.model,"openai/gpt-oss-120b");assert.equal(calls[0].body.reasoning_effort,role==="creative"?"high":role==="review"?"medium":"low");assert.equal(calls[0].body.max_completion_tokens,3000);assert.equal(calls[0].body.temperature,0.6);
   }
 });
 test("literary instructions resolve generic roles without altering character profiles and require actual consequences",()=>{

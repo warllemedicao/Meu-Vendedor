@@ -75,6 +75,8 @@ function safeGeminiError(responseBody: unknown) {
     : /billing|payment|paid tier/i.test(message) ? "billing_requirement"
     : /quota|rate limit|resource exhausted/i.test(message) ? "rate_limit_or_quota"
     : /model.*(not found|not supported|not available)|not found.*model/i.test(message) ? "model_unavailable"
+    : /schema|response_schema|responseSchema|too many states|nesting|complexity/i.test(message) ? "response_schema_rejected"
+    : /thinking.level|thinking_config|thinkingConfig/i.test(message) ? "thinking_config_rejected"
     : /service unavailable|overloaded|try again later/i.test(message) ? "provider_temporarily_unavailable"
     : "unclassified";
   return { googleStatus: status, googleCode: detail && typeof detail.code === "number" ? detail.code : null, googleCategory: category };
