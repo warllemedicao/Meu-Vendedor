@@ -21,6 +21,7 @@ on:
       - feat/historias-continuidade-cinematografica
       - feat/historias-dialogo-situacional
       - fix/historias-retencao-e-fallback
+      - feat/historias-motor-limpo
       - main
     paths:
       - "src/components/stories/**"
