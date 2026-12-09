@@ -1,15 +1,16 @@
+import { continuityInstruction, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
 import { flowSourceLines, flowDialogueIssues } from "./flow_auditor.ts";
 import { flowAdaptation, directionSchema, readDirection } from "./flow_roteiro.ts";
 import { flowSpeechBudget } from "./flow_regras.ts";
 import type { AdaptationInput } from "../shared/direcao.ts";
 
 export async function directFlow({body,title,source,totalScenes,origin,characters,names,record,json,storyText,clean,normalizeScene}: AdaptationInput) {
-      const sceneSchema = {type:"object",properties:{
+      const sceneSchema = withContinuitySchema({type:"object",properties:{
         title:{type:"string"},setting:{type:"string"},action:{type:"string"},
         characters:{type:"array",items:{type:"string"},minItems:1,maxItems:3},
         dialogue:{type:"array",items:{type:"object",properties:{speaker:{type:"string"},text:{type:"string"}},required:["speaker","text"]},maxItems:2},
         flowDirection:directionSchema, transition:{type:"string"},
-      },required:["title","setting","action","characters","dialogue","transition","flowDirection"]};
+      },required:["title","setting","action","characters","dialogue","transition","flowDirection"]});
       const saved = Array.isArray(body.savedScenes) && body.savedScenes.length===totalScenes ? body.savedScenes : [];
       const locked = new Set<number>();
       const candidates: unknown[] = Array.from({length:totalScenes},(_,i)=>saved[i]||null);
@@ -34,7 +35,7 @@ export async function directFlow({body,title,source,totalScenes,origin,character
         if (!direction && raw !== saved[index]) issues.push("completar os cinco campos da direção");
         if(raw !== saved[index]) issues.push(...flowDialogueIssues(scene.dialogue,sourceLines));
         if(scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador"&&!scene.characters.includes(d.speaker))) issues.push("falante precisa estar presente ou ser narrador");
-        return {scene:direction ? {...scene,flowDirection:direction} : scene,issues};
+        return {scene:{...scene,continuity:readContinuity(raw.continuity),...(direction?{flowDirection:direction}:{})},issues};
       }
       for(let i=0;i<saved.length;i++){
         const previous=inspect(saved[i],i);
@@ -42,7 +43,7 @@ export async function directFlow({body,title,source,totalScenes,origin,character
       }
       if(!locked.size){
       const result = await storyText("direction",
-        flowAdaptation+" Gere exatamente "+totalScenes+" cenas. Orçamento de palavras para um ou dois turnos: "+[1,2].map(n=>flowSpeechBudget(body.flowDurationSeconds,n)).join("/")+".",
+        flowAdaptation+continuityInstruction+" Gere exatamente "+totalScenes+" cenas. Orçamento de palavras para um ou dois turnos: "+[1,2].map(n=>flowSpeechBudget(body.flowDurationSeconds,n)).join("/")+".",
         {title,story:source,characters,totalScenes,genre:clean(body.genre,80)},Math.min(5500,totalScenes*500),
         {type:"object",properties:{scenes:{type:"array",items:sceneSchema,minItems:totalScenes,maxItems:totalScenes}},required:["scenes"]});
 
@@ -66,7 +67,7 @@ export async function directFlow({body,title,source,totalScenes,origin,character
         try {
         console.info("story_adaptation_repair",JSON.stringify(invalid.map(({number,issues})=>({number,issues}))));
         const repair = await storyText("direction",
-          flowAdaptation+" Orçamento de palavras para um ou dois turnos: "+[1,2].map(n=>flowSpeechBudget(body.flowDurationSeconds,n)).join("/")+". Corrija somente os números indicados, preservando as cenas válidas e suas falas. Responda JSON {corrections:[...]}.",
+          flowAdaptation+continuityInstruction+" Orçamento de palavras para um ou dois turnos: "+[1,2].map(n=>flowSpeechBudget(body.flowDurationSeconds,n)).join("/")+". Corrija somente os números indicados, preservando as cenas válidas e suas falas. Responda JSON {corrections:[...]}.",
           {title,characters,story:source,lockedScenes:inspected.filter(x=>x.scene&&!invalid.includes(x)).map(x=>({number:x.number,scene:x.scene})),invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
           Math.min(5500,invalid.length*500+300),
           {type:"object",properties:{corrections:{type:"array",items:{...sceneSchema,properties:{...sceneSchema.properties,number:{type:"integer"}},required:[...sceneSchema.required,"number"]},minItems:invalid.length,maxItems:invalid.length}},required:["corrections"]});
@@ -87,5 +88,5 @@ export async function directFlow({body,title,source,totalScenes,origin,character
         if(retryIndex>=0) return json({scenes:scenes.map((scene,i)=>i===retryIndex?null:scene),validated:false},200,origin);
         throw new Error("scene_incomplete");
       }
-      return json({scenes,validated:true},200,origin);
+      return json({scenes,validated:true,sceneWarnings:mergeContinuityWarnings({},scenes)},200,origin);
 }

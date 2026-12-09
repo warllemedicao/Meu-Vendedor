@@ -1,5 +1,6 @@
 "use client";
 
+import { continuityContext, type Continuity } from "../../../supabase/functions/story-studio/shared/continuidade/estado";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { planYoutubeSlots, validYoutubeCount, YOUTUBE_BLOCK_SIZE } from "../../../supabase/functions/story-studio/youtube_create/yt_dinamico.ts";
 import { CharacterProfileEditor } from "./CharacterProfileEditor";
@@ -22,7 +23,7 @@ type Topic = { id: string; user_id: string; subject: string; title: string; syno
 type TopicDraft = Pick<Topic, "subject" | "title" | "synopsis" | "genre" | "character_style"> & { localId: string };
 type Character = { name: string; role: string; visual: string; voice: string; profile?: CharacterProfile; referenceImagePath?: string; referenceImagePrompt?: string };
 type Dialogue = { speaker: string; text: string };
-type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string };
+type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string; continuity?: Continuity };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import";
 type NarrativePlan = { youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
@@ -476,7 +477,7 @@ export function StoriesStudio() {
       const draft = useGemini
         ? (await invokeStory("prompt_scene", {
           platform: provider, sceneNumber, scene, characterStyle: project.character_style || "nao_definido", characters: project.characters,
-          continuity: { previousEnd: project.scenes.find(s=>s.number===sceneNumber-1)?.transition || "", nextStart: project.scenes.find(s=>s.number===sceneNumber+1)?.setting || "" },
+          continuity: continuityContext(scene,project.scenes.find(s=>s.number===sceneNumber-1),project.scenes.find(s=>s.number===sceneNumber+1)),
         }) as { prompt: Prompt }).prompt?.text
         : youtubeClips ? youtubeClips[0]?.text
         : makeLocalPromptDrafts(provider, project.characters, [scene], project.character_style || "nao_definido")[0]?.text;
@@ -1600,7 +1601,7 @@ export function StoriesStudio() {
           result.scenes.some((scene,i)=>scene!==null && (scene.number!==i+1 || scene.durationSeconds!==10 || !scene.setting || !scene.action)))
         throw new Error("Adaptação incompleta.");
       const scenes=result.scenes.map((scene,i)=>scene||emptyScenes[i]);
-      if(common.productionPlatform==="youtube-create")plan={...plan,sceneWarnings:result.sceneWarnings||{},missingCharacters:result.missingCharacters||[],...(dynamic?{youtubeCoverage:result.coverage}:{})};
+      plan={...plan,sceneWarnings:result.sceneWarnings||{},...(common.productionPlatform==="youtube-create"?{missingCharacters:result.missingCharacters||[],...(dynamic?{youtubeCoverage:result.coverage}:{})}:{})};
       const {data,error} = await client.from("mv_story_projects").update({
         scenes,narrative_plan:plan,director_verified_snapshot:null,updated_at:new Date().toISOString(),
       }).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
@@ -2161,7 +2162,7 @@ export function StoriesStudio() {
       if(platform==="youtube-create"&&project.narrative_plan?.youtubeDynamic){
         for(const scene of project.scenes.filter(s=>!existing.has(s.number))){
           setSceneProgress("Gerando prompt da cena "+scene.number+"/"+project.scenes.length);
-          const result=await invokeStory("prompt_scene",{platform,sceneNumber:scene.number,scene,characters:project.characters,characterStyle:project.character_style}) as {prompt:Prompt};
+          const result=await invokeStory("prompt_scene",{platform,sceneNumber:scene.number,scene,characters:project.characters,characterStyle:project.character_style,continuity:continuityContext(scene,project.scenes.find(s=>s.number===scene.number-1),project.scenes.find(s=>s.number===scene.number+1))}) as {prompt:Prompt};
           const p=result.prompt;if(!p||p.scene!==scene.number||p.platform!==platform||!p.text?.trim()||countStoryPromptCharacters(p.text)>900)throw new Error("Prompt inválido da cena "+scene.number);
           const {error}=await client.from("mv_story_prompts").upsert({user_id:user.id,project_id:project.id,scene_number:scene.number,platform,prompt:p.text},{onConflict:"project_id,scene_number,platform",ignoreDuplicates:true});
           if(error)throw new Error("Não foi possível salvar o prompt da cena "+scene.number);
@@ -2618,15 +2619,15 @@ export function StoriesStudio() {
         <button type="button" className={button} disabled={busy} onClick={()=>setSceneWorkbenchStep("prompt")}>Preparar vídeo da cena {expandedScene}</button>
         {project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]) && <button type="button" className={button} disabled={busy} onClick={()=>{const next=project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]);if(next){selectWorkbenchScene(next.number);setSceneWorkbenchStep("prompt");}}}>Próximo vídeo pendente</button>}
       </div>}
-      {project.narrative_plan?.productionPlatform==="youtube-create" && Object.keys(project.narrative_plan.sceneWarnings||{}).length>0 && <p role="status" className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Cenas amarelas: sugestões de revisão editorial. A produção não é bloqueada por esses alertas.</p>}
+      {Object.keys(project.narrative_plan?.sceneWarnings||{}).length>0 && <p role="status" className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Cenas amarelas: sugestões de revisão editorial. A produção não é bloqueada por esses alertas.</p>}
       {project.narrative_plan?.productionPlatform==="youtube-create" && !!project.narrative_plan.missingCharacters?.length && <p className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Personagens selecionados não utilizados: {project.narrative_plan.missingCharacters.join(", ")}.</p>}
       {sceneWorkbenchStep !== "prompt" && <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Cenas prontas para produzir">
         {project.scenes.filter(s => (s.action.trim() && s.setting.trim()) || s.number === expandedScene).map(s =>
           <button key={s.number} type="button" aria-current={expandedScene === s.number ? "step" : undefined}
             className={"shrink-0 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors " +
-              (project.narrative_plan?.productionPlatform==="youtube-create" && project.narrative_plan.sceneWarnings?.[String(s.number)]?.length ? "border-amber-500 bg-amber-100 text-amber-950" : expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
+              (project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "border-amber-500 bg-amber-100 text-amber-950" : expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
             onClick={() => selectWorkbenchScene(s.number)}>
-            Cena {s.number} {project.narrative_plan?.productionPlatform==="youtube-create" && project.narrative_plan.sceneWarnings?.[String(s.number)]?.length ? "· atenção" : storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
+            Cena {s.number} {project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "· atenção" : storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">
@@ -2821,7 +2822,7 @@ export function StoriesStudio() {
           const i = s.number - 1;
           const filled = Boolean(s.setting.trim() && s.action.trim());
           const expanded = expandedScene === s.number;
-          const warnings=project.narrative_plan?.productionPlatform==="youtube-create"?project.narrative_plan.sceneWarnings?.[String(s.number)]||[]:[];
+          const warnings=project.narrative_plan?.sceneWarnings?.[String(s.number)]||[];
           const chosenPlatform = selectedPlatformByScene[s.number] || platform;
           const scenePromptText = scenePromptDrafts[promptKey(s.number, chosenPlatform)] || "";
           return <div key={s.number} id={"story-scene-" + s.number}

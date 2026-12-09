@@ -1,7 +1,8 @@
+import type { Continuity } from "../shared/continuidade/estado.ts";
 // YouTube Create only. No provider calls or persistence in this module.
 export type DialogueLine={speaker:string;text:string};
 export type SourceLine=DialogueLine&{id:number};
-export type ClipScene={number:number;durationSeconds:10;title:string;setting:string;action:string;characters:string[];dialogue:DialogueLine[];transition:string};
+export type ClipScene={number:number;durationSeconds:10;title:string;setting:string;action:string;characters:string[];dialogue:DialogueLine[];transition:string;continuity?:Continuity};
 export const words=(text:string)=>text.trim().split(/\s+/).filter(Boolean).length;
 const plain=(s:string)=>s.trim().replace(/\s+/g," ");
 const key=(s:string)=>s.trim().toLocaleLowerCase("pt-BR");
