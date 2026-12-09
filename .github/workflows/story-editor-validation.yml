@@ -105,6 +105,13 @@ jobs:
               -f lavfi -i "sine=frequency=$tone:duration=4" -c:v libx264 -c:a aac -movflags +faststart \
               "out/editor-test-media/$color.mp4"
           done
+          cat > out/editor-test-media/index.html <<'HTML'
+          <!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Vídeos de teste do editor</title>
+          <h1>Vídeos de teste</h1>
+          <a href="coral.mp4" download>Baixar vídeo coral</a>
+          <a href="royalblue.mp4" download>Baixar vídeo azul</a>
+          </html>
+          HTML
       - name: Publish separate editor-only preview Worker
         run: |
           cat > wrangler.story-editor-preview.json <<'CONFIG'

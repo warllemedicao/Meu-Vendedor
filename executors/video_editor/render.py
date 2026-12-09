@@ -95,7 +95,7 @@ def render(
             chain.append(f"afade=t=in:d={fade_in:.6f}")
         if fade_out:
             chain.append(f"afade=t=out:st={duration - fade_out:.6f}:d={fade_out:.6f}")
-        chain.append(f"adelay={round(position * 1000)}:all=1")
+        chain.extend([f"adelay={round(position * 1000)}:all=1", "asetpts=N/SR/TB"])
         filters.append(f"[{index}:a:0]" + ",".join(chain) + f"[{label}]")
         sound_labels.append(f"[{label}]")
 
@@ -187,9 +187,9 @@ def render(
         add_audio(index, clip.start, clip.end - clip.start, clip.position, clip.volume, clip.fade_in, clip.fade_out)
 
     if sound_labels:
-        filters.append("".join(sound_labels) + f"amix=inputs={len(sound_labels)}:normalize=0,apad[audio]")
+        filters.append("".join(sound_labels) + f"amix=inputs={len(sound_labels)}:normalize=0,apad,atrim=duration={total:.6f},asetpts=N/SR/TB[audio]")
     else:
-        filters.append("anullsrc=r=48000:cl=stereo[audio]")
+        filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={total:.6f},asetpts=N/SR/TB[audio]")
     # Refuse existing destinations and remove only the temporary file created here.
     with TemporaryDirectory(prefix="video-editor-", dir=output.resolve().parent) as directory:
         temporary = Path(directory) / "montage.mp4"
