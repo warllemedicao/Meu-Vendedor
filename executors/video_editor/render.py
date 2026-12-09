@@ -18,6 +18,10 @@ class VideoClip:
     transition: str = "cut"
     overlap: float = 0
     volume: float = 1
+    position: float | None = None
+    scale: float = 1
+    x: float = 0
+    y: float = 0
 
 
 @dataclass(frozen=True)
@@ -97,47 +101,82 @@ def render(
 
     total = 0.0
     video_label = "v0"
+
+    def append_black(label: str, duration: float, next_label: str) -> str:
+        gap = f"gap{next_label}"
+        filters.append(f"color=c=black:s={width}x{height}:r=30:d={duration:.6f},setsar=1,settb=1/30[{gap}]")
+        if not label:
+            return gap
+        filters.append(f"[{label}][{gap}]concat=n=2:v=1:a=0,settb=1/30[{next_label}]")
+        return next_label
     for index, clip in enumerate(clips):
         info = validate_source(clip.path, clip.start, clip.end, "video")
         length = math.ceil((clip.end - clip.start) * 30 - 1e-6) / 30
         overlap = round(clip.overlap * 30) / 30 if math.isfinite(clip.overlap) else -1
+        if clip.position is not None:
+            if not finite_between(clip.position, 0, 1800):
+                raise ValueError("Invalid video position")
+            position = round(clip.position * 30) / 30
+            overlap = max(0, round((total - position) * 30) / 30)
+        else:
+            position = total - overlap
+        gap = max(0, position - total)
+        if gap:
+            video_label = append_black(video_label if index else "", gap, f"black{index}")
         valid_transition = (
-            (clip.transition == "cut" and overlap == 0)
+            (clip.transition == "cut" and (overlap == 0 or (index > 0 and overlap < min(durations[-1], length))))
             or (index > 0 and clip.transition in transition_types
                 and finite_between(overlap, 1 / 30, min(durations[-1], length) - 1 / 30))
         )
         if not valid_transition or clip.fit not in ("contain", "cover") or not finite_between(clip.volume, 0, 4):
             raise ValueError("Invalid framing, transition or volume")
-        position = total - overlap
+        if not finite_between(clip.scale, .25, 4) or not all(finite_between(value, -1, 1) for value in (clip.x, clip.y)):
+            raise ValueError("Invalid framing transform")
         args.extend(["-i", str(clip.path.resolve())])
         if clip.fit == "cover":
             framing = f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height}"
         else:
             framing = f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+        framing += (
+            f",scale={round(width * clip.scale / 2) * 2}:{round(height * clip.scale / 2) * 2},"
+            f"pad=max(iw\\,{width * 3}):max(ih\\,{height * 3}):(ow-iw)/2:(oh-ih)/2,"
+            f"crop={width}:{height}:(iw-ow)/2-{round(width * clip.x)}:(ih-oh)/2-{round(height * clip.y)}"
+            if (clip.scale, clip.x, clip.y) != (1, 0, 0) else ""
+        )
         filters.append(
             f"[{index}:v:0]trim=start={clip.start:.6f}:end={clip.end:.6f},setpts=PTS-STARTPTS,"
             f"fps=30,{framing},setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=0.1,"
             f"trim=duration={length:.6f},settb=1/30[v{index}]"
         )
-        if index:
+        if index or gap:
             previous = video_label
             video_label = f"merge{index}"
             if overlap:
-                transition = transition_types[clip.transition]
+                transition = "custom" if clip.transition == "cut" else transition_types[clip.transition]
+                extra = ":expr=B" if transition == "custom" else ""
                 filters.append(
                     f"[{previous}][v{index}]xfade=transition={transition}:duration={overlap:.6f}:"
-                    f"offset={position:.6f},settb=1/30[{video_label}]"
+                    f"offset={position:.6f}{extra},settb=1/30[{video_label}]"
                 )
             else:
                 filters.append(f"[{previous}][v{index}]concat=n=2:v=1:a=0,settb=1/30[{video_label}]")
         if clip.volume and any(stream["codec_type"] == "audio" for stream in info["streams"]):
             outgoing = 0
-            if index + 1 < len(clips) and math.isfinite(clips[index + 1].overlap):
-                outgoing = max(0, round(clips[index + 1].overlap * 30) / 30)
-            add_audio(index, clip.start, length, position, clip.volume, overlap, outgoing)
+            if index + 1 < len(clips):
+                following = clips[index + 1]
+                if following.transition != "cut":
+                    next_overlap = position + length - following.position if following.position is not None else following.overlap
+                    if math.isfinite(next_overlap):
+                        outgoing = max(0, round(next_overlap * 30) / 30)
+            add_audio(index, clip.start, length, position, clip.volume, overlap if clip.transition != "cut" else 0, min(length, outgoing))
         durations.append(length)
         total = position + length
 
+    audio_end = max((clip.position + clip.end - clip.start for clip in audio), default=0)
+    if audio_end > total + .001:
+        tail = math.ceil((audio_end - total) * 30) / 30
+        video_label = append_black(video_label, tail, "tail")
+        total += tail
     if total > 1800:
         raise ValueError("Montage exceeds 30 minutes")
     for index, clip in enumerate(audio, len(clips)):

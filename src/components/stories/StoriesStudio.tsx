@@ -14,6 +14,8 @@ import { YouTubeCreateScenePanel } from "@/components/stories/YouTubeCreateScene
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
 import { useStoryClipUrls } from "@/lib/stories/video_editor/use-clip-urls";
 import { StoryVideoEditor } from "@/components/stories/StoryVideoEditor";
+import { StoryTimelineEditor } from "@/components/stories/StoryTimelineEditor";
+import { exportStoryClip } from "@/lib/stories/video_editor/drive-library";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -157,6 +159,9 @@ export function StoriesStudio() {
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
   const storyClipUrls = useStoryClipUrls(user?.id, storyClips);
   const [videoEditorOpen, setVideoEditorOpen] = useState(false);
+  const [legacyVideoEditor, setLegacyVideoEditor] = useState(false);
+  const [editorImport, setEditorImport] = useState<{ projectId: string; id: string; stamp: number }>();
+  const [editorExporting, setEditorExporting] = useState<number | null>(null);
   const [flowReady, setFlowReady] = useState(false);
   const [flowOpening, setFlowOpening] = useState(false);
   const [flowSubmitting, setFlowSubmitting] = useState(false);
@@ -994,6 +999,23 @@ export function StoriesStudio() {
     const handle = window.setInterval(() => { void check(); }, 4000);
     return () => { disposed = true; window.clearInterval(handle); };
   }, [user?.id, addFlowLog]);
+
+  async function sendSceneToEditor(sceneNumber: number) {
+    const clip = storyClips[sceneNumber];
+    if (!project || !user || !clip || editorExporting !== null) return;
+    setEditorExporting(sceneNumber);
+    setError("");
+    try {
+      const id = await exportStoryClip(project.id, user.id, clip.storage_path, sceneNumber);
+      setEditorImport({ projectId: project.id, id, stamp: Date.now() });
+      setLegacyVideoEditor(false);
+      setVideoEditorOpen(true);
+      setStage("roteiro");
+      setViewingFlowScene(null);
+      setMessage("Vídeo salvo no Drive e enviado ao editor.");
+    } catch (cause) { setError(plainError(cause)); }
+    finally { setEditorExporting(null); }
+  }
 
   async function downloadStoryClip(sceneNumber: number) {
     if (!project || !user) return;
@@ -3068,6 +3090,10 @@ export function StoriesStudio() {
                     onDownload={() => downloadStoryClip(s.number)}
                     onDelete={() => deleteStoryClip(s.number)}
                   />}
+                {storyClips[s.number] && <button type="button" className={button} disabled={editorExporting !== null}
+                  onClick={() => void sendSceneToEditor(s.number)}>
+                  {editorExporting === s.number ? "Enviando vídeo…" : "Exportar para o editor"}
+                </button>}
                 {copiedScenePrompt === promptKey(s.number, chosenPlatform) && <p role="status" className="text-xs font-semibold text-green-700">Prompt copiado. Continue para a próxima cena abaixo.</p>}
                 {s.number === project.scenes.length && <p className="text-xs text-muted">Última cena. Revise todas as cenas e conclua a aprovação do roteiro quando estiver pronto.</p>}
                 </>}
@@ -3138,7 +3164,16 @@ export function StoriesStudio() {
           <span className="font-semibold">Editor de vídeo · Montar cenas</span>
           <span className="text-xs text-muted">{Object.keys(storyClips).length}/{project.scenes.length} vídeos · {videoEditorOpen ? "Recolher" : "Abrir"}</span>
         </button>
-        {videoEditorOpen && <StoryVideoEditor
+        {videoEditorOpen && <div className="mt-2">
+          <button type="button" className={button + " mb-2 !text-xs"} onClick={() => setLegacyVideoEditor(!legacyVideoEditor)}>
+            {legacyVideoEditor ? "Abrir linha do tempo" : "Abrir montagem anterior"}
+          </button>
+          {!legacyVideoEditor && <StoryTimelineEditor key={project.id} ownerId={user.id}
+            projectId={project.id} scenes={Object.values(storyClips).map(clip => ({
+              sceneNumber: clip.scene_number, storagePath: clip.storage_path,
+            }))} imported={editorImport?.projectId === project.id ? editorImport : undefined} />}
+        </div>}
+        {videoEditorOpen && legacyVideoEditor && <StoryVideoEditor
           key={project.id}
           ownerId={user.id}
           projectId={project.id}

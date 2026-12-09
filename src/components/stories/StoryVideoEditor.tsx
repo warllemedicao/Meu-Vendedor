@@ -418,7 +418,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       {!sequence.length && <span className="text-xs text-muted">Adicione um vídeo à montagem para exportar.</span>}
       {finishedUrl && !busy && <a href={finishedUrl} download={exportFilename}
         className={button + " !bg-primary !text-primary-foreground !border-primary"}>Baixar vídeo completo</a>}
-      {finishedUrl && !busy && <SaveStoryVideoToDrive key={finishedUrl} url={finishedUrl} filename={exportFilename} className={button}/>}
+      {finishedUrl && !busy && <SaveStoryVideoToDrive key={finishedUrl} url={finishedUrl} filename={exportFilename} projectId={projectId} className={button}/>}
     </div>
     {busy && <div className="space-y-1" role="status">
       <div className="h-2 overflow-hidden rounded-full bg-surface-secondary">

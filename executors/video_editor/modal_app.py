@@ -1,0 +1,143 @@
+"""Isolated on-demand FFmpeg renderer for the Histórias editor."""
+import hmac
+import json
+import math
+import os
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+import modal
+from fastapi import Header, HTTPException
+
+app = modal.App("mv-story-video-editor")
+image = (modal.Image.debian_slim(python_version="3.12")
+         .apt_install("ffmpeg")
+         .pip_install("fastapi==0.115.14", "httpx==0.28.1")
+         .add_local_file(Path(__file__).with_name("render.py"), "/root/story_editor_render.py"))
+secret = modal.Secret.from_name("mv-story-video-editor")
+UUID = re.compile(r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$", re.I)
+TOKEN = re.compile(r"^[a-f0-9]{64}$")
+CHUNK = 4 * 1024 * 1024
+
+
+def validate_envelope(payload):
+    parsed = urlsplit(payload["callback"])
+    origin = os.environ["STORY_EDITOR_CALLBACK_ORIGIN"].rstrip("/")
+    if (f"{parsed.scheme}://{parsed.netloc}" != origin or parsed.scheme != "https"
+            or parsed.path != "/functions/v1/editor-drive" or parsed.query or parsed.fragment
+            or not UUID.fullmatch(payload["jobId"]) or not TOKEN.fullmatch(payload["token"])):
+        raise ValueError("Invalid job")
+    clips = payload["clips"]
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 120 or payload["resolution"] not in (720, 1080):
+        raise ValueError("Invalid timeline")
+    for clip in clips:
+        if not UUID.fullmatch(clip["assetId"]) or clip["lane"] not in ("video", "audio"):
+            raise ValueError("Invalid clip")
+        for key in ("position", "start", "end", "volume", "x", "y", "scale"):
+            if type(clip[key]) not in (int, float) or not math.isfinite(clip[key]):
+                raise ValueError("Invalid clip values")
+
+
+@app.function(image=image, secrets=[secret], timeout=1800, cpu=4, memory=8192, scaledown_window=30, max_containers=2)
+def process(payload):
+    import httpx
+    from story_editor_render import AudioClip, VideoClip, probe, render
+
+    validate_envelope(payload)
+    headers = {"Authorization": "Bearer " + payload["token"], "X-Editor-Job": payload["jobId"]}
+    clips = payload["clips"]
+    callback = payload["callback"]
+
+    with httpx.Client(timeout=httpx.Timeout(120, connect=20), follow_redirects=False) as client:
+        def call(action, body=None, part=None, extra=None):
+            response = client.post(callback, headers={**headers, "X-Editor-Worker": action, **(extra or {})},
+                                   json=body if part is None else None, content=part)
+            response.raise_for_status()
+            return response.json()
+
+        last = -1.0
+
+        def publish(progress):
+            nonlocal last
+            value = round(progress * 20) / 20
+            if value > last:
+                call("progress", {"status": "rendering", "progress": value * .85})
+                last = value
+
+        try:
+            publish(0)
+            with TemporaryDirectory(prefix="mv-story-editor-") as folder:
+                directory = Path(folder)
+                paths = {}
+                total_bytes = 0
+                for asset in dict.fromkeys(clip["assetId"] for clip in clips):
+                    source = directory / asset
+                    with client.stream("POST", callback, headers={**headers, "X-Editor-Worker": "media",
+                                                                  "X-Editor-Asset": asset}) as response:
+                        response.raise_for_status()
+                        with source.open("xb") as file:
+                            for piece in response.iter_bytes(1024 * 1024):
+                                total_bytes += len(piece)
+                                if total_bytes > 3_000_000_000:
+                                    raise ValueError("Render media exceeds 3 GB")
+                                file.write(piece)
+                    paths[asset] = source
+                video, audio = [], []
+                for clip in sorted(clips, key=lambda item: item["position"]):
+                    source = paths[clip["assetId"]]
+                    if clip["lane"] == "video":
+                        video.append(VideoClip(source, clip["start"], clip["end"], fit=clip["fit"],
+                                               transition=clip["transition"], position=clip["position"],
+                                               volume=clip["volume"], scale=clip["scale"], x=clip["x"], y=clip["y"]))
+                    else:
+                        audio.append(AudioClip(source, clip["start"], clip["end"], clip["position"], volume=clip["volume"]))
+                output = directory / "montage.mp4"
+                render(video, audio, output, height=1280 if payload["resolution"] == 720 else 1920, progress=publish)
+                info = probe(output)
+                kinds = {stream["codec_type"]: stream for stream in info["streams"]}
+                if (kinds.get("video", {}).get("codec_name") != "h264"
+                        or kinds.get("audio", {}).get("codec_name") != "aac"
+                        or float(info["format"]["duration"]) <= 0):
+                    raise RuntimeError("Invalid rendered file")
+                total = output.stat().st_size
+                state = call("start_upload", {"name": f"historia-{payload['jobId'][:8]}.mp4", "bytes": total})
+                offset = state["offset"]
+                call("progress", {"status": "uploading", "progress": .85})
+                with output.open("rb") as file:
+                    while not state["done"]:
+                        file.seek(offset)
+                        part = file.read(CHUNK)
+                        for attempt in range(3):
+                            try:
+                                state = call("chunk", part=part, extra={"X-Editor-Offset": str(offset), "X-Editor-Size": str(len(part))})
+                            except (httpx.HTTPError, json.JSONDecodeError):
+                                state = call("upload_state", {})
+                            if state["offset"] > offset or state["done"]:
+                                break
+                        else:
+                            raise RuntimeError("Drive upload stalled")
+                        offset = state["offset"]
+                call("progress", {"status": "done", "progress": 1})
+        except Exception:
+            try:
+                call("progress", {"status": "failed", "progress": 0})
+            except Exception:
+                pass
+            # Avoid logging callback credentials or upload session URLs.
+            raise RuntimeError("Story editor render failed") from None
+
+
+@app.function(image=image, secrets=[secret], scaledown_window=30)
+@modal.fastapi_endpoint(method="POST")
+def start(payload: dict, authorization: str = Header(default="")):
+    expected = "Bearer " + os.environ["STORY_EDITOR_RENDER_SECRET"]
+    if not hmac.compare_digest(authorization, expected):
+        raise HTTPException(status_code=401)
+    try:
+        validate_envelope(payload)
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="Invalid render job") from None
+    process.spawn(payload)
+    return {"ok": True}
