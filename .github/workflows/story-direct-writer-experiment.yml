@@ -52,7 +52,7 @@ jobs:
            if(!await authorized(req))return new Response("Not found",{status:404});
            if(used)return new Response("Used",{status:409});used=true;
            const results=[];
-           const chosen=models.filter(x=>x.provider===PROVIDER_PLACEHOLDER);
+           const chosen=models.filter(x=>x.provider==="PROVIDER_PLACEHOLDER");
            const blocked=new Set<string>();
            for(const test of cases){
            for(const {provider,model} of chosen){
@@ -82,7 +82,7 @@ jobs:
            return Response.json(results);
           });
           EOF
-          sed -i "s/HASH_PLACEHOLDER/$hash/g;s/EXPIRY_PLACEHOLDER/$expiry/g;s/PROVIDER_PLACEHOLDER/\\"${{ matrix.provider }}\\"/g" "supabase/functions/$SLUG/index.ts"
+          sed -i "s/HASH_PLACEHOLDER/$hash/g;s/EXPIRY_PLACEHOLDER/$expiry/g;s/PROVIDER_PLACEHOLDER/${{ matrix.provider }}/g" "supabase/functions/$SLUG/index.ts"
           supabase functions deploy --help >/dev/null
           supabase functions delete --help >/dev/null
           cleanup() { supabase functions delete "$SLUG" --remote="$PROJECT" --yes; }
