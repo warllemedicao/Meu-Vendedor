@@ -68,7 +68,7 @@ jobs:
             }catch(e){const r={...meta,delivered:false,error:e instanceof Error?e.name:"unknown",roteiro:""};results.push(r);return r;}
            }
            // A already delivered in run 16; preserve its output for comparison.
-           for(const [method,planner] of [["B",qwen]]){
+           for(const [method,planner] of [["C",gpt]]){
             const plot=await call(method,"trama",planner,plotPrompt,payload,800);
             if(plot.delivered){await new Promise(resolve=>setTimeout(resolve,65000));await call(method,"historia",qwen,instruction,{...payload,trama:plot.roteiro},2000);}
             else results.push({method,stage:"historia",delivered:false,error:"plot_not_delivered"});
