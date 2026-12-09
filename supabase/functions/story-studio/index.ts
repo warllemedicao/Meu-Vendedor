@@ -1,10 +1,15 @@
+import { adaptEpisode } from "./technical/adaptar.ts";
+import { compileTechnicalPrompt } from "./technical/prompt.ts";
+import { validPlatform } from "./technical/regras.ts";
 import { readContinuity } from "./shared/continuidade/estado.ts";
 import { validYoutubeCount } from "./youtube_create/yt_dinamico.ts";
 import { normalizeCharacterProfile } from "./shared/character-profile.ts";
 import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
-import { directStory, storyInstructions, storyClipSeconds, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
+import { directStory, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
 import { storyPromptAgents as RULES } from "./shared/roteador.ts";
-import { literaryCharacters, literaryGenre, generatePlannedLiteraryStory } from "./shared/historia-original.ts";
+import { writeEpisode } from "./creative/escritor.ts";
+import { loadBranchMemory, projectReader } from "./creative/continuacao.ts";
+import { extractEpisodeFacts } from "./creative/fatos.ts";
 import { generateStoryText } from "./shared/providers.ts";
 import { isUnverifiedVisual } from "./shared/editorial.ts";
 import { characterIdentityForPlanning, settingLeakedFromReference } from "./shared/personagens.ts";
@@ -383,7 +388,75 @@ Deno.serve(async (request) => {
         { subject, genre, characterStyle: body.characterStyle, count, excludedTitles: Array.isArray(body.excludedTitles) ? body.excludedTitles.filter(x => string(x, 220)).slice(0, 80) : [] }, TOPICS_MAX_TOKENS(count), "topics");
       return json({ topics: normalizeTopics(result, count) }, 200, origin);
     }
-    if (body.action === "literary_story" || body.action === "adapt_story") {
+    if (body.action === "literary_story") {
+      const title=clean(body.title,220),context=clean(body.source,12000);
+      const durationSeconds=Number(body.durationSeconds??40);
+      const raw=Array.isArray(body.characters)?body.characters:[];
+      if(title.length<3||!context||![20,40,60,80].includes(durationSeconds)||raw.length<1||raw.length>20)return json({error:"invalid_creative_input"},400,origin);
+      const characters=raw.map(item=>{
+        if(!record(item))throw new Error("character_invalid");
+        const name=clean(item.name,100),role=clean(item.role,180);
+        if(!name||!role)throw new Error("character_invalid");
+        const profile=normalizeCharacterProfile(item.profile);
+        return {name,role,personality:profile.personality,expression:profile.expression,notes:profile.notes};
+      });
+      if(new Set(characters.map(c=>c.name.toLocaleLowerCase("pt-BR"))).size!==characters.length)throw new Error("character_invalid");
+      const key=Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"";
+      const base=Deno.env.get("SUPABASE_URL")||"";
+      const anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
+      const auth=request.headers.get("Authorization")||"";
+      let memory;
+      if(body.parentEpisodeId!=null){
+        if(typeof body.parentEpisodeId!=="string"||!base||!anon)throw new Error("story_memory_invalid_chain");
+        memory=await loadBranchMemory(body.parentEpisodeId,projectReader(base,anon,auth),context,characters);
+      }
+      const story=await writeEpisode({title,context,durationSeconds,characters,memory},key);
+      return json({story},200,origin);
+    }
+    if (body.action === "episode_facts") {
+      const projectId=clean(body.projectId,36);
+      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId))return json({error:"invalid_creative_input"},400,origin);
+      const base=Deno.env.get("SUPABASE_URL")||"",anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
+      if(!base||!anon)throw new Error("story_memory_read_failed");
+      const project=await projectReader(base,anon,request.headers.get("Authorization")||"")(projectId);
+      if(!project||project.status!=="approved"||!record(project.narrative_plan))throw new Error("story_memory_missing_or_unapproved");
+      const story=clean(project.narrative_plan.literaryStory,12000);
+      if(!story)throw new Error("story_memory_missing_text");
+      if(Array.isArray(project.narrative_plan.episodeFacts)&&project.narrative_plan.episodeFacts.every(f=>typeof f==="string"&&f.trim()&&f.length<=300)&&project.narrative_plan.episodeFacts.length<=12)return json({facts:project.narrative_plan.episodeFacts},200,origin);
+      const facts=await extractEpisodeFacts(story,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
+      return json({facts},200,origin);
+    }
+    if (body.action === "adapt_story" && body.creativeVersion === 1) {
+      const source=clean(body.source,12000),platform=body.productionPlatform;
+      if(!source||!validPlatform(platform)||!Array.isArray(body.characters)||!body.characters.length)return json({error:"invalid_script_input"},400,origin);
+      const cast=body.characters.map(c=>{
+        if(!record(c)||!clean(c.name,100))throw new Error("character_invalid");
+        return {name:clean(c.name,100),voice:clean(c.voice,450),profile:normalizeCharacterProfile(c.profile),referenceImagePath:clean(c.referenceImagePath,1000)};
+      });
+      const scenes=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
+      return json({scenes,validated:true},200,origin);
+    }
+    if ((body.action === "prompt_scene" || body.action === "prompts") && body.creativeVersion === 1) {
+      const platform=body.platform;
+      if(!validPlatform(platform))return json({error:"invalid_platform"},400,origin);
+      const batch=body.action==="prompts";
+      const script=batch&&record(body.script)?body.script:body;
+      const rawCast=script.characters;
+      const rawScenes=batch?script.scenes:[body.scene];
+      if(!Array.isArray(rawCast)||!Array.isArray(rawScenes)||!rawScenes.length||rawScenes.length>12)return json({error:"prompts_invalid"},400,origin);
+      const cast=rawCast.map(c=>{
+        if(!record(c)||!clean(c.name,100))throw new Error("character_invalid");
+        return {name:clean(c.name,100),voice:clean(c.voice,450),profile:normalizeCharacterProfile(c.profile),referenceImagePath:clean(c.referenceImagePath,1000)};
+      });
+      const prompts=rawScenes.map((raw,i)=>{
+        const number=batch?i+1:Number(body.sceneNumber);
+        if(!Number.isInteger(number)||number<1||number>12)throw new Error("prompts_invalid");
+        const scene=normalizeScene(raw,number-1);
+        return {scene:number,platform,text:compileTechnicalPrompt(platform,scene,cast,body.youtubeAudio==="voiceover"&&platform==="youtube-create")};
+      });
+      return json(batch?{prompts}:{prompt:prompts[0]},200,origin);
+    }
+    if (body.action === "adapt_story") {
       const title = clean(body.title, 220), source = clean(body.source, 12000);
       const totalScenes = Number(body.totalScenes);
       const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
@@ -397,13 +470,6 @@ Deno.serve(async (request) => {
       });
       const names = new Set(characters.map(ch=>ch.name.toLocaleLowerCase("pt-BR")));
       if (names.size !== characters.length) throw new Error("character_invalid");
-      if (body.action === "literary_story") {
-        const result = await generatePlannedLiteraryStory(storyText,
-          {title,source,genre:literaryGenre(clean(body.genre,80)),characters:literaryCharacters(characters),durationSeconds:totalScenes*storyClipSeconds(body.productionPlatform,body.flowDurationSeconds)},
-          storyInstructions(body.productionPlatform,totalScenes,body.flowDurationSeconds));
-        if (!record(result) || !string(result.story,12000)) throw new Error("script_invalid");
-        return json({story:result.story.trim()},200,origin);
-      }
       // Explicit persisted production platform only; legacy and Google Flow keep their own path.
       return await directStory({body,title,source,totalScenes,origin,characters,names,record,json,storyText,clean,normalizeScene});
     }
@@ -632,8 +698,8 @@ Deno.serve(async (request) => {
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_error";
-    const acceptable = new Set(["youtube_scene_budget_exceeded","character_visual_unverified","prompt_dialogue_mismatch","story_providers_exhausted","story_provider_request_failed","story_provider_invalid_response","story_provider_output_truncated","director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
-    return json({ error: acceptable.has(code) ? code : "generation_failed" }, code === "gemini_not_configured" || code === "gemini_service_unavailable" || code === "gemini_timeout" ? 503 : 502, origin);
+    const acceptable = new Set(["story_source_coverage_incomplete","invalid_creative_input","story_provider_not_configured","story_provider_rate_limit","story_memory_invalid_chain","story_memory_missing_or_unapproved","story_memory_missing_text","story_memory_read_failed","story_memory_cycle","youtube_scene_budget_exceeded","character_visual_unverified","prompt_dialogue_mismatch","story_providers_exhausted","story_provider_request_failed","story_provider_invalid_response","story_provider_output_truncated","director_review_failed","image_api_not_configured","image_paid_api_not_authorized","image_generation_failed","invalid_image_input","scene_dialogue_too_long","gemini_not_configured","gemini_unavailable","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","gemini_service_unavailable","gemini_timeout","gemini_network_error","gemini_invalid_response","gemini_invalid_json","gemini_response_too_large","gemini_output_truncated","script_invalid","character_invalid","character_incomplete","scene_invalid","scene_incomplete","topics_invalid","topics_empty","prompts_invalid","prompt_limit_or_sequence_invalid"]);
+    return json({ error: acceptable.has(code) ? code : "generation_failed" }, code === "story_provider_rate_limit" ? 429 : code === "gemini_not_configured" || code === "gemini_service_unavailable" || code === "gemini_timeout" ? 503 : 502, origin);
   }
 });
 
