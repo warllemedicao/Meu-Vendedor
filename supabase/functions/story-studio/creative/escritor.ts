@@ -1,8 +1,8 @@
 import { WRITER_PROMPT, CONTINUATION_PROMPT } from "./system-prompt.ts";
-export type WriterInput = { title: string; context: string; durationSeconds: number; characters: readonly {name:string;role:string}[]; memory?: {recent:readonly {id:string;story:string}[];facts:readonly {text:string;episodeId:string}[]} };
+export type WriterInput = { title: string; context: string; durationSeconds: number; characters: readonly {name:string;role:string;personality?:readonly string[];expression?:string;notes?:string}[]; memory?: {recent:readonly {id:string;story:string}[];facts:readonly {text:string;episodeId:string}[]} };
 export function buildWriterRequest(input: WriterInput) {
   if (!input.title.trim() || !input.context.trim() || ![20,40,60,80].includes(input.durationSeconds) || !input.characters.length) throw new Error("invalid_creative_input");
-  const characters = input.characters.map(c => ({nome:c.name,funcao:c.role}));
+  const characters = input.characters.map(c => ({nome:c.name,funcao:c.role,...(c.personality?.length?{personalidade:c.personality}:{}),...(c.expression?{expressao:c.expression}:{}),...(c.notes?{observacoes:c.notes}:{})}));
   const memory = input.memory ? {episodios:input.memory.recent.slice(-3).map(e=>e.story),fatos:input.memory.facts.map(f=>f.text)} : undefined;
   return {model:"qwen/qwen3.8-27b",temperature:0.6,max_completion_tokens:2000,reasoning_effort:"none",messages:[
     {role:"system",content:WRITER_PROMPT+" Pense em um episódio audiovisual de aproximadamente "+input.durationSeconds+" segundos, sem impor limites individuais às falas durante a criação."+(memory?" "+CONTINUATION_PROMPT:"")},
