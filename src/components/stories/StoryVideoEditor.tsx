@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
+import { playbackRange, sanitizeTrim } from "@/lib/stories/video_editor/trim";
 import { useMontage } from "@/lib/stories/video_editor/use-montage";
 import { temporaryStoryVideoStorage } from "@/lib/stories/video_editor/storage";
 import {
@@ -21,7 +22,7 @@ const button = "rounded-xl border border-border bg-surface px-3 py-2 text-xs fon
 const WIDTH = 720;
 const HEIGHT = 1280;
 
-function waitForVideo(video: HTMLVideoElement, event: "loadedmetadata" | "ended",
+function waitForVideo(video: HTMLVideoElement, event: "loadedmetadata" | "seeked" | "loadeddata" | "ended",
   signal: AbortSignal, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new Error("Montagem cancelada.")); return; }
@@ -56,7 +57,9 @@ function renderVerticalFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElem
 export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpenScene, deletingDisabled }: Props) {
   const available = useMemo(() => orderedStoryClips(clips, sceneCount), [clips, sceneCount]);
   const montage = useMontage(ownerId, projectId);
-  const { order, excludedPaths } = montage;
+  const { order, excludedPaths, trims } = montage;
+  const [durations, setDurations] = useState<Record<string, number>>({});
+  const [zoom, setZoom] = useState(24);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
   const [busy, setBusy] = useState(false);
@@ -79,15 +82,32 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
     };
   }, []);
-  useEffect(() => {
-    if (previewIndex !== null) {
-      previewRef.current?.play().catch(() => setStatus("Use Reproduzir no player para continuar a prévia."));
-    }
-  }, [previewIndex]);
 
   const sequence = effectiveOrder.map(number => available.find(clip => clip.sceneNumber === number))
     .filter((clip): clip is StoryTimelineClip => Boolean(clip));
   const currentPreview = previewIndex === null ? null : sequence[previewIndex] || null;
+
+  function playPreview(video: HTMLVideoElement, clip: StoryTimelineClip) {
+    const range = playbackRange(video.duration, trims[clip.storagePath]);
+    if (range.start) video.currentTime = range.start;
+    void video.play().catch(() => setStatus("Use Reproduzir no player para continuar a prévia."));
+  }
+
+  function changeTrim(clip: StoryTimelineClip, edge: "start" | "end", value: number) {
+    const duration = durations[clip.storagePath];
+    const range = playbackRange(duration, trims[clip.storagePath]);
+    const safeValue = edge === "start"
+      ? Math.max(0, Math.min(range.end - .1, value))
+      : Math.min(duration, Math.max(range.start + .1, value));
+    const trim = sanitizeTrim({ ...range, [edge]: safeValue });
+    if (!trim) return;
+    montage.edit({ order, excludedPaths, trims: { ...trims, [clip.storagePath]: trim } });
+    if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
+    lastUrlRef.current = "";
+    setFinishedUrl("");
+    setStatus("");
+    setProgress(0);
+  }
 
   function resetPreview() {
     setPreviewIndex(null);
@@ -98,14 +118,14 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
 
   function changeClipInclusion(path: string, include: boolean) {
     const paths = include ? excludedPaths.filter(item => item !== path) : [...excludedPaths, path];
-    montage.edit({ order: fullOrder, excludedPaths: paths });
+    montage.edit({ order: fullOrder, excludedPaths: paths, trims });
     resetPreview();
   }
 
   function moveClip(scene: number, direction: -1 | 1) {
     const moved = moveTimelineScene(effectiveOrder, scene, direction);
     let index = 0;
-    montage.edit({ order: fullOrder.map(item => excludedScenes.has(item) ? item : moved[index++]), excludedPaths });
+    montage.edit({ order: fullOrder.map(item => excludedScenes.has(item) ? item : moved[index++]), excludedPaths, trims });
     resetPreview();
   }
 
@@ -179,7 +199,8 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
         activeRecorder.onerror = () => reject(new Error("O navegador não conseguiu codificar o MP4."));
         activeRecorder.onstop = () => resolve(new Blob(parts, { type: activeRecorder.mimeType || "video/mp4" }));
       });
-      activeRecorder.start(1000);
+
+      void recorderFinished.catch(() => undefined);
       const drawingVideo = video;
       frameTimer = window.setInterval(() => renderVerticalFrame(ctx, drawingVideo), 33);
 
@@ -194,16 +215,41 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
         await metadata;
         if (!Number.isFinite(video.duration) || video.duration <= 0)
           throw new Error("Duração inválida no vídeo da cena " + sequence[i].sceneNumber + ".");
+        const range = playbackRange(video.duration, trims[sequence[i].storagePath]);
+        if (range.start > 0) {
+          const seek = waitForVideo(video, "seeked", abort.signal, 20000);
+          video.currentTime = range.start;
+          await seek;
+        }
+        if (video.readyState < 2) await waitForVideo(video, "loadeddata", abort.signal, 20000);
         renderVerticalFrame(ctx, video);
-        setStatus("Montando cena " + sequence[i].sceneNumber + " de " + sceneCount + "...");
-        const end = waitForVideo(video, "ended", abort.signal, Math.max(30000, video.duration * 3000));
+        setStatus("Montando cena " + sequence[i].sceneNumber + "...");
+        if (activeRecorder.state === "inactive") activeRecorder.start(1000);
+        else activeRecorder.resume();
         await video.play();
-        const progressTimer = window.setInterval(() => {
-          setProgress(Math.min(99, Math.round(15 + (i + Math.min(1, video!.currentTime / video!.duration)) /
-            prepared.length * 84)));
-        }, 400);
-        try { await end; }
-        finally { window.clearInterval(progressTimer); }
+        await new Promise<void>((resolve, reject) => {
+          const player = video!;
+          function finish(error?: Error) {
+            clearInterval(clock);
+            clearTimeout(timeout);
+            abort.signal.removeEventListener("abort", abortPlayback);
+            if (error) reject(error);
+            else resolve();
+          }
+          function abortPlayback() { finish(new Error("Montagem cancelada.")); }
+          const timeout = window.setTimeout(() => finish(new Error("A reprodução do clipe não avançou.")), Math.max(30000, (range.end - range.start) * 3000));
+          const clock = window.setInterval(() => {
+            const fraction = (player.currentTime - range.start) / (range.end - range.start);
+            setProgress(Math.min(99, Math.round(15 + (i + Math.min(1, fraction)) / prepared.length * 84)));
+            if (player.ended || player.currentTime >= range.end) {
+              player.pause();
+              finish();
+            }
+          }, 16);
+          abort.signal.addEventListener("abort", abortPlayback, { once: true });
+          if (abort.signal.aborted) abortPlayback();
+        });
+        if (i < prepared.length - 1) activeRecorder.pause();
       }
       if (frameTimer !== null) { window.clearInterval(frameTimer); frameTimer = null; }
       renderVerticalFrame(ctx, video);
@@ -224,8 +270,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     } finally {
       if (frameTimer !== null) window.clearInterval(frameTimer);
       if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
-      if (recorder?.state === "recording") recorder.stop();
-      if (recorderFinished) await recorderFinished.catch(() => undefined);
+      if (recorder && recorder.state !== "inactive") recorder.stop();
       stream?.getTracks().forEach(track => track.stop());
       if (audio) await audio.close().catch(() => undefined);
       urls.forEach(url => URL.revokeObjectURL(url));
@@ -253,15 +298,41 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       </div>
     </div>
     <p className="text-xs text-muted">Organize os vídeos da história. A prévia reproduz as cenas em sequência. O MP4 final é produzido no navegador, com áudio original e formato vertical 9:16.</p>
+    <label className="flex items-center gap-2 text-xs">Zoom
+      <input type="range" min="12" max="60" value={zoom} onChange={event => setZoom(event.currentTarget.valueAsNumber)} />
+    </label>
     <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Linha do tempo das cenas">
-      {sequence.map((clip, index) => <div key={clip.sceneNumber}
-        className="w-[104px] shrink-0 space-y-1.5 rounded-xl border border-border p-1.5">
+      {sequence.map((clip, index) => {
+        const duration = durations[clip.storagePath];
+        const range = playbackRange(duration, trims[clip.storagePath]);
+        const width = duration ? Math.max(108, (range.end - range.start) * zoom) : 108;
+        return <div key={clip.sceneNumber} style={{ width }}
+          draggable={!busy}
+          onDragStart={event => event.dataTransfer.setData("application/x-story-scene", String(clip.sceneNumber))}
+          onDragOver={event => { if (!busy) event.preventDefault(); }}
+          onDrop={event => {
+            event.preventDefault();
+            const from = effectiveOrder.indexOf(Number(event.dataTransfer.getData("application/x-story-scene")));
+            if (busy || from < 0 || from === index) return;
+            const moved = [...effectiveOrder];
+            moved.splice(index, 0, ...moved.splice(from, 1));
+            let position = 0;
+            montage.edit({ order: fullOrder.map(item => excludedScenes.has(item) ? item : moved[position++]), excludedPaths, trims });
+            resetPreview();
+          }}
+          className="shrink-0 space-y-1.5 rounded-xl border border-border p-1.5">
         <button type="button" className="relative h-36 w-full overflow-hidden rounded-lg bg-black"
           onClick={() => setPreviewIndex(index)} aria-label={"Visualizar cena " + clip.sceneNumber}>
           {clip.previewUrl && <video src={clip.previewUrl} muted playsInline preload="metadata"
-            className="pointer-events-none h-full w-full object-contain"/>}
+            onLoadedMetadata={event => {
+              const duration = event.currentTarget.duration;
+              if (Number.isFinite(duration) && duration > 0) setDurations(previous => (
+                previous[clip.storagePath] === duration ? previous : { ...previous, [clip.storagePath]: duration }
+              ));
+            }} className="pointer-events-none h-full w-full object-contain"/>}
           <span className="absolute inset-0 grid place-items-center bg-black/25 text-xl text-white">▶</span>
         </button>
+        {duration > 0 && <span className="text-[11px] text-muted">{(range.end - range.start).toFixed(1)} s</span>}
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-semibold">Cena {clip.sceneNumber}</span>
           <button type="button" className="text-[10px] underline" disabled={busy}
@@ -279,7 +350,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
             className={button + " !px-2 !py-1"} disabled={busy || index === sequence.length - 1}
             onClick={() => moveClip(clip.sceneNumber, 1)}>→</button>
         </div>
-      </div>)}
+      </div>; })}
       {Array.from({length: sceneCount}, (_, i) => i + 1)
         .filter(n => !available.some(clip => clip.sceneNumber === n))
         .map(n => <button key={n} type="button"
@@ -293,10 +364,47 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       <p className="text-xs font-semibold">Prévia · Cena {currentPreview.sceneNumber}</p>
       <video key={currentPreview.sceneNumber} ref={previewRef} src={currentPreview.previewUrl}
         controls playsInline preload="auto" className="mx-auto max-h-[340px] w-full rounded-lg bg-black"
+        onLoadedMetadata={event => playPreview(event.currentTarget, currentPreview)}
+        onPlay={event => {
+          const player = event.currentTarget;
+          const range = playbackRange(player.duration, trims[currentPreview.storagePath]);
+          if (player.currentTime < range.start || player.currentTime >= range.end) player.currentTime = range.start;
+        }}
+        onTimeUpdate={event => {
+          const player = event.currentTarget;
+          const trim = trims[currentPreview.storagePath];
+          if (trim && player.currentTime >= playbackRange(player.duration, trim).end && !player.ended) {
+            player.pause();
+            setPreviewIndex(value => value !== null && value + 1 < sequence.length ? value + 1 : null);
+          }
+        }}
         onEnded={() => setPreviewIndex(i => i !== null && i + 1 < sequence.length ? i + 1 : null)}/>
+      {durations[currentPreview.storagePath] > .1 && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {(["start", "end"] as const).map(edge => {
+            const duration = durations[currentPreview.storagePath];
+            const range = playbackRange(duration, trims[currentPreview.storagePath]);
+            const label = edge === "start" ? "Início do corte" : "Fim do corte";
+            return <label key={edge} className="text-xs">{label} · {range[edge].toFixed(2)} s
+              <input className="block w-full" type="range" min={0} max={duration} step="any"
+                disabled={busy} value={range[edge]}
+                onChange={event => {
+                  const player = previewRef.current;
+                  if (player) player.pause();
+                  changeTrim(currentPreview, edge, event.currentTarget.valueAsNumber);
+                }} />
+            </label>;
+          })}
+        </div>
+      )}
       <div className="flex justify-between gap-2">
         <button className={button} type="button" onClick={() => setPreviewIndex(null)}>Fechar prévia</button>
-        <button className={button} type="button" onClick={() => setPreviewIndex(0)}>Reproduzir do início</button>
+        <button className={button} type="button" onClick={() => {
+          if (previewIndex === 0 && previewRef.current) {
+            previewRef.current.currentTime = playbackRange(previewRef.current.duration, trims[currentPreview.storagePath]).start;
+            playPreview(previewRef.current, currentPreview);
+          } else setPreviewIndex(0);
+        }}>Reproduzir do início</button>
       </div>
     </div>}
     <div className="flex flex-wrap gap-2 items-center">

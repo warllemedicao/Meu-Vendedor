@@ -124,3 +124,13 @@ test("the montage migration isolates edits by both user and story ownership", as
     await db.close();
   }
 });
+
+test("clips use validated non-destructive cuts and handle changed source duration", async () => {
+  const { playbackRange, sanitizeTrim } = await import("../src/lib/stories/video_editor/trim.ts");
+  assert.equal(sanitizeTrim({ start: -1, end: 4 }), null);
+  assert.equal(sanitizeTrim({ start: 4, end: 4.01 }), null);
+  assert.equal(sanitizeTrim({ start: 0, end: Infinity }), null);
+  assert.deepEqual(playbackRange(8, { start: 1.25, end: 3.5 }), { start: 1.25, end: 3.5 });
+  assert.deepEqual(playbackRange(2, { start: 1, end: 3.5 }), { start: 1, end: 2 });
+  assert.deepEqual(playbackRange(1, { start: 1, end: 3.5 }), { start: 0, end: 1 });
+});

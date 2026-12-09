@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 
-type Montage = { order: number[]; excludedPaths: string[] };
+import { sanitizeTrim, type ClipTrim } from "./trim";
+
+type Montage = { order: number[]; excludedPaths: string[]; trims: Record<string, ClipTrim> };
 type History = { past: Montage[]; current: Montage; future: Montage[] };
 type SaveStatus = "loading" | "load-error" | "saved" | "saving" | "save-error";
 
-const emptyMontage: Montage = { order: [], excludedPaths: [] };
+const emptyMontage: Montage = { order: [], excludedPaths: [], trims: {} };
 const writes = new Map<string, Promise<void>>();
 
 function parseMontage(value: Partial<Montage> | null): Montage {
+  const trims = Object.entries(value?.trims ?? {}).flatMap(([path, input]) => {
+    const trim = sanitizeTrim(input);
+    return trim ? [[path, trim] as const] : [];
+  });
   return {
+    trims: Object.fromEntries(trims),
     order: Array.isArray(value?.order) ? [...new Set(value.order.filter(n => Number.isInteger(n) && n > 0))] : [],
     excludedPaths: Array.isArray(value?.excludedPaths) ? value.excludedPaths.filter(path => typeof path === "string") : [],
   };
