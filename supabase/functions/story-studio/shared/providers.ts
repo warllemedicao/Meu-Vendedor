@@ -4,7 +4,7 @@ export type StoryProvider = "gemini" | "groq" | "groq-qwen" | "openrouter" | "cl
 export type Role = "literary-plan" | "literary-write" | "creative" | "review" | "verification" | "direction" | "prompt";
 type Generate = (instruction: string, payload: unknown, maxTokens: number, purpose: "script", schema?: unknown) => Promise<unknown>;
 type Dependencies = { env: (key: string) => string | undefined; gemini: Generate; request: typeof fetch };
-const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","story_provider_quota","story_provider_unavailable"]);
+const rejectedBeforeInference = new Set(["gemini_not_configured","gemini_quota_exceeded","gemini_invalid_key","gemini_billing_required","gemini_permission_denied","gemini_model_unavailable","gemini_request_rejected","story_provider_quota","story_provider_unavailable"]);
 const recoverable = new Set(["story_provider_invalid_response","story_provider_output_truncated","story_provider_request_failed","gemini_invalid_json","gemini_output_truncated","gemini_invalid_response","gemini_response_too_large","gemini_timeout","gemini_network_error","gemini_service_unavailable","gemini_unavailable"]);
 const cooldown = new Map<StoryProvider, number>();
 export function providerOrder(role: Role): StoryProvider[] {
@@ -14,6 +14,11 @@ export function providerOrder(role: Role): StoryProvider[] {
 const obj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const safeNumber = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : null;
 // Check the basic response shape before accepting an otherwise syntactically valid JSON object.
+export function hasContinuityContract(schema:unknown):boolean {
+  if(!obj(schema))return false;
+  if(obj(schema.properties)&&(Object.hasOwn(schema.properties,"continuity")||Object.values(schema.properties).some(hasContinuityContract)))return true;
+  return hasContinuityContract(schema.items);
+}
 function matchesSchema(value:unknown,schema:unknown):boolean {
   if(!obj(schema)) return obj(value);
   if(schema.type==="object") {
@@ -48,13 +53,17 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
     inferenceAttempts++;
     try {
       if(provider==="gemini"){
-        const result=await deps.gemini(instruction,payload,maxTokens,"script",schema);
+        // Gemini rejects some nested response schemas before inference. Keep the full contract
+        // in the instruction and validate the returned object locally, not in its transport schema.
+        const compact=hasContinuityContract(schema);
+        const result=await deps.gemini(compact?instruction+"\nJSON schema obrigatório: "+JSON.stringify(schema):instruction,payload,maxTokens,"script",compact?undefined:schema);
         if(!matchesSchema(result,schema))throw new Error("story_provider_invalid_response");
+        console.info("story_text_provider_success",{provider,role});
         return result;
       }
       const model=provider==="groq"?"openai/gpt-oss-120b":provider==="groq-qwen"?"qwen/qwen3.8-27b":provider==="cloudflare"?"@cf/openai/gpt-oss-120b":"openrouter/free";
       const url=isGroq?"https://api.groq.com/openai/v1/chat/completions":provider==="cloudflare"?"https://api.cloudflare.com/client/v4/accounts/"+account+"/ai/v1/chat/completions":"https://openrouter.ai/api/v1/chat/completions";
-      const reasoningEffort = provider==="groq" ? (role==="literary-write" ? "medium" : role==="creative" ? "high" : "low") : provider==="groq-qwen" ? (role==="creative" || role==="literary-write" ? "medium" : "none") : provider==="cloudflare" ? "low" : undefined;
+      const reasoningEffort = provider==="groq" ? (role==="literary-write" || role==="review" ? "medium" : role==="creative" ? "high" : "low") : provider==="groq-qwen" ? (role==="creative" ? "medium" : "none") : provider==="cloudflare" ? "low" : undefined;
       const literaryText = isGroq && (role==="creative" || role==="literary-write") && obj(schema) && obj(schema.properties) && Object.keys(schema.properties).length===1 && obj(schema.properties.story) && schema.properties.story.type==="string";
       const literaryInstruction = literaryText ? instruction.replace("Responda somente JSON {story:string}, com a história completa.","Entregue somente o texto completo da história, sem JSON, título adicional ou comentário.") : instruction;
       const controller=new AbortController();
@@ -98,6 +107,7 @@ export async function generateStoryText(deps: Dependencies, role: Role, instruct
       if(rejectedBeforeInference.has(code)){
         inferenceAttempts--;
         if(code==="gemini_quota_exceeded")cooldown.set(provider,Date.now()+60_000);
+        if(code==="gemini_request_rejected")lastRecoverable=code;
       }else if(recoverable.has(code)){lastRecoverable=code;}
       else throw error;
       console.info("story_text_provider_fallback",{provider,role,code,inferenceAttempts});
