@@ -1,0 +1,34 @@
+name: Publish validated Story Studio only
+on:
+  push:
+    branches: [feat/historias-continuidade-cinematografica]
+    paths: [.github/workflows/deploy-story-studio.yml]
+permissions:
+  contents: read
+concurrency:
+  group: story-studio-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_ID: jzchlrvxdaffnrgbvabv
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Verify validated source and credentials
+        run: |
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          git diff --exit-code dbf8158125a46f12f396277b7d91b3bfe96c67fe HEAD -- supabase/functions/story-studio/ supabase/config.toml src/components/stories/ tests/
+      - name: Install pinned CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/story-cli" --no-save --no-package-lock supabase@3.1.0
+          echo "$RUNNER_TEMP/story-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Publish only story-studio
+        run: supabase functions deploy story-studio --remote="$SUPABASE_PROJECT_ID" --use-api --yes
+      - name: Verify active function
+        run: |
+          supabase functions list --remote="$SUPABASE_PROJECT_ID" | tee "$RUNNER_TEMP/functions.txt"
+          grep 'story-studio' "$RUNNER_TEMP/functions.txt" | grep ACTIVE
