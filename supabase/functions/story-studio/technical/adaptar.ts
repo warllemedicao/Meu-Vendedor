@@ -1,0 +1,33 @@
+import {clipSeconds,speechBudget,type Platform} from "./regras.ts";
+import {compileTechnicalPrompt,type Cast,type Scene} from "./prompt.ts";
+import {normalizeCharacterProfile} from "../shared/character-profile.ts";
+const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const text=(v:unknown,max:number)=>typeof v==="string"&&v.trim()&&v.length<=max?v.trim():"";
+const norm=(s:string)=>s.replace(/\s+/g," ").trim();
+export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],seconds:number|undefined,key:string,request:typeof fetch=fetch):Promise<Scene[]>{
+ if(!key)throw new Error("story_provider_not_configured");
+ const duration=clipSeconds(platform,seconds);
+ const prompt="Divida a história pronta em clipes consecutivos sem reescrever a trama. Preserve todas as falas literalmente e na ordem, atribua o falante correto, use somente o elenco informado. Agrupe ação e diálogo que ocorrem juntos; não crie uma cena silenciosa separada para cada frase de ação. Use quantas cenas forem necessárias, cada uma com até três personagens, ações e falas que caibam em "+duration+" segundos. Cada cena deve conter title, setting, action, characters (nomes), dialogue [{speaker,text}], transition e source (trecho literal consecutivo da história original, incluindo ação e fala). Os trechos source juntos devem reproduzir toda a história, sem omissões. Se uma fala longa precisar de mais de um clipe, divida a fala sem trocar palavras. Não invente câmera, luz, lente, ações ou eventos. Retorne JSON {scenes:[...]}.";
+ const res=await request("https://api.groq.com/openai/v1/chat/completions",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify({model:"openai/gpt-oss-120b",reasoning_effort:"low",temperature:0.1,max_completion_tokens:4000,response_format:{type:"json_object"},messages:[{role:"system",content:prompt},{role:"user",content:JSON.stringify({historia:source,elenco:cast.map(c=>({name:c.name,ritmo:normalizeCharacterProfile(c.profile).voice.rhythm}))})}]}),signal:AbortSignal.timeout(35000)});
+ if(!res.ok)throw new Error(res.status===429?"story_provider_rate_limit":"story_provider_request_failed");
+ const data=await res.json();const choice=data.choices?.[0];if(choice?.finish_reason!=="stop"||typeof choice.message?.content!=="string")throw new Error("story_provider_invalid_response");
+ const parsed=JSON.parse(choice.message.content);if(!Array.isArray(parsed.scenes)||!parsed.scenes.length||parsed.scenes.length>12)throw new Error("scene_incomplete");
+ const parts:string[]=[];const scenes:Scene[]=parsed.scenes.map((raw:unknown,i:number)=>{
+  if(!obj(raw)||!Array.isArray(raw.characters)||!Array.isArray(raw.dialogue))throw new Error("scene_incomplete");
+  const segment=text(raw.source,12000),setting=text(raw.setting,1000),action=text(raw.action,1600);
+  if(!segment||!setting||!action)throw new Error("scene_incomplete");parts.push(segment);
+  const characters=raw.characters.map(n=>text(n,100));
+  const dialogue=raw.dialogue.map(d=>{if(!obj(d))throw new Error("scene_incomplete");const speaker=text(d.speaker,100),line=text(d.text,500);if(!speaker||!line||!norm(segment).includes(norm(line)))throw new Error("prompt_dialogue_mismatch");return {speaker,text:line};});
+  const slow=dialogue.some(d=>["Lento","Hesitante","Cadenciado"].includes(normalizeCharacterProfile(cast.find(c=>c.name===d.speaker)?.profile).voice.rhythm));
+  if(dialogue.reduce((n,d)=>n+d.text.split(/\s+/).length,0)>speechBudget(platform,duration,slow,dialogue.length))throw new Error("scene_dialogue_too_long");
+  let cursor=0;for(const d of dialogue){const pos=norm(segment).indexOf(norm(d.text),cursor);if(pos<0)throw new Error("prompt_dialogue_mismatch");cursor=pos+norm(d.text).length;}
+  const scene:Scene={number:i+1,durationSeconds:10,title:text(raw.title,160)||"Cena "+(i+1),setting,action,characters,dialogue,transition:text(raw.transition,500)||"Continuação da história."};
+  compileTechnicalPrompt(platform,scene,cast);return scene;
+ });
+ if(norm(parts.join(" "))!==norm(source))throw new Error("story_source_coverage_incomplete");
+ // Explicit speaker lines must be preserved even if the model claims full source coverage.
+ const names=new Map(cast.map(c=>[c.name.toLocaleLowerCase("pt-BR"),c.name]));
+ const expected=source.split(/\r?\n/).flatMap(line=>{const m=line.trim().match(/^([^:]{1,100}):\s*(.+)$/);const speaker=m&&names.get(m[1].trim().toLocaleLowerCase("pt-BR"));return speaker?[{speaker,text:m![2].trim().replace(/^["“]|["”]$/g,"")}]:[];});
+ if(expected.length){const actual=scenes.flatMap(s=>s.dialogue);const grouped=(lines:{speaker:string;text:string}[])=>{const out:{speaker:string;text:string}[]=[];for(const l of lines){const last=out.at(-1);if(last?.speaker===l.speaker)last.text+=" "+l.text;else out.push({...l});}return out.map(l=>[l.speaker,norm(l.text)]);};if(JSON.stringify(grouped(expected))!==JSON.stringify(grouped(actual)))throw new Error("prompt_dialogue_mismatch");}
+ return scenes;
+}
