@@ -1,6 +1,6 @@
 // Select only the relevant techniques; no model call and no hardcoded story examples.
 const guides:Record<string,string>={
- comedia:"Comédia situacional cotidiana: a graça vem da expectativa, da personalidade, da conversa e das respostas. Uma visita, almoço ou trabalho pode ser toda a trama. Não obrigue acidente, desastre, conflito, moral, casamento ou reviravolta. Prepare a provocação e a resposta; use reações naturais e encerre a situação quando a graça acontecer.",
+ comedia:"Humor de comédia situacional cotidiana: a graça vem da expectativa, da personalidade, da conversa e das respostas. Uma visita, almoço ou trabalho pode ser toda a trama. Não obrigue acidente, desastre, conflito, moral, casamento ou reviravolta. Prepare a provocação e a resposta; use reações naturais e encerre a situação quando a graça acontecer.",
  drama:"Desejo e obstáculo emocional; escolhas difíceis revelam caráter. Demonstre a mudança por ações e consequências, não por discursos moralizantes. Exemplo: um pedido de desculpas só vale quando acompanhado de reparação concreta.",
  suspense:"Distribua pistas discretas, aumente o risco e restrinja o que o leitor sabe. A revelação final deve explicar pistas anteriores; evite coincidências salvadoras.",
  terror:"Atmosfera, ameaça plausível, antecipação e escalada. A reação deve ser proporcional ao que foi percebido; não revele toda a ameaça no começo.",
