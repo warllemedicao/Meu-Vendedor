@@ -18,6 +18,7 @@ on:
       - fix/historias-flow-fidelidade
       - refactor/historias-arquitetura-final
       - fix/historias-flow-anatomia-sessao
+      - feat/historias-continuidade-cinematografica
       - main
     paths:
       - "src/components/stories/**"
