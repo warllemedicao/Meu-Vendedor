@@ -20,7 +20,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/story-cli" --no-save --no-package-lock supabase@3.1.0
           echo "$RUNNER_TEMP/story-cli/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Run three bounded real API calls and delete temporary function
+      - name: Run two bounded real API calls and delete temporary function
         shell: bash
         run: |
           set -euo pipefail
@@ -30,8 +30,8 @@ jobs:
           expiry=$(($(date +%s)*1000+600000))
           mkdir -p "supabase/functions/$SLUG"
           cat > "supabase/functions/$SLUG/index.ts" <<'EOF'
-          const instruction="Você escreve episódios curtos de entretenimento brasileiro. A partir de um tema, invente uma situação completa que dê vontade de assistir. Preserve os acontecimentos pedidos, nomes e relações. Escreva para a tela: ação visível junto com diálogos espontâneos, com intenção, reação e consequência. Em comédia, faça as personalidades se chocarem de forma divertida; evite falas que apenas descrevem a ação. Use o exemplo como referência de qualidade, não copie seu enredo ou suas piadas. O elenco e a duração são dados de entrada. Cada clipe tem até três personagens visíveis, máximo 20 palavras faladas no total (16 para voz lenta), ação simples e filmável em 10 segundos. Não invente aparência; as imagens e vozes cadastradas serão aplicadas pelo compilador. Entregue apenas JSON {\"titulo\":\"...\",\"cenas\":[{\"numero\":1,\"titulo\":\"...\",\"personagens\":[\"...\"],\"acao\":\"...\",\"falas\":[{\"personagem\":\"...\",\"texto\":\"...\"}]}]}. Oito cenas consecutivas.";
-          const payload={"tema":"Jubileu se arruma para conhecer a família da namorada Charlote. Colhe algo da própria plantação para levar ao almoço e vai a cavalo até a fazenda em Minas Gerais. Lá conhece Galeto, pai de Charlote, Marinete, mãe, e Jeca tatu, tio brincalhão.","personagens":[{"nome":"Jubileu","funcao":"namorado de Charlote, trabalhador, quer causar boa impressão","voz":"masculina adulta, mineira, natural"},{"nome":"Charlote","funcao":"namorada, filha de Galeto e Marinete","voz":"feminina adulta jovem, mineira"},{"nome":"Galeto","funcao":"pai, observa o namorado da filha","voz":"masculina adulta, mineira"},{"nome":"Marinete","funcao":"mãe, acolhedora","voz":"feminina adulta, mineira"},{"nome":"Jeca tatu","funcao":"tio brincalhão de Charlote","voz":"masculina adulta, mineira"}],"observacao":"Referências visuais serão aplicadas depois pelo gerador de prompts. Não invente aparência.","exemplo":{"tema":"Um rapaz nervoso vai conhecer o sogro e leva algo da roça.","observacao":"Referência de ritmo e naturalidade; não repetir falas no novo roteiro.","cenas":[{"acao":"Rapaz se perfuma diante do espelho.","falas":["Rapaz: Se o sogro não gostar de mim, pelo menos fedendo eu não tô!"]},{"acao":"Rapaz arranca uma mandioca enorme.","falas":["Rapaz: Essa aqui vai garantir meu almoço... e quem sabe meu casamento!"]},{"acao":"Rapaz cavalga e ensaia o cumprimento.","falas":["Rapaz: Prazer, seu Galeto! Não... prazer, sogrão! Eita, melhor não."]},{"acao":"Filha conversa com o pai na varanda.","falas":["Filha: Pai, promete que vai tratar ele bem?","Pai: Depende. Ele sabe trabalhar?"]},{"acao":"Rapaz chega e aperta a mão do pai.","falas":["Rapaz: Prazer, sogrão!","Pai: Sogrão já? Ocê é apressado, hein, rapaz!"]},{"acao":"Rapaz mostra o presente ao pai e ao tio.","falas":["Rapaz: Trouxe mandioca da minha roça.","Tio: Ô, desse tamanho pode até desmarcar o açougue!"]},{"acao":"Pai aponta a pia depois do almoço, rapaz pega uma esponja.","falas":["Pai: Agora vamos ver se presta. Lava as vasilhas.","Rapaz: Pode deixar, seu Galeto!"]},{"acao":"Tio observa o rapaz lavando louça enquanto a filha sorri.","falas":["Tio: Aprova logo esse casamento antes que ele mude de ideia!"]}]}};
+          const instruction="Você escreve episódios curtos de entretenimento brasileiro. A partir de um tema, invente uma situação completa que dê vontade de assistir. Preserve os acontecimentos pedidos, nomes e relações. Escreva para a tela: ação visível junto com diálogos espontâneos, com intenção, reação e consequência. Em comédia, faça as personalidades se chocarem de forma divertida; evite falas que apenas descrevem a ação. O elenco e a duração são dados de entrada. Cada clipe tem até três personagens visíveis, máximo 20 palavras faladas no total (16 para voz lenta), ação simples e filmável em 10 segundos. Não invente aparência; as imagens e vozes cadastradas serão aplicadas pelo compilador. Entregue apenas JSON {\"titulo\":\"...\",\"cenas\":[{\"numero\":1,\"titulo\":\"...\",\"personagens\":[\"...\"],\"acao\":\"...\",\"falas\":[{\"personagem\":\"...\",\"texto\":\"...\"}]}]}. Oito cenas consecutivas.";
+          const payload={"titulo":"Jubileu, o namorado de Charlote","personagens":[{"nome":"Jubileu","funcao":"namorado de Charlote"},{"nome":"Charlote","funcao":"namorada de Jubileu"},{"nome":"Galeto","funcao":"pai de Charlote"},{"nome":"Marinete","funcao":"mãe de Charlote"},{"nome":"Jeca tatu","funcao":"tio brincalhão de Charlote"}]};
           const deadline=EXPIRY_PLACEHOLDER;
           const hash="HASH_PLACEHOLDER";
           async function authorized(req:Request){
@@ -48,11 +48,11 @@ jobs:
            if(!await authorized(req))return new Response("Not found",{status:404});
            if(used)return new Response("Used",{status:409});used=true;
            const results=[];
-           for(const provider of ["gemini","groq","qwen"]){
+           for(const provider of ["qwen","groq"]){
            const model=provider==="groq"?"openai/gpt-oss-120b":provider==="qwen"?"qwen/qwen3.8-27b":"gemini-3.5-flash-lite";
            const key=Deno.env.get(provider!=="gemini"?"HIST_ROTEIRO_GROQ_API_KEY":"HIST_ROTEIRO_GEMINI_API_KEY");
            if(!key){results.push({provider,model,error:"not_configured"});continue;}
-           if(provider==="qwen"&&results.some(x=>x.provider==="groq"&&x.status===429)){results.push({provider,model,error:"skipped_shared_quota"});continue;}
+           if(provider==="groq"&&results.some(x=>x.provider==="qwen"&&x.status===429)){results.push({provider,model,error:"skipped_shared_quota"});continue;}
           const start=Date.now();
            try{
            const body=provider!=="gemini"?{model,messages:[{role:"system",content:instruction},{role:"user",content:JSON.stringify(payload)}],temperature:0.6,max_completion_tokens:2000,reasoning_effort:provider==="qwen"?"none":"medium",response_format:{type:"json_object"}}:{systemInstruction:{parts:[{text:instruction}]},contents:[{role:"user",parts:[{text:JSON.stringify(payload)}]}],generationConfig:{responseMimeType:"application/json",temperature:0.6,maxOutputTokens:2000,thinkingConfig:{thinkingLevel:"LOW"}}};
@@ -73,5 +73,5 @@ jobs:
           cleanup() { supabase functions delete "$SLUG" --remote="$PROJECT" --yes; }
           trap cleanup EXIT
           supabase functions deploy "$SLUG" --remote="$PROJECT" --use-api --no-verify-jwt --yes
-          curl --fail-with-body --max-time 110 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
+          curl --fail-with-body --max-time 80 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
           python -m json.tool "$RUNNER_TEMP/experiment.json"
