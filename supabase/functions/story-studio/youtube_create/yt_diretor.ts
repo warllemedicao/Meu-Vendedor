@@ -1,4 +1,5 @@
-import { continuityInstruction, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
+import { sceneDialogueCraft } from "../shared/literary-techniques.ts";
+import { continuityInstruction+sceneDialogueCraft, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
 import { extractSourceLines, distributeSourceLines, compileYoutubeScene, recoverYoutubeScene, isSavedYoutubeScene, type ClipScene } from "./yt_roteiro.ts";
 import type { DirectionInput } from "../shared/direcao.ts";
 
@@ -34,8 +35,7 @@ export async function directYoutube({body,title,source,totalScenes,origin,charac
             const scene=compileYoutubeScene(raw,slot.number,totalScenes,castNames,slot.dialogueCandidates,lines.length>0);
             if(scene){
               scenes[slot.number-1]={...scene,continuity:record(raw)?readContinuity(raw.continuity):undefined};
-              if(scene.dialogue.reduce((n,d)=>n+d.text.trim().split(/\s+/).filter(Boolean).length,0)<10)warnings[String(slot.number)]=["Diálogo curto ou cena visual; confira o ritmo."];
-              else delete warnings[String(slot.number)];
+              delete warnings[String(slot.number)];
             }else{
               const recovered=recoverYoutubeScene(raw,slot.number,totalScenes,castNames,slot.dialogueCandidates,source,scenes);
               if(recovered.scene)scenes[slot.number-1]=recovered.scene;
