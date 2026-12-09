@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { encryptionKey } from "../marketplace/_shared/credentials.ts";
 import { decryptGoogleValue, encryptGoogleValue, randomToken, sha256 } from "../youtube-connection/_shared/google.ts";
 import { DRIVE_SCOPE, driveConsentUrl } from "./google.ts";
+import { driveFileId, driveMultipart, driveVideoName, maxDriveVideoBytes, readDriveVideo, VideoUploadError } from "./upload.ts";
 
 const env = (name: string) => Deno.env.get(name) ?? "";
 const baseUrl = env("SUPABASE_URL");
@@ -78,6 +79,41 @@ async function driveAccount(tokens: Tokens) {
   return await response.json() as { user?: { emailAddress?: string }; storageQuota?: { limit?: string; usage?: string } };
 }
 
+async function reserveDriveId(tokens: Tokens) {
+  const response = await fetch("https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive", {
+    headers: { Authorization: "Bearer " + tokens.access_token }, redirect: "error", signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new GoogleFailure(response.status === 401);
+  const { ids } = await response.json();
+  const id = ids?.[0];
+  if (typeof id !== "string" || !driveFileId.test(id)) throw new GoogleFailure();
+  return id;
+}
+
+async function saveDriveVideo(tokens: Tokens, id: string, name: string, video: Blob) {
+  const authorization = "Bearer " + tokens.access_token;
+  const { body, contentType } = driveMultipart(id, name, video);
+  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", {
+    method: "POST", headers: { Authorization: authorization, "Content-Type": contentType },
+    body, redirect: "error", signal: AbortSignal.timeout(90000),
+  });
+  if (response.status === 409) {
+    const endpoint = new URL("https://www.googleapis.com/drive/v3/files/" + id);
+    endpoint.searchParams.set("fields", "id,name,mimeType,size,trashed,appProperties");
+    const existing = await fetch(endpoint, {
+      headers: { Authorization: authorization }, redirect: "error", signal: AbortSignal.timeout(15000),
+    });
+    if (!existing.ok) throw new GoogleFailure(existing.status === 401);
+    const file = await existing.json();
+    if (file.id === id && file.name === name && file.mimeType === "video/mp4" &&
+        Number(file.size) === video.size && !file.trashed && file.appProperties?.source === "story-editor") return id;
+    throw new VideoUploadError(409, "upload_conflict");
+  }
+  if (!response.ok) throw new GoogleFailure(response.status === 401);
+  if ((await response.json()).id !== id) throw new GoogleFailure();
+  return id;
+}
+
 function returnToApp(status: string) {
   const location = new URL("/entrar", appOrigin);
   location.searchParams.set("editor_drive", status);
@@ -126,7 +162,7 @@ Deno.serve(async request => {
     catch { return new Response("Google Drive indisponível.", { status: 503, headers: cacheHeaders }); }
   }
   const headers = { ...cacheHeaders, "Access-Control-Allow-Origin": appOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-drive-file-id, x-drive-filename",
     "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin" };
   const json = (value: object, status = 200) => Response.json(value, { status, headers });
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
@@ -137,6 +173,17 @@ Deno.serve(async request => {
   if (error || !data.user) return json({ error: "unauthorized" }, 401);
   const user = data.user.id;
   try {
+    if (request.headers.get("content-type") === "video/mp4") {
+      if (!configured()) return json({ error: "drive_unavailable" }, 503);
+      const id = request.headers.get("x-drive-file-id") ?? "";
+      const name = request.headers.get("x-drive-filename") ?? "";
+      if (!driveFileId.test(id) || !driveVideoName.test(name)) return json({ error: "invalid_video" }, 400);
+      if (Number(request.headers.get("content-length")) > maxDriveVideoBytes) return json({ error: "video_too_large" }, 413);
+      const tokens = await getTokens(user);
+      if (!tokens) return json({ error: "drive_not_connected" }, 409);
+      const video = await readDriveVideo(request);
+      return json({ id: await saveDriveVideo(tokens, id, name, video) });
+    }
     const body = await request.json();
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
     if (!configured()) return json({ configured: false, connected: false });
@@ -151,6 +198,11 @@ Deno.serve(async request => {
       if (write.error) throw write.error;
       return json({ url: callback + "?begin=" + ticket });
     }
+    if (action === "reserve_video") {
+      const tokens = await getTokens(user);
+      if (!tokens) return json({ error: "drive_not_connected" }, 409);
+      return json({ id: await reserveDriveId(tokens) });
+    }
     if (action === "status") {
       const tokens = await getTokens(user);
       if (!tokens) return json({ configured: true, connected: false });
@@ -159,6 +211,7 @@ Deno.serve(async request => {
     }
     return json({ error: "unknown_action" }, 400);
   } catch (cause) {
+    if (cause instanceof VideoUploadError) return json({ error: cause.reason }, cause.status);
     if (cause instanceof GoogleFailure && cause.reconnect) return json({ configured: true, connected: false, reconnect: true });
     return json({ error: "drive_unavailable" }, 503);
   }

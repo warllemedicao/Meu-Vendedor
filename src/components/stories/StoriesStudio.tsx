@@ -12,6 +12,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { youtubeCreateLaunch } from "@/lib/stories/youtube-create-launch";
 import { YouTubeCreateScenePanel } from "@/components/stories/YouTubeCreateScenePanel";
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
+import { useStoryClipUrls } from "@/lib/stories/video_editor/use-clip-urls";
 import { StoryVideoEditor } from "@/components/stories/StoryVideoEditor";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
@@ -154,7 +155,7 @@ export function StoriesStudio() {
   const [platform, setPlatform] = useState<Platform>("youtube-create");
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
-  const [storyClipUrls, setStoryClipUrls] = useState<Record<number, string>>({});
+  const storyClipUrls = useStoryClipUrls(user?.id, storyClips);
   const [videoEditorOpen, setVideoEditorOpen] = useState(false);
   const [flowReady, setFlowReady] = useState(false);
   const [flowOpening, setFlowOpening] = useState(false);
@@ -628,13 +629,12 @@ export function StoriesStudio() {
     if (openSequence !== projectOpenSequence.current) return;
     if (error) { setError("Não foi possível consultar os vídeos das cenas."); return; }
     const clips = (data || []) as StoryClip[];
-    const urls = await Promise.all(clips.map(async clip => {
-      const { data: signed } = await client.storage.from("mv-story-clips").createSignedUrl(clip.storage_path, 600);
-      return [clip.scene_number, signed?.signedUrl || ""] as const;
-    }));
-    if (openSequence !== projectOpenSequence.current) return;
-    setStoryClips(Object.fromEntries(clips.map(clip => [clip.scene_number, clip])));
-    setStoryClipUrls(Object.fromEntries(urls.filter(([,url]) => Boolean(url))));
+    setStoryClips(current => {
+      if (Object.keys(current).length === clips.length && clips.every(clip =>
+        current[clip.scene_number]?.storage_path === clip.storage_path &&
+        current[clip.scene_number]?.approved === clip.approved)) return current;
+      return Object.fromEntries(clips.map(clip => [clip.scene_number, clip]));
+    });
   }
   flowCurrentProjectRef.current = project?.id || null;
   visibleSceneRef.current = expandedScene;
@@ -1026,7 +1026,6 @@ export function StoriesStudio() {
         .eq("scene_number", sceneNumber).eq("storage_path", clip.storage_path);
       if (rowError) throw new Error("Arquivo excluído, mas o registro não foi removido. Atualize a página e tente novamente.");
       setStoryClips(current => { const next = {...current}; delete next[sceneNumber]; return next; });
-      setStoryClipUrls(current => { const next = {...current}; delete next[sceneNumber]; return next; });
       setMessage("Vídeo da cena " + sceneNumber + " excluído.");
     } catch (error) { setError(plainError(error)); }
     finally { setBusy(false); }
@@ -1042,7 +1041,7 @@ export function StoriesStudio() {
     setScenePromptDrafts({});
     setPrompts([]);
     setCharacterImageUrls({});
-    setStoryClips({}); setStoryClipUrls({});
+    setStoryClips({});
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
     setVideoEditorOpen(false);
@@ -1294,7 +1293,7 @@ export function StoriesStudio() {
         setProjects(current => current.filter(saved => !removedIds.includes(saved.id)));
         setSelectedProjectIds(current => current.filter(id => !removedIds.includes(id)));
         if (project && removedIds.includes(project.id)) {
-          setProject(null); setPrompts([]); setStoryClips({}); setStoryClipUrls({});
+          setProject(null); setPrompts([]); setStoryClips({});
           setStage("temas");
         }
         if (removedIds.length !== batch.length)
@@ -3149,7 +3148,6 @@ export function StoriesStudio() {
             previewUrl: storyClipUrls[clip.scene_number],
           }))}
           onOpenScene={scene => { selectWorkbenchScene(scene); setVideoEditorOpen(false); }}
-          onDeleteClip={deleteStoryClip}
           deletingDisabled={busy}
         />}
       </section>
