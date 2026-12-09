@@ -65,3 +65,7 @@ verify_jwt = false
 [functions.story-studio]
 # A função valida a sessão do usuário antes de chamar Gemini Text.
 verify_jwt = true
+
+[functions.editor-drive]
+# POST verifica a sessão Supabase. O callback Google usa state, PKCE e vínculo com o navegador.
+verify_jwt = false
