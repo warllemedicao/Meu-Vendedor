@@ -79,6 +79,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const urls = useRef(new Set<string>());
   const life = useRef<AbortController | null>(null);
   const [library, setLibrary] = useState(false);
+  const [importingScene, setImportingScene] = useState<number | null>(null);
+  const sceneImportLock = useRef(false);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState("");
   const [cursor, setCursor] = useState(0);
@@ -307,7 +309,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   }
 
   async function sendFiles(files: File[]) {
-    if (!files.length || uploading) return;
+    if (!files.length || uploading || sceneImportLock.current) return;
     setUploading(true); setError(""); setLibrary(true);
     try {
       for (const file of files) {
@@ -327,7 +329,31 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     finally { setUploading(false); }
   }
 
+  async function addRecordedScene(scene: Scene) {
+    if (sceneImportLock.current || uploading) return;
+    sceneImportLock.current = true;
+    setImportingScene(scene.sceneNumber);
+    setError("");
+    setMessage("");
+    try {
+      const existing = items.find(item => item.source_path === scene.storagePath);
+      const id = existing?.id ?? await exportStoryClip(projectId, ownerId, scene.storagePath, scene.sceneNumber);
+      const asset = existing ?? (await reload()).find(item => item.id === id);
+      if (!asset) throw new Error("O vídeo da cena ainda não apareceu na biblioteca. Tente novamente.");
+      if (!latest.current.clips.some(clip => clip.lane === "video" && clip.assetId === id)) {
+        await addAsset(asset);
+      }
+      setMessage("Cena " + scene.sceneNumber + " adicionada à linha do tempo.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Não foi possível adicionar a cena.");
+    } finally {
+      sceneImportLock.current = false;
+      setImportingScene(null);
+    }
+  }
+
   async function importLegacy() {
+    if (sceneImportLock.current || uploading) return;
     setUploading(true); setError("");
     try {
       const ordered = [...scenes].sort((a, b) => {
@@ -420,21 +446,38 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} type="file" accept="video/*,audio/*,.mkv,.avi,.m4v" multiple hidden
         onChange={event => { void sendFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-      <button type="button" className={button} disabled={uploading} onClick={() => input.current?.click()}><Upload size={icon}/>Upload de vídeo</button>
+      <button type="button" className={button} disabled={uploading || importingScene !== null} onClick={() => input.current?.click()}><Upload size={icon}/>Upload de vídeo</button>
       <button type="button" className={button} aria-expanded={library} onClick={() => setLibrary(!library)}><FolderOpen size={icon}/>Biblioteca</button>
       <button type="button" className={button} onClick={() => setExpanded(!expanded)}>
         {expanded ? <Minimize2 size={icon}/> : <Maximize2 size={icon}/>} {expanded ? "Reduzir" : "Expandir"}
       </button>
       <span role="status" className="text-xs text-muted">{montage.status === "saving" ? "Salvando edição…" : montage.status === "saved" ? "Edição salva" : "Falha ao salvar"}</span>
       {montage.status === "save-error" && <button type="button" className={button} onClick={montage.retry}>Tentar salvar novamente</button>}
-      {!timeline.clips.length && scenes.length > 0 && <button type="button" disabled={uploading} className={button}
+      {!timeline.clips.length && scenes.length > 0 && <button type="button" disabled={uploading || importingScene !== null} className={button}
         onClick={() => void importLegacy()}><Film size={icon}/>Importar montagem anterior</button>}
     </div>
+    {scenes.length > 0 && <details className="rounded-lg border border-border p-2">
+      <summary className="cursor-pointer text-xs font-semibold">Cenas gravadas ({scenes.length})</summary>
+      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+        {[...scenes].sort((a, b) => a.sceneNumber - b.sceneNumber).map(scene => {
+          const asset = items.find(item => item.source_path === scene.storagePath);
+          const onTimeline = !!asset && timeline.clips.some(clip => clip.lane === "video" && clip.assetId === asset.id);
+          return <li key={scene.storagePath} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-xs">
+            <span>Cena {scene.sceneNumber}</span>
+            <button className={button} type="button" disabled={onTimeline || uploading || importingScene !== null}
+              aria-label={onTimeline ? "Cena " + scene.sceneNumber + " na linha do tempo" : "Adicionar cena " + scene.sceneNumber}
+              onClick={() => void addRecordedScene(scene)}>
+              {onTimeline ? "Na linha do tempo" : importingScene === scene.sceneNumber ? "Adicionando…" : "Adicionar"}
+            </button>
+          </li>;
+        })}
+      </ul>
+    </details>}
     {library && <div className="max-h-48 space-y-1 overflow-auto rounded-lg border border-border p-2">
       {!items.length && <p className="text-xs text-muted">Envie ou arraste arquivos para adicionar à biblioteca.</p>}
       {items.map(asset => <div key={asset.id} className="flex items-center justify-between gap-2 rounded-md border border-border p-2 text-xs">
         <span className="truncate">{asset.name}</span>
-        <button className={button} type="button" onClick={() => void addAsset(asset).catch(cause => setError(cause.message))}>Adicionar à linha do tempo</button>
+        <button className={button} type="button" disabled={importingScene !== null || uploading} onClick={() => void addAsset(asset).catch(cause => setError(cause.message))}>Adicionar à linha do tempo</button>
       </div>)}
     </div>}
     <div className="relative mx-auto aspect-[9/16] h-64 max-w-full overflow-hidden rounded-lg bg-black" aria-label="Prévia da montagem">
