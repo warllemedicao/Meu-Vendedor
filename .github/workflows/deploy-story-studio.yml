@@ -18,6 +18,8 @@ jobs:
       SUPABASE_PROJECT_ID: jzchlrvxdaffnrgbvabv
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
       - name: Verify validated source and credentials
         run: |
           test -n "$SUPABASE_ACCESS_TOKEN"
