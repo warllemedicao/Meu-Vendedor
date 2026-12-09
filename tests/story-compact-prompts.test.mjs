@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeLocalPromptDrafts, makeLocalYouTubeClipDrafts, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, reviewStoryScene, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
+import { storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, parseStoryDialogueDraft, PLATFORM_GUIDES } from "../src/lib/stories/workflow.ts";
+import {compileTechnicalPrompt} from "../supabase/functions/story-studio/technical/prompt.ts";
 
 const scene = {
   number: 2, durationSeconds: 10, title: "Máquina estranha",
@@ -27,112 +28,7 @@ test("dialogue parser preserves speakers and full sentence while allowing tempor
     [{ speaker: "Limão", text: "ok" }]);
 });
 
-test("YouTube Create returns one prompt containing both scene dialogues in original order", () => {
-  for (const provider of ["youtube-create", "google-flow", "dreamina"]) {
-    const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
-    assert.ok(countStoryPromptCharacters(prompt.text) <= PLATFORM_GUIDES[provider].absoluteChars);
-    for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
-    assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
-    assert.ok(!prompt.text.includes("private-image"));
-  }
-  const prompts = makeLocalYouTubeClipDrafts(characters, scene);
-  assert.equal(prompts.length, 1);
-  assert.match(prompts[0].notice || "", /Prompt local sem tradução automática/);
-});
-
-test("YouTube Create preserves the complete approved scene action and leaves transition out", () => {
-  const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /O limão observa um ruído metálico/);
-  assert.match(prompt.text, /Ambos se assustam quando/);
-  assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
-  assert.match(prompt.notice || "", /Prompt local sem tradução automática/);
-  for (const line of scene.dialogue) assert.ok(prompt.text.includes('"' + line.text + '"'));
-  assert.ok(prompt.text.indexOf(scene.dialogue[0].text) < prompt.text.indexOf(scene.dialogue[1].text));
-  assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-  assert.match(prompt.text, /Steady medium shot/);
-});
-
-test("YouTube counts whitespace and emoji conservatively", () => {
-  assert.equal(countStoryPromptCharacters("A  B\n🍋"), 7);
-  const longScene = { ...scene, action: "🍋".repeat(450) };
-  assert.throws(() => makeLocalPromptDrafts("youtube-create", characters, [longScene]), /excede 900 caracteres/);
-});
-
-test("Dreamina uses stable subject labels and references only when available", () => {
-  const [prompt] = makeLocalPromptDrafts("dreamina", characters, [scene], "frutinhas");
-  for (const heading of ["Sujeito preciso:", "Ação:", "Ambiente:", "Iluminação e cor:", "Câmera:", "Estilo visual:", "Qualidade/restrições:"])
-    assert.ok(prompt.text.includes(heading), "Missing " + heading);
-  assert.match(prompt.text, /Sujeito 1/);
-  assert.match(prompt.text, /@Imagem 1/);
-  assert.match(prompt.notice || "", /não carregam arquivos automaticamente/);
-});
-
-test("local prompt refuses a scene whose essential content alone exceeds provider cap", () => {
-  const impossible = { ...scene, action: "A".repeat(1500) };
-  assert.throws(() => makeLocalPromptDrafts("youtube-create", characters, [impossible]),
-    /excede 900 caracteres/);
-});
-
-test("platform-specific target does not silently substitute Flow or Dreamina limits for YouTube", () => {
-  const [result] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.ok(Array.from(result.text).length <= 900);
-  assert.equal(result.platform, "youtube-create");
-  assert.equal(result.scene, 2);
-});
-
-test("Flow puts persistent character identity in separate agent instructions", () => {
-  const [prompt] = makeLocalPromptDrafts("google-flow", characters, [scene], "frutinhas");
-  assert.match(prompt.text, /Limonada/);
-  assert.match(prompt.text, /Morcegão/);
-  assert.doesNotMatch(prompt.text, /@Limonada|@Morcegao/);
-  assert.ok(countStoryPromptCharacters(prompt.text) <= PLATFORM_GUIDES["google-flow"].absoluteChars);
-  assert.match(prompt.notice || "", /associação real/);
-  const fruit = makeStoryFlowAgentInstructions(characters,"frutinhas");
-  const people = makeStoryFlowAgentInstructions(characters,"pessoas_cabeca_fruta");
-  assert.match(fruit, /Estilo visual:/);
-  assert.notEqual(fruit, people);
-});
-
-test("local direction warns about ambiguous physical barriers without inventing movement", () => {
-  const ambiguous = { ...scene, action: "A personagem atravessa a corda esticada." };
-  const warnings = reviewStoryScene(ambiguous);
-  assert.match(warnings.join(" "), /por baixo, por cima ou ao redor/);
-  const [flow] = makeLocalPromptDrafts("google-flow", characters, [ambiguous]);
-  assert.match(flow.notice || "", /por baixo, por cima ou ao redor/);
-  assert.match(flow.text, /corda esticada/);
-});
-test("platform speech remains in order and YouTube includes every scene speaker together", () => {
-  for (const provider of ["google-flow", "dreamina"]) {
-    const [prompt] = makeLocalPromptDrafts(provider, characters, [scene]);
-    assert.match(prompt.text, /One character speaks at a time/);
-    assert.match(prompt.text, /Never overlap voices/);
-  }
-  const prompts = makeLocalYouTubeClipDrafts(characters, scene);
-  assert.equal(prompts.length, 1);
-  const prompt = prompts[0].text;
-  assert.ok(prompt.includes('"' + scene.dialogue[0].text + '"'));
-  assert.ok(prompt.includes('"' + scene.dialogue[1].text + '"'));
-  assert.ok(prompt.indexOf(scene.dialogue[0].text) < prompt.indexOf(scene.dialogue[1].text));
-});
-
-test("local YouTube prompt separates setting, complete action and Portuguese dialogue", () => {
-  const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /Setting:/);
-  assert.match(prompt.text, /Image 1 = Limonada/);
-  assert.match(prompt.text, /Image 2 = Morcegão/);
-  assert.match(prompt.text, /Action:/);
-  assert.match(prompt.text, /Dialogue:/);
-  assert.match(prompt.text, /Brazilian Portuguese/);
-  assert.match(prompt.text, /Ambos se assustam quando/);
-  assert.doesNotMatch(prompt.text, /A luz volta na próxima cena/);
-  assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-});
-
-test("YouTube references use accent-free downloaded filenames, not conflicting physical descriptions", () => {
-  assert.equal(storyReferenceFileName("Tião", "private/123.png"), "Tiao.png");
-  const [prompt] = makeLocalPromptDrafts("youtube-create", characters, [scene]);
-  assert.match(prompt.text, /Image 1 = Limonada/);
-  assert.match(prompt.text, /Image 2 = Morcegão/);
-  assert.doesNotMatch(prompt.text, /Limão antropomórfico verde vivo|Personagem original escuro/);
-  assert.ok(countStoryPromptCharacters(prompt.text) <= 900);
-});
+test("technical prompts preserve all approved dialogue and complete action on every platform",()=>{for(const platform of ["youtube-create","google-flow","dreamina"]){const p=compileTechnicalPrompt(platform,scene,characters);assert.ok(p.length<=PLATFORM_GUIDES[platform].absoluteChars);assert.ok(p.includes(scene.action));assert.ok(p.includes(scene.setting));assert.ok(!p.includes(scene.transition));assert.ok(!p.includes("private-image"));for(const d of scene.dialogue)assert.ok(p.includes(d.text));assert.ok(p.indexOf(scene.dialogue[0].text)<p.indexOf(scene.dialogue[1].text));}});
+test("YouTube counts UTF-16 units and refuses oversized essential content",()=>{assert.equal(countStoryPromptCharacters("A  B\n🍋"),7);assert.throws(()=>compileTechnicalPrompt("youtube-create",{...scene,action:"🍋".repeat(450)},characters),/prompt_limit_or_sequence_invalid/);});
+test("reference filenames and Flow project identity remain available",()=>{assert.equal(storyReferenceFileName("Tião","private/123.png"),"Tiao.png");assert.notEqual(makeStoryFlowAgentInstructions(characters,"frutinhas"),makeStoryFlowAgentInstructions(characters,"pessoas_cabeca_fruta"));});
+test("technical prompts do not invent camera direction or rewrite ambiguous action",()=>{const action="A personagem atravessa a corda esticada.";const p=compileTechnicalPrompt("google-flow",{...scene,action},characters);assert.ok(p.includes(action));assert.doesNotMatch(p,/tracking shot|35mm|por baixo|por cima/);});
