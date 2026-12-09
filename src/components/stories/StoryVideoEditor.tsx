@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
+import { useMontage } from "@/lib/stories/video_editor/use-montage";
+import { temporaryStoryVideoStorage } from "@/lib/stories/video_editor/storage";
 import {
   moveTimelineScene, orderedStoryClips, selectMp4RecorderMime,
   STORY_EDITOR_MAX_INPUT_BYTES, type StoryTimelineClip,
@@ -13,7 +15,6 @@ type Props = {
   sceneCount: number;
   clips: StoryTimelineClip[];
   onOpenScene: (scene: number) => void;
-  onDeleteClip: (scene: number) => Promise<void>;
   deletingDisabled: boolean;
 };
 const button = "rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold disabled:opacity-40";
@@ -52,13 +53,13 @@ function renderVerticalFrame(ctx: CanvasRenderingContext2D, video: HTMLVideoElem
   catch { /* Some browsers have not decoded the first frame yet. */ }
 }
 
-export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpenScene, onDeleteClip, deletingDisabled }: Props) {
+export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpenScene, deletingDisabled }: Props) {
   const available = useMemo(() => orderedStoryClips(clips, sceneCount), [clips, sceneCount]);
-  const [order, setOrder] = useState<number[]>([]);
+  const montage = useMontage(ownerId, projectId);
+  const { order, excludedPaths } = montage;
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const previewRef = useRef<HTMLVideoElement>(null);
   const [busy, setBusy] = useState(false);
-  const [deletingScene, setDeletingScene] = useState<number | null>(null);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -68,9 +69,10 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
 
   // The parent keys this editor by project ID, so changing projects remounts it.
   // Derive newly received clips in render instead of setState inside effects.
-  const availableIds = available.map(c => c.sceneNumber);
-  const effectiveOrder = [...order.filter(n => availableIds.includes(n)),
-    ...availableIds.filter(n => !order.includes(n))];
+  const availableIds = available.map(clip => clip.sceneNumber);
+  const fullOrder = [...order.filter(n => availableIds.includes(n)), ...availableIds.filter(n => !order.includes(n))];
+  const excludedScenes = new Set(available.filter(clip => excludedPaths.includes(clip.storagePath)).map(clip => clip.sceneNumber));
+  const effectiveOrder = fullOrder.filter(scene => !excludedScenes.has(scene));
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
@@ -85,22 +87,30 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
 
   const sequence = effectiveOrder.map(number => available.find(clip => clip.sceneNumber === number))
     .filter((clip): clip is StoryTimelineClip => Boolean(clip));
-  const complete = available.length === sceneCount;
   const currentPreview = previewIndex === null ? null : sequence[previewIndex] || null;
 
-  async function removeClip(scene: number) {
-    if (busy || deletingDisabled || deletingScene !== null) return;
-    setDeletingScene(scene);
+  function resetPreview() {
     setPreviewIndex(null);
     if (lastUrlRef.current) URL.revokeObjectURL(lastUrlRef.current);
     lastUrlRef.current = "";
     setFinishedUrl(""); setStatus(""); setProgress(0);
-    try { await onDeleteClip(scene); }
-    finally { setDeletingScene(null); }
+  }
+
+  function changeClipInclusion(path: string, include: boolean) {
+    const paths = include ? excludedPaths.filter(item => item !== path) : [...excludedPaths, path];
+    montage.edit({ order: fullOrder, excludedPaths: paths });
+    resetPreview();
+  }
+
+  function moveClip(scene: number, direction: -1 | 1) {
+    const moved = moveTimelineScene(effectiveOrder, scene, direction);
+    let index = 0;
+    montage.edit({ order: fullOrder.map(item => excludedScenes.has(item) ? item : moved[index++]), excludedPaths });
+    resetPreview();
   }
 
   async function exportMovie() {
-    if (busy || deletingDisabled || deletingScene !== null || !ownerId || !projectId || !complete || sequence.length !== sceneCount) return;
+    if (busy || deletingDisabled || !ownerId || !projectId || !sequence.length) return;
     const mimeType = typeof MediaRecorder !== "undefined" &&
       selectMp4RecorderMime(mime => MediaRecorder.isTypeSupported(mime));
     if (!mimeType) {
@@ -109,6 +119,7 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     }
     const client = getSupabase();
     if (!client) { setError("Supabase indisponível."); return; }
+    const storage = temporaryStoryVideoStorage(client.storage.from("mv-story-clips"), ownerId);
     const abort = new AbortController();
     abortRef.current = abort;
     setBusy(true); setError(""); setProgress(0); setStatus("Baixando os vídeos privados para montagem...");
@@ -118,21 +129,21 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     let video: HTMLVideoElement | null = null;
     // Unlock audio synchronously from the button click, before any network await.
     // Chrome may otherwise suspend the AudioContext and stall a real-time export.
-    const audioContext = new AudioContext({ sampleRate: 48000 });
-    const audio: AudioContext = audioContext;
-    const audioReady = audioContext.resume();
+    let audio: AudioContext | null = null;
     let stream: MediaStream | null = null;
     let frameTimer: number | null = null;
     try {
+      const audioContext = new AudioContext({ sampleRate: 48000 });
+      audio = audioContext;
+      await audioContext.resume();
       // Load clips before starting the recorder: never insert network pauses into the movie.
       let bytes = 0;
       const prepared: string[] = [];
       for (let i = 0; i < sequence.length; i++) {
         if (abort.signal.aborted) throw new Error("Montagem cancelada.");
         const clip = sequence[i];
-        if (!clip.storagePath.startsWith(ownerId + "/")) throw new Error("Vídeo fora da biblioteca privada.");
-        const { data, error: readError } = await client.storage.from("mv-story-clips").download(clip.storagePath);
-        if (readError || !data || data.size < 1024 || data.size > 100_000_000)
+        const data = await storage.read(clip.storagePath);
+        if (data.size < 1024 || data.size > 100_000_000)
           throw new Error("Não foi possível baixar o MP4 da cena " + clip.sceneNumber + ".");
         bytes += data.size;
         if (bytes > STORY_EDITOR_MAX_INPUT_BYTES)
@@ -149,7 +160,6 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
       if (!ctx || !canvas.captureStream) throw new Error("Este navegador não suporta a montagem de vídeo.");
       stream = canvas.captureStream(30);
       // Route the original clip audio to the recording, not through speakers.
-      await audioReady;
       const destination = audioContext.createMediaStreamDestination();
       video = document.createElement("video");
       video.playsInline = true;
@@ -224,10 +234,23 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     }
   }
 
+  if (montage.status === "loading") return <p role="status">Carregando montagem…</p>;
+  if (montage.status === "load-error") return <div role="alert">
+    Não foi possível recuperar a montagem. <button type="button" className={button} onClick={montage.retry}>Tentar novamente</button>
+  </div>;
+
   return <section className="rounded-2xl border border-border bg-surface p-4 space-y-3" aria-label="Editor de vídeo das cenas">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">Montagem do vídeo</h3>
-      <span className="text-xs text-muted">{available.length}/{sceneCount} vídeos recebidos</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={button} disabled={busy || !montage.canUndo}
+          onClick={() => { montage.undo(); resetPreview(); }}>Desfazer</button>
+        <button type="button" className={button} disabled={busy || !montage.canRedo}
+          onClick={() => { montage.redo(); resetPreview(); }}>Refazer</button>
+        {montage.status === "save-error"
+          ? <button type="button" className={button} onClick={montage.retry}>Falha ao salvar · Tentar novamente</button>
+          : <span role="status" className="text-xs text-muted">{montage.status === "saving" ? "Salvando…" : "Montagem salva"}</span>}
+      </div>
     </div>
     <p className="text-xs text-muted">Organize os vídeos da história. A prévia reproduz as cenas em sequência. O MP4 final é produzido no navegador, com áudio original e formato vertical 9:16.</p>
     <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Linha do tempo das cenas">
@@ -244,21 +267,17 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
           <button type="button" className="text-[10px] underline" disabled={busy}
             onClick={() => onOpenScene(clip.sceneNumber)}>Abrir</button>
         </div>
-        <button type="button" className="w-full rounded-lg border border-red-500/40 px-1 py-1 text-[11px] font-semibold text-red-600 disabled:opacity-40"
-          aria-label={"Excluir vídeo da cena " + clip.sceneNumber}
-          disabled={busy || deletingDisabled || deletingScene !== null}
-          onClick={() => void removeClip(clip.sceneNumber)}>
-          {deletingScene === clip.sceneNumber ? "Excluindo..." : "Excluir vídeo"}
-        </button>
+        <button type="button" className={button + " w-full"}
+          aria-label={"Remover cena " + clip.sceneNumber + " da montagem"}
+          disabled={busy || deletingDisabled}
+          onClick={() => changeClipInclusion(clip.storagePath, false)}>Remover</button>
         <div className="flex justify-between gap-1">
           <button type="button" aria-label={"Mover cena " + clip.sceneNumber + " para esquerda"}
             className={button + " !px-2 !py-1"} disabled={busy || index === 0}
-            onClick={() => { setOrder(moveTimelineScene(effectiveOrder, clip.sceneNumber, -1)); setPreviewIndex(null);
-              setFinishedUrl(""); setStatus(""); }}>←</button>
+            onClick={() => moveClip(clip.sceneNumber, -1)}>←</button>
           <button type="button" aria-label={"Mover cena " + clip.sceneNumber + " para direita"}
             className={button + " !px-2 !py-1"} disabled={busy || index === sequence.length - 1}
-            onClick={() => { setOrder(moveTimelineScene(effectiveOrder, clip.sceneNumber, 1)); setPreviewIndex(null);
-              setFinishedUrl(""); setStatus(""); }}>→</button>
+            onClick={() => moveClip(clip.sceneNumber, 1)}>→</button>
         </div>
       </div>)}
       {Array.from({length: sceneCount}, (_, i) => i + 1)
@@ -267,6 +286,9 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
           className="flex h-[205px] w-[104px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border text-xs text-muted"
           onClick={() => onOpenScene(n)}>Cena {n}<span>+ Adicionar vídeo</span></button>)}
     </div>
+    {available.filter(clip => excludedPaths.includes(clip.storagePath)).map(clip =>
+      <button key={clip.storagePath} type="button" className={button} disabled={busy}
+        onClick={() => changeClipInclusion(clip.storagePath, true)}>Reinserir cena {clip.sceneNumber}</button>)}
     {currentPreview && <div className="space-y-2 rounded-xl border border-border p-2">
       <p className="text-xs font-semibold">Prévia · Cena {currentPreview.sceneNumber}</p>
       <video key={currentPreview.sceneNumber} ref={previewRef} src={currentPreview.previewUrl}
@@ -279,11 +301,11 @@ export function StoryVideoEditor({ ownerId, projectId, sceneCount, clips, onOpen
     </div>}
     <div className="flex flex-wrap gap-2 items-center">
       <button type="button" className={button + " !bg-primary !text-primary-foreground !border-primary"}
-        disabled={busy || deletingDisabled || deletingScene !== null || !complete} onClick={() => void exportMovie()}>
+        disabled={busy || deletingDisabled || !sequence.length} onClick={() => void exportMovie()}>
         {busy ? "Montando..." : "Unir cenas e exportar MP4"}
       </button>
       {busy && <button type="button" className={button} onClick={() => abortRef.current?.abort()}>Cancelar</button>}
-      {!complete && <span className="text-xs text-muted">O MP4 final será liberado quando as {sceneCount} cenas tiverem vídeo.</span>}
+      {!sequence.length && <span className="text-xs text-muted">Adicione um vídeo à montagem para exportar.</span>}
       {finishedUrl && !busy && <a href={finishedUrl} download={"historia-" + projectId.slice(0,8) + ".mp4"}
         className={button + " !bg-primary !text-primary-foreground !border-primary"}>Baixar vídeo completo</a>}
     </div>
