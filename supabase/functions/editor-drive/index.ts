@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { encryptionKey } from "../marketplace/_shared/credentials.ts";
 import { decryptGoogleValue, encryptGoogleValue, randomToken, sha256 } from "../youtube-connection/_shared/google.ts";
+import { editorAction, editorError, editorWorker } from "./editor.ts";
 import { DRIVE_SCOPE, driveConsentUrl } from "./google.ts";
 import { driveFileId, sendDriveVideo, driveVideoName, maxDriveVideoBytes, readDriveVideo, VideoUploadError } from "./upload.ts";
 
@@ -79,9 +80,9 @@ async function driveAccount(tokens: Tokens) {
   return await response.json() as { user?: { emailAddress?: string }; storageQuota?: { limit?: string; usage?: string } };
 }
 
-async function reserveDriveId(tokens: Tokens) {
+async function reserveDriveId(accessToken: string) {
   const response = await fetch("https://www.googleapis.com/drive/v3/files/generateIds?count=1&space=drive", {
-    headers: { Authorization: "Bearer " + tokens.access_token }, redirect: "error", signal: AbortSignal.timeout(15000),
+    headers: { Authorization: "Bearer " + accessToken }, redirect: "error", signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new GoogleFailure(response.status === 401);
   const result = await response.json() as { ids?: unknown } | null;
@@ -161,18 +162,41 @@ Deno.serve(async request => {
     try { return await oauth(request); }
     catch { return new Response("Google Drive indisponível.", { status: 503, headers: cacheHeaders }); }
   }
-  const headers = { ...cacheHeaders, "Access-Control-Allow-Origin": appOrigin,
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-drive-file-id, x-drive-filename",
+  const origin = request.headers.get("origin");
+  const previewOrigin = "https://meu-vendedor-story-editor-preview.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
+  const editorOrigin = origin === previewOrigin ? previewOrigin : appOrigin;
+  const headers = { ...cacheHeaders, "Access-Control-Allow-Origin": editorOrigin,
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-drive-file-id, x-drive-filename, x-editor-project, x-editor-asset, x-editor-offset, x-editor-size",
     "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin" };
   const json = (value: object, status = 200) => Response.json(value, { status, headers });
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
   const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!bearer) return json({ error: "unauthorized" }, 401);
+  const editorContext = {
+    admin, json, callback, hash: sha256, reserve: reserveDriveId,
+    random: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join(""),
+    token: async (userId: string) => (await getTokens(userId))?.access_token ?? null,
+    seal: async (value: string, id: string) => await encryptGoogleValue(value, await key(), "editor-upload:" + id),
+    open: async (value: string, id: string) => await decryptGoogleValue(value, await key(), "editor-upload:" + id),
+    rendererUrl: env("STORY_EDITOR_RENDER_URL"), rendererSecret: env("STORY_EDITOR_RENDER_SECRET"),
+  };
+  if (request.headers.has("x-editor-worker")) {
+    try { return await editorWorker(request, editorContext, bearer); }
+    catch (cause) { return editorError(cause, json); }
+  }
   const { data, error } = await admin.auth.getUser(bearer);
   if (error || !data.user) return json({ error: "unauthorized" }, 401);
   const user = data.user.id;
   try {
+    if (request.headers.has("x-editor-project")) {
+      try {
+        return await editorAction(request, editorContext, user, {
+          action: "editor_chunk",
+          projectId: request.headers.get("x-editor-project"), assetId: request.headers.get("x-editor-asset"),
+        }, editorOrigin);
+      } catch (cause) { return editorError(cause, json); }
+    }
     if (request.headers.get("content-type") === "video/mp4") {
       if (!configured()) return json({ error: "drive_unavailable" }, 503);
       const id = request.headers.get("x-drive-file-id") ?? "";
@@ -186,6 +210,11 @@ Deno.serve(async request => {
     }
     const body = await request.json();
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
+    if (typeof action === "string" && action.startsWith("editor_")) {
+      try {
+        return await editorAction(request, editorContext, user, body as Record<string, unknown>, editorOrigin);
+      } catch (cause) { return editorError(cause, json); }
+    }
     if (!configured()) return json({ configured: false, connected: false });
     if (action === "start") {
       const cleanup = await admin.from(stateTable).delete().eq("user_id", user).lt("expires_at", new Date().toISOString());
@@ -201,7 +230,7 @@ Deno.serve(async request => {
     if (action === "reserve_video") {
       const tokens = await getTokens(user);
       if (!tokens) return json({ error: "drive_not_connected" }, 409);
-      return json({ id: await reserveDriveId(tokens) });
+      return json({ id: await reserveDriveId(tokens.access_token) });
     }
     if (action === "status") {
       const tokens = await getTokens(user);

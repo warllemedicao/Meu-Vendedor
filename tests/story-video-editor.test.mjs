@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { temporaryStoryVideoStorage } from "../src/lib/stories/video_editor/storage.ts";
 
 const studio = readFileSync(new URL("../src/components/stories/StoriesStudio.tsx", import.meta.url), "utf8");
-const editor = readFileSync(new URL("../src/components/stories/StoryVideoEditor.tsx", import.meta.url), "utf8");
-const helpers = readFileSync(new URL("../src/lib/stories/video-editor.ts", import.meta.url), "utf8");
+const editor = readFileSync(new URL("../src/components/stories/StoryTimelineEditor.tsx", import.meta.url), "utf8");
+const library = readFileSync(new URL("../src/lib/stories/video_editor/drive-library.ts", import.meta.url), "utf8");
 
 test("YouTube Create and Flow advance only after a completed scene clip is persisted", () => {
   assert.match(studio, /clipSavedRef\.current = async \(projectId: string, sceneNumber: number\) =>/);
@@ -23,41 +23,14 @@ test("video completion unlocks Next scene without requiring copy prompt", () => 
   assert.match(studio, /!storyClips\[s\.number\] && copiedScenePrompt !== promptKey\(s\.number, chosenPlatform\)/);
 });
 
-test("montage editor orders original private clips and does not alter Storage", () => {
-  assert.match(studio, /Editor de vídeo · Montar cenas/);
-  assert.match(studio, /<StoryVideoEditor/);
-  assert.match(editor, /const available = useMemo\(\(\) => orderedStoryClips\(clips, sceneCount\)/);
-  assert.match(editor, /moveClip\(clip\.sceneNumber, -1\)/);
-  assert.match(editor, /moveClip\(clip\.sceneNumber, 1\)/);
-  assert.match(editor, /storage\.read\(clip\.storagePath\)/);
-  assert.doesNotMatch(editor, /storage\.from\("mv-story-clips"\)\.remove\(/);
-  assert.doesNotMatch(editor, /storage\.from\("mv-story-clips"\)\.upload\(/);
-  assert.match(editor, /Unir cenas e exportar MP4/);
-  assert.match(editor, /onEnded=\{\(\) => setPreviewIndex/);
-});
-
-test("editor records 720x1280 MP4 with original audio, not a renamed WebM", () => {
-  assert.match(helpers, /video\/mp4;codecs=avc1\.42E01E,mp4a\.40\.2/);
-  assert.match(helpers, /return options\.find\(isSupported\) \|\| null/);
-  assert.doesNotMatch(helpers, /video\/webm/);
-  assert.match(editor, /new AudioContext\(\{ sampleRate: 48000 \}\)/);
-  assert.match(editor, /source\.connect\(destination\)/);
-  assert.match(editor, /canvas\.captureStream\(30\)/);
-  assert.match(editor, /new MediaRecorder\(stream/);
-  assert.match(editor, /movie\.type\.startsWith\("video\/mp4"\)/);
-  assert.match(editor, /const exportFilename = "historia-" \+ projectId\.slice\(0, 8\) \+ "\.mp4"/);
-  assert.match(editor, /download=\{exportFilename\}/);
-  assert.match(editor, /<SaveStoryVideoToDrive[^>]+filename=\{exportFilename\}/);
-  assert.match(editor, /STORY_EDITOR_MAX_INPUT_BYTES/);
-});
-
-
-test("montage can remove, restore and export a subset without deleting the original", () => {
-  assert.ok(studio.includes('deletingDisabled={busy}'));
-  assert.ok(editor.includes('Remover cena '));
-  assert.ok(editor.includes('Reinserir cena '));
-  assert.ok(editor.includes('!sequence.length'));
-  assert.doesNotMatch(editor, /onDeleteClip|sequence.length !== sceneCount/);
+test("Histórias abre o editor novo e importa cenas gravadas sem excluir os originais", () => {
+  assert.match(studio, /<StoryTimelineEditor/);
+  assert.doesNotMatch(studio, /<StoryVideoEditor|Abrir montagem anterior/);
+  assert.match(studio, /Exportar para o editor/);
+  assert.match(editor, /Cenas gravadas/);
+  assert.match(editor, /Exportar MP4/);
+  assert.match(editor, /Importar montagem anterior/);
+  assert.doesNotMatch(library, /\.remove\(/);
   assert.ok(studio.includes('.eq("scene_number", sceneNumber).eq("storage_path", clip.storage_path)'));
 });
 

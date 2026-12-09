@@ -1,4 +1,6 @@
 import hashlib
+import array
+import math
 import subprocess
 import tempfile
 import unittest
@@ -46,6 +48,47 @@ class RenderTest(unittest.TestCase):
             self.assertEqual(original, [hashlib.sha256(path.read_bytes()).hexdigest() for path in sources])
             with self.assertRaises(ValueError):
                 render([VideoClip(sources[0], 0, 1)], [], sources[0])
+
+
+    def test_timeline_positions_transform_gap_and_audio_tail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = []
+            for color, hz in [("green", 440), ("yellow", 880), ("violet", 220)]:
+                path = root / (color + ".mp4")
+                subprocess.run([
+                    "ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color={color}:s=192x108:r=30:d=2",
+                    "-f", "lavfi", "-i", f"sine=frequency={hz}:duration=2", "-c:v", "libx264", "-c:a", "aac",
+                    str(path),
+                ], check=True)
+                sources.append(path)
+            originals = [hashlib.sha256(path.read_bytes()).digest() for path in sources]
+            output = root / "positioned.mp4"
+            render([
+                VideoClip(sources[0], .2, 1.2, volume=0, position=.2, scale=.7, x=.12, y=-.15),
+                VideoClip(sources[1], .1, 1.1, transition="slide", position=.8, volume=.4),
+                VideoClip(sources[2], .1, 1.1, position=1.6),
+            ], [AudioClip(sources[0], 0, 1.9, .1, volume=.4),
+                AudioClip(sources[1], .1, .9, 2.1, volume=.6)], output)
+            meta = probe(output)
+            self.assertAlmostEqual(float(meta["format"]["duration"]), 2.9, delta=.07)
+            self.assertEqual(meta["streams"][1]["codec_name"], "aac")
+            pcm = subprocess.run([
+                "ffmpeg", "-v", "error", "-i", str(output), "-vn", "-ac", "1", "-ar", "48000", "-f", "f32le", "-",
+            ], capture_output=True, check=True).stdout
+            samples = array.array("f")
+            samples.frombytes(pcm)
+
+            def rms_at(position, duration=.06):
+                section = samples[round(position * 48000):round((position + duration) * 48000)]
+                self.assertGreater(len(section), 0)
+                return math.sqrt(sum(value * value for value in section) / len(section))
+
+            self.assertLess(rms_at(.01), .004)
+            self.assertGreater(rms_at(.22), .004)
+            self.assertGreater(rms_at(2.71), .004)
+            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"], check=True)
+            self.assertEqual(originals, [hashlib.sha256(path.read_bytes()).digest() for path in sources])
 
 
 if __name__ == "__main__":

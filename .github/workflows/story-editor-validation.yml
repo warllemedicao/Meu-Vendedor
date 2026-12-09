@@ -1,0 +1,130 @@
+name: Validate independent story editor
+on:
+  push:
+    branches: [feat/story-editor-timeline-drive, release/story-editor-production]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: story-editor-validation
+  cancel-in-progress: true
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck && npm run typecheck:edge
+      - run: npm run build:pages
+      - name: Verify FFmpeg timeline rendering
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install fastapi==0.115.14 httpx==0.28.1
+          python -m unittest discover -s executors/video_editor -p 'test_*.py'
+  executor:
+    if: github.ref == 'refs/heads/feat/story-editor-timeline-drive'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned deployment dependencies
+        run: |
+          python -m pip install modal==1.3.5 fastapi==0.115.14
+          npm install --prefix "$RUNNER_TEMP/story-editor-cli" --no-save --no-package-lock supabase@3.1.0
+          echo "$RUNNER_TEMP/story-editor-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Deploy dedicated editor executor and its own credentials
+        run: |
+          set -euo pipefail
+          test -n "$MODAL_TOKEN_ID" && test -n "$MODAL_TOKEN_SECRET" && test -n "$SUPABASE_ACCESS_TOKEN"
+          editor_secret="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$editor_secret"
+          modal secret create mv-story-video-editor --force \
+            "STORY_EDITOR_RENDER_SECRET=$editor_secret" \
+            "STORY_EDITOR_CALLBACK_ORIGIN=https://jzchlrvxdaffnrgbvabv.supabase.co"
+          modal deploy executors/video_editor/modal_app.py
+          editor_url="$(python -c 'import modal; print(modal.Function.from_name("mv-story-video-editor", "start").get_web_url())')"
+          EDITOR_ENDPOINT="$editor_url" python - <<'PY'
+          import os
+          from urllib.parse import urlsplit
+          address = urlsplit(os.environ["EDITOR_ENDPOINT"])
+          assert address.scheme == "https" and address.hostname.endswith(".modal.run") and not address.query
+          PY
+          for i in 1 2 3; do
+            status="$(curl --silent --show-error --max-time 60 -o /dev/null -w '%{http_code}' \
+              -H 'Content-Type: application/json' -d '{}' "$editor_url")" || status="000"
+            if [ "$status" = "401" ]; then break; fi
+            sleep 5
+          done
+          test "$status" = 401
+          supabase secrets set "STORY_EDITOR_RENDER_URL=$editor_url" "STORY_EDITOR_RENDER_SECRET=$editor_secret" \
+            --remote=jzchlrvxdaffnrgbvabv --yes
+  preview:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Generate two synthetic MP4s for manual upload validation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p out/editor-test-media
+          for pair in coral:440 royalblue:880; do
+            color="${pair%:*}"
+            tone="${pair#*:}"
+            ffmpeg -v error -f lavfi -i "color=$color:s=320x480:r=30:d=4" \
+              -f lavfi -i "sine=frequency=$tone:duration=4" -c:v libx264 -c:a aac -movflags +faststart \
+              "out/editor-test-media/$color.mp4"
+          done
+          cat > out/editor-test-media/index.html <<'HTML'
+          <!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Vídeos de teste do editor</title>
+          <h1>Vídeos de teste</h1>
+          <a href="coral.mp4" download>Baixar vídeo coral</a>
+          <a href="royalblue.mp4" download>Baixar vídeo azul</a>
+          </html>
+          HTML
+      - name: Publish separate editor-only preview Worker
+        run: |
+          cat > wrangler.story-editor-preview.json <<'CONFIG'
+          {
+            "name": "meu-vendedor-story-editor-preview",
+            "compatibility_date": "2026-11-03",
+            "workers_dev": true,
+            "assets": {
+              "directory": "./out",
+              "html_handling": "auto-trailing-slash",
+              "not_found_handling": "404-page"
+            }
+          }
+          CONFIG
+          npx wrangler deploy --config wrangler.story-editor-preview.json

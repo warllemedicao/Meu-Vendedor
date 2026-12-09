@@ -3,7 +3,9 @@ import { getSupabase } from "@/lib/supabase/client";
 
 import { sanitizeTrim, type ClipTrim } from "./trim";
 
-type Montage = { order: number[]; excludedPaths: string[]; trims: Record<string, ClipTrim> };
+import { readTimeline, type Timeline } from "./timeline";
+
+type Montage = { order: number[]; excludedPaths: string[]; trims: Record<string, ClipTrim>; timeline?: Timeline };
 type History = { past: Montage[]; current: Montage; future: Montage[] };
 type SaveStatus = "loading" | "load-error" | "saved" | "saving" | "save-error";
 
@@ -17,6 +19,7 @@ function parseMontage(value: Partial<Montage> | null): Montage {
   });
   return {
     trims: Object.fromEntries(trims),
+    timeline: readTimeline(value?.timeline),
     order: Array.isArray(value?.order) ? [...new Set(value.order.filter(n => Number.isInteger(n) && n > 0))] : [],
     excludedPaths: Array.isArray(value?.excludedPaths) ? value.excludedPaths.filter(path => typeof path === "string") : [],
   };
@@ -82,7 +85,10 @@ export function useMontage(ownerId: string, projectId: string) {
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     edit(current: Montage) {
-      apply({ past: [...history.past.slice(-49), history.current], current, future: [] });
+      apply({ past: [...history.past.slice(-49), history.current], current: { ...history.current, ...current }, future: [] });
+    },
+    editTimeline(timeline: Timeline) {
+      apply({ past: [...history.past.slice(-49), history.current], current: { ...history.current, timeline }, future: [] });
     },
     undo() {
       const current = history.past.at(-1);
