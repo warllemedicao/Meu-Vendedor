@@ -30,6 +30,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install fastapi==0.115.14 httpx==0.28.1
           python -m unittest discover -s executors/video_editor -p 'test_*.py'
   executor:
     needs: validate
@@ -75,3 +76,47 @@ jobs:
           test "$status" = 401
           supabase secrets set "STORY_EDITOR_RENDER_URL=$editor_url" "STORY_EDITOR_RENDER_SECRET=$editor_secret" \
             --remote=jzchlrvxdaffnrgbvabv --yes
+  preview:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Generate two synthetic MP4s for manual upload validation
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p out/editor-test-media
+          for pair in coral:440 royalblue:880; do
+            color="${pair%:*}"
+            tone="${pair#*:}"
+            ffmpeg -v error -f lavfi -i "color=$color:s=320x480:r=30:d=4" \
+              -f lavfi -i "sine=frequency=$tone:duration=4" -c:v libx264 -c:a aac -movflags +faststart \
+              "out/editor-test-media/$color.mp4"
+          done
+      - name: Publish separate editor-only preview Worker
+        run: |
+          cat > wrangler.story-editor-preview.json <<'CONFIG'
+          {
+            "name": "meu-vendedor-story-editor-preview",
+            "compatibility_date": "2026-11-03",
+            "workers_dev": true,
+            "assets": {
+              "directory": "./out",
+              "html_handling": "auto-trailing-slash",
+              "not_found_handling": "404-page"
+            }
+          }
+          CONFIG
+          npx wrangler deploy --config wrangler.story-editor-preview.json

@@ -112,7 +112,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported }: {
     const active = urls.current;
     const pending = cache.current;
     const animation = players.current;
-    void reload().catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
+    void Promise.resolve().then(reload).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
     return () => {
       controller.abort();
       for (const url of active) URL.revokeObjectURL(url);

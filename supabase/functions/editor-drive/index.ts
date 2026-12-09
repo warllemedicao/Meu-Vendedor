@@ -162,7 +162,10 @@ Deno.serve(async request => {
     try { return await oauth(request); }
     catch { return new Response("Google Drive indisponível.", { status: 503, headers: cacheHeaders }); }
   }
-  const headers = { ...cacheHeaders, "Access-Control-Allow-Origin": appOrigin,
+  const origin = request.headers.get("origin");
+  const previewOrigin = "https://meu-vendedor-story-editor-preview.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
+  const editorOrigin = origin === previewOrigin ? previewOrigin : appOrigin;
+  const headers = { ...cacheHeaders, "Access-Control-Allow-Origin": editorOrigin,
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-drive-file-id, x-drive-filename, x-editor-project, x-editor-asset, x-editor-offset, x-editor-size",
     "Access-Control-Allow-Methods": "POST, OPTIONS", Vary: "Origin" };
   const json = (value: object, status = 200) => Response.json(value, { status, headers });
@@ -190,7 +193,7 @@ Deno.serve(async request => {
         return await editorAction(request, editorContext, user, {
           action: "editor_chunk",
           projectId: request.headers.get("x-editor-project"), assetId: request.headers.get("x-editor-asset"),
-        }, appOrigin);
+        }, editorOrigin);
       } catch (cause) { return editorError(cause, json); }
     }
     if (request.headers.get("content-type") === "video/mp4") {
@@ -208,7 +211,7 @@ Deno.serve(async request => {
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
     if (typeof action === "string" && action.startsWith("editor_")) {
       try {
-        return await editorAction(request, editorContext, user, body as Record<string, unknown>, appOrigin);
+        return await editorAction(request, editorContext, user, body as Record<string, unknown>, editorOrigin);
       } catch (cause) { return editorError(cause, json); }
     }
     if (!configured()) return json({ configured: false, connected: false });
