@@ -102,4 +102,4 @@ test("Writer does not depend on legacy planning",()=>{assert.match(edge,/await w
 
 test("Approval uses technical compilation, not narrative rewriting",()=>{const fn=studio.split("async function approveLiteraryScript")[1].split("async function generateFullScript")[0];assert.match(fn,/compileTechnicalPrompt/);assert.match(fn,/director_verified_snapshot:snapshot/);assert.doesNotMatch(studio,/invokeStory\("director_review"/);});
 
-test("Saved scenes remain owner scoped",()=>{assert.match(studio,/working.scenes.length/);assert.match(studio,/\.eq\("id",\s*working.id\)\.eq\("user_id",\s*user.id\)/);assert.match(studio,/director_verified_snapshot: null/);});
+test("Saved scenes remain owner scoped",()=>{assert.match(studio,/working.scenes.length/);assert.match(studio,/\.eq\("id",\s*working.id\)\.eq\("user_id",\s*user.id\)/);assert.match(studio,/director_verified_snapshot:\\s*null/);});
