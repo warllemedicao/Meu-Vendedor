@@ -1,7 +1,9 @@
-import { sceneSchema, dreamAdaptationInstruction, dreamRepairInstruction } from "./dream_roteiro.ts";
+import { continuityInstruction, withContinuitySchema, readContinuity, mergeContinuityWarnings } from "../shared/continuidade/estado.ts";
+import { sceneSchema as originalSceneSchema, dreamAdaptationInstruction, dreamRepairInstruction } from "./dream_roteiro.ts";
 import type { AdaptationInput } from "../shared/direcao.ts";
 
 export async function directDreamina({body,title,source,totalScenes,origin,characters,names,record,json,storyText,clean,normalizeScene}: AdaptationInput) {
+      const sceneSchema=withContinuitySchema(originalSceneSchema);
       const saved = Array.isArray(body.savedScenes) && body.savedScenes.length===totalScenes ? body.savedScenes : [];
       const locked = new Set<number>();
       const candidates: unknown[] = Array.from({length:totalScenes},(_,i)=>saved[i]||null);
@@ -23,7 +25,7 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
         if(scene.dialogue.length>2||words>22) issues.push("até duas falas e 22 palavras");
         if(conversational && words<10 && !/silêncio|pausa dramática|sem fala/i.test(scene.action)) issues.push("aproveitar melhor o diálogo original: preferir 14–22 palavras sem inventar conteúdo");
         if(scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador"&&!scene.characters.includes(d.speaker))) issues.push("falante precisa estar presente ou ser narrador");
-        return {scene,issues};
+        return {scene:{...scene,continuity:readContinuity(raw.continuity)},issues};
       }
       for(let i=0;i<saved.length;i++){
         const previous=inspect(saved[i],i);
@@ -31,7 +33,7 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
       }
       if(!locked.size){
       const result = await storyText("direction",
-        dreamAdaptationInstruction(totalScenes),
+        dreamAdaptationInstruction(totalScenes)+continuityInstruction,
         {title,story:source,characters,totalScenes,genre:clean(body.genre,80)},Math.min(5500,totalScenes*500),
         {type:"object",properties:{scenes:{type:"array",items:sceneSchema,minItems:totalScenes,maxItems:totalScenes}},required:["scenes"]});
 
@@ -55,7 +57,7 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
         try {
         console.info("story_adaptation_repair",JSON.stringify(invalid.map(({number,issues})=>({number,issues}))));
         const repair = await storyText("direction",
-          dreamRepairInstruction,
+          dreamRepairInstruction+continuityInstruction,
           {title,characters,story:source,lockedScenes:[...locked].map(number=>({number,scene:candidates[number-1]})),invalid:invalid.map(({number,issues})=>({number,issues,original:candidates[number-1],previous:candidates[number-2]||null,next:candidates[number]||null}))},
           Math.min(5500,invalid.length*500+300),
           {type:"object",properties:{corrections:{type:"array",items:{...sceneSchema,properties:{...sceneSchema.properties,number:{type:"integer"}},required:[...sceneSchema.required,"number"]},minItems:invalid.length,maxItems:invalid.length}},required:["corrections"]});
@@ -76,5 +78,5 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
         if(retryIndex>=0) return json({scenes:scenes.map((scene,i)=>i===retryIndex?null:scene),validated:false},200,origin);
         throw new Error("scene_incomplete");
       }
-      return json({scenes,validated:true},200,origin);
+      return json({scenes,validated:true,sceneWarnings:mergeContinuityWarnings({},scenes)},200,origin);
 }
