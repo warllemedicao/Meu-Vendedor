@@ -174,7 +174,8 @@ Deno.serve(async request => {
   const bearer = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!bearer) return json({ error: "unauthorized" }, 401);
   const editorContext = {
-    admin, json, callback, hash: sha256, random: randomToken, reserve: reserveDriveId,
+    admin, json, callback, hash: sha256, reserve: reserveDriveId,
+    random: () => Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join(""),
     token: async (userId: string) => (await getTokens(userId))?.access_token ?? null,
     seal: async (value: string, id: string) => await encryptGoogleValue(value, await key(), "editor-upload:" + id),
     open: async (value: string, id: string) => await decryptGoogleValue(value, await key(), "editor-upload:" + id),
