@@ -54,3 +54,36 @@ export function driveMultipart(id: string, name: string, video: Blob) {
     ]),
   };
 }
+
+export async function sendDriveVideo(authorization: string, id: string, name: string, video: Blob, send = fetch) {
+  const endpoint = "https://www.googleapis.com/upload/drive/v3/files?fields=id&uploadType=";
+  const redirect = "error" as const;
+  if (video.size <= 5_000_000) {
+    const { contentType, body } = driveMultipart(id, name, video);
+    return send(endpoint + "multipart", {
+      method: "POST", headers: { Authorization: authorization, "Content-Type": contentType },
+      body, redirect, signal: AbortSignal.timeout(90000),
+    });
+  }
+
+  const session = await send(endpoint + "resumable", {
+    method: "POST", headers: {
+      Authorization: authorization,
+      "Content-Type": "application/json; charset=UTF-8",
+      "X-Upload-Content-Type": "video/mp4",
+      "X-Upload-Content-Length": String(video.size),
+    },
+    body: JSON.stringify({ id, name, mimeType: "video/mp4", appProperties: { source: "story-editor" } }),
+    redirect, signal: AbortSignal.timeout(15000),
+  });
+  if (!session.ok) return session;
+
+  const location = new URL(session.headers.get("location") ?? "about:blank");
+  if (!["https://www.googleapis.com", "https://content.googleapis.com"].includes(location.origin) ||
+      location.pathname !== "/upload/drive/v3/files" || location.username || location.password ||
+      !location.searchParams.get("upload_id")) throw new Error("Invalid Google Drive upload location");
+  return send(location, {
+    method: "PUT", headers: { "Content-Type": "video/mp4", "Content-Range": "bytes 0-" + (video.size - 1) + "/" + video.size },
+    body: video, redirect, signal: AbortSignal.timeout(90000),
+  });
+}

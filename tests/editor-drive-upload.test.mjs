@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { driveMultipart, maxDriveVideoBytes, readDriveVideo } from "../supabase/functions/editor-drive/upload.ts";
+import { driveMultipart, maxDriveVideoBytes, readDriveVideo, sendDriveVideo } from "../supabase/functions/editor-drive/upload.ts";
 
 const video = new Uint8Array([0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0]);
 
@@ -26,4 +26,22 @@ test("Drive upload rejects a non-MP4 and caps a streamed body", async () => {
   });
   await assert.rejects(readDriveVideo(build(body)), { status: 413 });
   assert.equal(cancelled, true);
+});
+
+test("larger videos use a server-side resumable session and never forward auth to its URL", async () => {
+  const fullVideo = new Blob([new Uint8Array(5_000_001)], { type: "video/mp4" });
+  const calls = [];
+  const send = async (url, options) => {
+    calls.push([String(url), options]);
+    return options.method === "POST"
+      ? new Response(null, { headers: { Location: "https://www.googleapis.com/upload/drive/v3/files?upload_id=test" } })
+      : Response.json({ id: "reserved-file-id" });
+  };
+  const response = await sendDriveVideo("Bearer test", "reserved-file-id", "historia-1234abcd.mp4", fullVideo, send);
+  assert.equal((await response.json()).id, "reserved-file-id");
+  assert.match(calls[0][0], /uploadType=resumable/);
+  assert.equal(calls[1][1].method, "PUT");
+  assert.equal(calls[1][1].body, fullVideo);
+  assert.equal(calls[1][1].headers.Authorization, undefined);
+  assert.equal(calls[1][1].headers["Content-Range"], "bytes 0-5000000/5000001");
 });
