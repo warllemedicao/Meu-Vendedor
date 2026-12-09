@@ -170,8 +170,11 @@ test("new uploads get image recognition and the accepted roster remains the sour
   assert.match(workflow, /ch[.]referenceImagePrompt \|\| ch[.]visual/);
 });
 
-test("new scripts offer six or eight scenes without truncating old twelve-scene projects", () => {
-  assert.match(studio, /setSceneCount/);
+test("new stories use duration and dynamic adaptation without truncating old projects", () => {
+  assert.match(studio, /storyDuration/);
+  assert.match(studio, /\[20,40,60,80\]/);
+  assert.doesNotMatch(studio, /setSceneCount/);
+  assert.match(studio, /creativeVersion:1,source:plan\.literaryStory/);
   assert.match(studio, /makeEmptyStoryScenes\(sceneCount\)/);
   assert.match(studio, /totalScenes: working\.scenes\.length/);
   assert.match(studio, /project\.scenes\.length/);
@@ -194,14 +197,14 @@ test("Director plans the full narrative before any generation block", () => {
   assert.match(studio, /narrativePlan: working\.narrative_plan/);
 });
 
-test("Director audits and independently verifies continuity before approval", () => {
+test("Legacy director audits continuity only outside the new motor", () => {
   assert.match(edge, /body\.action === "director_review"/);
   assert.match(edge, /Auditor de Continuidade independente/);
   assert.match(edge, /Fiscal Final do roteiro/);
   assert.match(edge, /director_review_failed/);
   assert.match(studio, /invokeStory\("director_review"/);
   assert.match(studio, /director_verified_snapshot/);
-  assert.match(studio, /if \(approve\) \{/);
+  assert.match(studio, /if \(approve && working\.narrative_plan\?\.creativeVersion!==1\) \{/);
   assert.match(studio, /if \(checked\.revised\) \{/);
   assert.match(studio, /Conferia as cenas|Confira as cenas antes de aprovar/);
 });
