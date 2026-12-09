@@ -67,10 +67,10 @@ jobs:
              results.push(r);return r;
             }catch(e){const r={...meta,delivered:false,error:e instanceof Error?e.name:"unknown",roteiro:""};results.push(r);return r;}
            }
-           await call("A","historia",qwen,instruction,payload,2000);
-           for(const [method,planner] of [["B",qwen],["C",gpt]]){
+           // A already delivered in run 16; preserve its output for comparison.
+           for(const [method,planner] of [["B",qwen]]){
             const plot=await call(method,"trama",planner,plotPrompt,payload,800);
-            if(plot.delivered)await call(method,"historia",qwen,instruction,{...payload,trama:plot.roteiro},2000);
+            if(plot.delivered){await new Promise(resolve=>setTimeout(resolve,65000));await call(method,"historia",qwen,instruction,{...payload,trama:plot.roteiro},2000);}
             else results.push({method,stage:"historia",delivered:false,error:"plot_not_delivered"});
            }
            return Response.json(results);
@@ -84,4 +84,4 @@ jobs:
           supabase functions deploy "$SLUG" --remote="$PROJECT" --use-api --no-verify-jwt --yes
           curl --fail-with-body --max-time 175 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
           python -m json.tool "$RUNNER_TEMP/experiment.json"
-          python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if len(r)==5 and all(x.get("delivered") is True for x in r) else 1)' "$RUNNER_TEMP/experiment.json"
+          python -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if len(r)==2 and all(x.get("delivered") is True for x in r) else 1)' "$RUNNER_TEMP/experiment.json"
