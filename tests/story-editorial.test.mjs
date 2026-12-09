@@ -71,14 +71,7 @@ test("Histórias keeps manual MP4 upload disabled while allowing explicit clip d
 });
 
 
-test("script generates twelve scenes in persisted Gemini blocks", () => {
-  assert.match(code, /await generateFullScript\(data as Project, topic\.synopsis\)/);
-  assert.match(code, /onClick=\{\(\) => void generateScript\(t\)\}>Roteiro<\/button>/);
-  const backgroundBlock = code.split("async function generateOneBlock(working: Project")[1]?.split("async function generateRemainingBlocks(")[0] || "";
-  assert.match(backgroundBlock, /setProject\(updated\)/);
-  assert.doesNotMatch(backgroundBlock, /setExpandedScene\(startScene\)|setSceneWorkbenchStep\("roteiro"\)/);
-  assert.match(code, /selected\.scenes\.reduce\(\(last, s\)/);
-});
+test("Script uses the persisted original and one technical adapter",()=>{assert.match(code,/await generateFullScript\(data as Project, topic\.synopsis\)/);const fn=code.split("async function generateLiteraryScenes")[1].split("async function approveLiteraryScript")[0];assert.match(fn,/invokeStory\("adapt_story"/);assert.ok(fn.indexOf("narrative_plan:plan")<fn.indexOf('invokeStory("adapt_story"'));assert.match(fn,/setProject\(working\)/);assert.doesNotMatch(fn,/generateOneBlock/);});
 
 test("Roteiro reuses a project only when production platform and saved character identities match", () => {
   const handler = code.slice(code.indexOf("  async function generateScript(topic: Topic"), code.indexOf("  async function generateFullScript(working:"));
@@ -165,7 +158,7 @@ test("every completed scene supports separate video provider, prompt and downloa
   assert.doesNotMatch(code, />Salvar prompt<\/button>/);
   assert.doesNotMatch(code, /Baixar prompt [.]txt/);
   assert.match(code, /downloadReference\(char\.referenceImagePath!/);
-  assert.match(code, /Gerar bloco a partir da cena \{s\.number\} · IA/);
+  assert.doesNotMatch(code, /Gerar bloco a partir da cena/);
   assert.match(code, /Falha ao consultar prompt anterior. Nenhum crédito de IA foi utilizado/);
 });
 
@@ -284,7 +277,7 @@ test("character style is explicitly selected before topic creation and persisted
   assert.match(code, /character_style: t\.character_style, saved: true/);
   assert.match(code, /onConflict: "user_id,subject,title,character_style"/);
   assert.match(code, /character_style: topic\.character_style \|\| "nao_definido"/);
-  assert.match(code, /characterStyle: working\.character_style \|\| "nao_definido"/);
+  assert.match(code, /character_style: topic\.character_style \|\| "nao_definido"/);
   assert.match(code, /characterStyle: project\.character_style \|\| "nao_definido"/);
 });
 
