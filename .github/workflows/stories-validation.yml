@@ -20,6 +20,7 @@ on:
       - fix/historias-flow-anatomia-sessao
       - feat/historias-continuidade-cinematografica
       - feat/historias-dialogo-situacional
+      - fix/historias-retencao-e-fallback
       - main
     paths:
       - "src/components/stories/**"
