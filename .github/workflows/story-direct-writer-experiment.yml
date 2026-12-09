@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        provider: [zai, openrouter]
+        provider: [openrouter]
     runs-on: ubuntu-latest
     timeout-minutes: 8
     environment: production
@@ -55,7 +55,7 @@ jobs:
            const results=[];
            const chosen=models.filter(x=>x.provider==="PROVIDER_PLACEHOLDER" && ["glm-4.7-flash","particle-ai/particle-1:free"].includes(x.model));
            const blocked=new Set<string>();
-           for(const test of cases.filter(t=>t.etapa===("PROVIDER_PLACEHOLDER"==="zai"?1:3))){
+           for(const test of cases.filter(t=>t.etapa===4)){
            for(const {provider,model} of chosen){
            const meta={etapa:test.etapa,provider,model};
            const key=Deno.env.get(provider==="zai"?"HIST_ROTEIRO_ZAI_API_KEY":"HIST_ROTEIRO__OPENROUTER");
@@ -79,7 +79,7 @@ jobs:
            const finishReason=data.choices?.[0]?.finish_reason;
            const validScenes=validJson && Array.isArray(roteiro.cenas) && roteiro.cenas.length===8 && roteiro.cenas.every((c,i)=>c.numero===i+1 && typeof c.acao==="string" && c.acao.trim() && Array.isArray(c.falas) && c.falas.some(f=>typeof f.texto==="string" && f.texto.trim()));
            const delivered=typeof raw==="string" && raw.trim().length>0 && finishReason==="stop" && (!test.json || validScenes);
-           results.push({...meta,status:response.status,elapsedMs:Date.now()-start,rate,usage:data.usage,finishReason,validJson:test.json?validJson:null,delivered,error:delivered?null:"missing_or_incomplete_story",roteiro});
+           results.push({...meta,status:response.status,elapsedMs:Date.now()-start,rate,returnedModel:data.model??null,inferenceProvider:data.provider??null,generationId:data.id??null,usage:data.usage,finishReason,validJson:test.json?validJson:null,delivered,error:delivered?null:"missing_or_incomplete_story",roteiro});
            }catch(e){results.push({...meta,error:e instanceof Error?e.name:"unknown",elapsedMs:Date.now()-start});}
            }
            }
