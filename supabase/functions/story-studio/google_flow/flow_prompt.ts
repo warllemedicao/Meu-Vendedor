@@ -1,3 +1,4 @@
+import { readContinuity } from "../shared/continuidade/estado.ts";
 import { voiceDirections } from "../shared/character-profile.ts";
 import { googleFlowAgent } from "./flow_regras.ts";
 import { flowIdentity, flowPhysics } from "./flow_identidade.ts";
@@ -5,10 +6,12 @@ import { flowCamera, flowLight } from "./flow_biblioteca.ts";
 import { flowMapping, orderedFlowCast, type FlowCast } from "./flow_auditor.ts";
 import { directionSchema, readDirection } from "./flow_roteiro.ts";
 
-type Scene = {setting:string; action:string; characters:string[]; dialogue:{speaker:string;text:string}[]; flowDirection?:unknown};
+type Scene = {setting:string; action:string; characters:string[]; dialogue:{speaker:string;text:string}[]; flowDirection?:unknown;continuity?:unknown};
 export function compileFlowPrompt(scene: Scene, roster: FlowCast[], fallbackStyle = "") {
   const cast = orderedFlowCast(scene.characters, roster);
   const direction = readDirection(scene.flowDirection);
+  const physical=readContinuity(scene.continuity);
+  const stateText=(state:NonNullable<typeof physical>["start"])=>state.positions.map(p=>p.character+" em "+p.location+", "+p.anchor+", "+p.posture).concat(state.objects.map(o=>o.id+": "+o.state+" em "+o.location+", posse: "+o.holder)).join("; ");
   if (!scene.setting.trim() || !scene.action.trim() || scene.dialogue.some(d => !d.text.trim() ||
       (!scene.characters.includes(d.speaker) && d.speaker.toLowerCase() !== "narrador"))) throw new Error("scene_incomplete");
   const unpictured = cast.filter(c => !c.referenceImagePath);
@@ -16,7 +19,7 @@ export function compileFlowPrompt(scene: Scene, roster: FlowCast[], fallbackStyl
   const camera = flowCamera(scene.action,cast.length,scene.dialogue.length>0,direction?.camera);
   const speech = scene.dialogue.map(d => d.speaker + ': "' + d.text + '"');
   const core = [flowIdentity, "Elenco: " + scene.characters.join(", "), ...identities, "Cena: " + scene.setting];
-  const sequence = [direction?.initial && "First: " + direction.initial, "Then — Ação: " + scene.action, ...speech, direction?.final && "Finally: " + direction.final];
+  const sequence = [physical ? "First: "+stateText(physical.start) : direction?.initial && "First: " + direction.initial, "Then — Ação: " + scene.action, ...speech, physical ? "Finally: "+stateText(physical.end) : direction?.final && "Finally: " + direction.final];
   const voice = scene.dialogue.length ? "Português brasileiro. One character speaks at a time. Never overlap voices. Only the speaker moves their mouth; distinct voices." : "Sem fala.";
   const individualVoices=voiceDirections(scene.dialogue,cast);
   const detail = ["Câmera: " + camera, "Luz: " + flowLight(scene.setting,direction?.light), direction?.audio && "Áudio: " + direction.audio];
