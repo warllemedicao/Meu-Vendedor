@@ -22,8 +22,8 @@ test("automatic approval is gated by the audited snapshot",()=>{
   assert.match(fn,/director_verified_snapshot:snapshot/);
   assert.ok(fn.indexOf("Roteiro ainda não verificado")<fn.indexOf('status:"approved"'));
 });
-test("new cinematic adaptation preserves fixed cast, ten seconds and short dialogue",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
+test("legacy adaptation preserves fixed cast and technical constraints",()=>{
+  const fn=edge.split('if (body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
   assert.match(fn,/\[6,8,12\]/);
   assert.match(fn,/scene=normalizeScene\(adjusted,index\)/);
   assert.match(fn,/scene.characters.length>3/);
@@ -32,8 +32,8 @@ test("new cinematic adaptation preserves fixed cast, ten seconds and short dialo
   assert.match(read("supabase/functions/story-studio/youtube_create/yt_regras.ts"),/maximum: 900/);
 });
 
-test("adaptation repairs only invalid scene numbers once, then revalidates",()=>{
-  const fn=edge.split('if (body.action === "literary_story" || body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
+test("legacy adaptation repairs only invalid scene numbers once, then revalidates",()=>{
+  const fn=edge.split('if (body.action === "adapt_story")')[1].split('if (body.action === "director_plan")')[0] + director + dreamScript;
   assert.match(fn,/const inspected=candidates.map/);
   assert.match(fn,/pending.has\(item.number\)/);
   assert.match(fn,/candidates\[item.number-1\]=item/);
