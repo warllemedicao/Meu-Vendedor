@@ -1,0 +1,76 @@
+name: Test direct story writer (isolated)
+on:
+  push:
+    branches: [test/historias-roteirista-direto]
+    paths: [.github/workflows/story-direct-writer-experiment.yml]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT: jzchlrvxdaffnrgbvabv
+      SLUG: story-writer-experiment-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Install CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/story-cli" --no-save --no-package-lock supabase@3.1.0
+          echo "$RUNNER_TEMP/story-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Run two bounded real API calls and delete temporary function
+        shell: bash
+        run: |
+          set -euo pipefail
+          token=$(openssl rand -hex 32)
+          echo "::add-mask::$token"
+          hash=$(printf '%s' "$token" | sha256sum | cut -d ' ' -f1)
+          expiry=$(($(date +%s)*1000+600000))
+          mkdir -p "supabase/functions/$SLUG"
+          cat > "supabase/functions/$SLUG/index.ts" <<'EOF'
+          const instruction="Você é roteirista de vídeos curtos brasileiros, especialista em comédia de situação e entretenimento. Crie uma história completa em 8 clipes consecutivos de 10 segundos. Escreva como uma pequena sitcom: já no primeiro clipe uma ação e uma fala interessante; cada clipe desenvolve a situação e oferece alguma recompensa (uma boa réplica, curiosidade, reação ou surpresa). Não transforme uma rotina em acidente ou conflito artificial. Integre ação e fala no mesmo clipe. O protagonista pode falar sozinho quando natural. Português brasileiro falado, sotaque mineiro natural, falas curtas com conteúdo que se respondem. Não use narração em off obrigatória, descrição literária, despedidas repetidas, moral, risadas para fingir que a piada funciona ou regionalismo de outra região. Preserve o pedido inteiro, inclusive preparação, colheita, viagem a cavalo, apresentação à família e almoço. Respeite nomes, funções, vozes e imagens de referência; não invente detalhes de aparência nem mude figurino. Até três personagens visíveis, até duas falas por cena, máximo 20 palavras faladas no total (16 se fala lenta). Selecione enquadramentos e ações que caibam em 10s. Não escreva prompts de vídeo nesta etapa. Faça as conversas progredirem com humor de personalidade, não frases genéricas. Conclua o episódio de forma memorável. Retorne somente JSON válido {\"titulo\":\"...\",\"cenas\":[{\"numero\":1,\"titulo\":\"...\",\"personagens\":[\"...\"],\"acao\":\"...\",\"falas\":[{\"personagem\":\"...\",\"texto\":\"...\"}]}]}. Exatamente oito cenas.";
+          const payload={"tema":"Jubileu se arruma para conhecer a família da namorada Charlote. Colhe algo da própria plantação para levar ao almoço e vai a cavalo até a fazenda em Minas Gerais. Lá conhece Galeto, pai de Charlote, Marinete, mãe, e Jeca tatu, tio brincalhão.","personagens":[{"nome":"Jubileu","funcao":"namorado de Charlote, trabalhador, quer causar boa impressão","voz":"masculina adulta, mineira, natural"},{"nome":"Charlote","funcao":"namorada, filha de Galeto e Marinete","voz":"feminina adulta jovem, mineira"},{"nome":"Galeto","funcao":"pai, observa o namorado da filha","voz":"masculina adulta, mineira"},{"nome":"Marinete","funcao":"mãe, acolhedora","voz":"feminina adulta, mineira"},{"nome":"Jeca tatu","funcao":"tio brincalhão de Charlote","voz":"masculina adulta, mineira"}],"observacao":"Referências visuais serão aplicadas depois pelo gerador de prompts. Não invente aparência."};
+          const deadline=EXPIRY_PLACEHOLDER;
+          const hash="HASH_PLACEHOLDER";
+          async function authorized(req:Request){
+           if(Date.now()>deadline || req.method!=="POST")return false;
+           const token=req.headers.get("x-experiment-token")||"";
+           if(token.length!==64)return false;
+           const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token)));
+           const hex=Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("");
+           let diff=0;for(let i=0;i<hash.length;i++)diff|=hex.charCodeAt(i)^hash.charCodeAt(i);
+           return diff===0;
+          }
+          let used=false;
+          Deno.serve(async req=>{
+           if(!await authorized(req))return new Response("Not found",{status:404});
+           if(used)return new Response("Used",{status:409});used=true;
+           const results=[];
+           for(const provider of ["groq","gemini"]){
+           const model=provider==="groq"?"openai/gpt-oss-120b":"gemini-3.5-flash-lite";
+           const key=Deno.env.get(provider==="groq"?"HIST_ROTEIRO_GROQ_API_KEY":"HIST_ROTEIRO_GEMINI_API_KEY");
+           if(!key){results.push({provider,model,error:"not_configured"});continue;}
+           const start=Date.now();
+           try{
+           const body=provider==="groq"?{model,messages:[{role:"system",content:instruction},{role:"user",content:JSON.stringify(payload)}],temperature:0.6,max_completion_tokens:2500,reasoning_effort:"medium",response_format:{type:"json_object"}}:{systemInstruction:{parts:[{text:instruction}]},contents:[{role:"user",parts:[{text:JSON.stringify(payload)}]}],generationConfig:{responseMimeType:"application/json",temperature:0.6,maxOutputTokens:2500,thinkingConfig:{thinkingLevel:"LOW"}}};
+           const response=await fetch(provider==="groq"?"https://api.groq.com/openai/v1/chat/completions":"https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent",{method:"POST",headers:{"Content-Type":"application/json",...(provider==="groq"?{Authorization:"Bearer "+key}:{"x-goog-api-key":key})},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+           if(!response.ok){results.push({provider,model,status:response.status,elapsedMs:Date.now()-start});continue;}
+           const data=await response.json();
+           const raw=provider==="groq"?data.choices?.[0]?.message?.content:data.candidates?.[0]?.content?.parts?.map((p:{text?:string})=>p.text||"").join("");
+           let roteiro;try{roteiro=JSON.parse(raw)}catch{roteiro=raw}
+           results.push({provider,model,status:response.status,elapsedMs:Date.now()-start,usage:provider==="groq"?data.usage:data.usageMetadata,finishReason:provider==="groq"?data.choices?.[0]?.finish_reason:data.candidates?.[0]?.finishReason,roteiro});
+           }catch(e){results.push({provider,model,error:e instanceof Error?e.name:"unknown"});}
+           }
+           return Response.json(results);
+          });
+          EOF
+          sed -i "s/HASH_PLACEHOLDER/$hash/g;s/EXPIRY_PLACEHOLDER/$expiry/g" "supabase/functions/$SLUG/index.ts"
+          supabase functions deploy --help >/dev/null
+          supabase functions delete --help >/dev/null
+          cleanup() { supabase functions delete "$SLUG" --remote="$PROJECT" --yes; }
+          trap cleanup EXIT
+          supabase functions deploy "$SLUG" --remote="$PROJECT" --use-api --no-verify-jwt --yes
+          curl --fail-with-body --max-time 80 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
+          python -m json.tool "$RUNNER_TEMP/experiment.json"
