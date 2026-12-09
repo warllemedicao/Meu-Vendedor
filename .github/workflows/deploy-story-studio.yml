@@ -1,7 +1,7 @@
 name: Publish validated Story Studio only
 on:
   push:
-    branches: [feat/historias-continuidade-cinematografica]
+    branches: [feat/historias-dialogo-situacional]
     paths: [.github/workflows/deploy-story-studio.yml]
 permissions:
   contents: read
@@ -23,7 +23,7 @@ jobs:
       - name: Verify validated source and credentials
         run: |
           test -n "$SUPABASE_ACCESS_TOKEN"
-          git diff --exit-code dbf8158125a46f12f396277b7d91b3bfe96c67fe HEAD -- supabase/functions/story-studio/ supabase/config.toml src/components/stories/ tests/
+          git diff --exit-code 0ad6c0acb6822031bb12447e06390cf8c178197a HEAD -- supabase/functions/story-studio/ supabase/config.toml src/components/stories/ tests/
       - name: Install pinned CLI
         run: |
           npm install --prefix "$RUNNER_TEMP/story-cli" --no-save --no-package-lock supabase@3.1.0
