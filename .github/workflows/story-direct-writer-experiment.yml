@@ -9,6 +9,7 @@ jobs:
   compare:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         provider: [zai, openrouter]
     runs-on: ubuntu-latest
@@ -24,7 +25,7 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/story-cli" --no-save --no-package-lock supabase@3.1.0
           echo "$RUNNER_TEMP/story-cli/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Run up to eight bounded real API calls per provider and delete temporary function
+      - name: Run one bounded real API call per provider and delete temporary function
         shell: bash
         run: |
           set -euo pipefail
@@ -52,9 +53,9 @@ jobs:
            if(!await authorized(req))return new Response("Not found",{status:404});
            if(used)return new Response("Used",{status:409});used=true;
            const results=[];
-           const chosen=models.filter(x=>x.provider==="PROVIDER_PLACEHOLDER");
+           const chosen=models.filter(x=>x.provider==="PROVIDER_PLACEHOLDER" && ["glm-4.7-flash","particle-ai/particle-1:free"].includes(x.model));
            const blocked=new Set<string>();
-           for(const test of cases){
+           for(const test of cases.slice(0,1)){
            for(const {provider,model} of chosen){
            const meta={etapa:test.etapa,provider,model};
            const key=Deno.env.get(provider==="zai"?"HIST_ROTEIRO_ZAI_API_KEY":"HIST_ROTEIRO__OPENROUTER");
@@ -88,5 +89,5 @@ jobs:
           cleanup() { supabase functions delete "$SLUG" --remote="$PROJECT" --yes; }
           trap cleanup EXIT
           supabase functions deploy "$SLUG" --remote="$PROJECT" --use-api --no-verify-jwt --yes
-          curl --fail-with-body --max-time 215 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
+          curl --fail-with-body --max-time 45 --silent --show-error -X POST -H "x-experiment-token: $token" "https://$PROJECT.supabase.co/functions/v1/$SLUG" > "$RUNNER_TEMP/experiment.json"
           python -m json.tool "$RUNNER_TEMP/experiment.json"
