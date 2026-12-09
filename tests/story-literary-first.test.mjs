@@ -60,8 +60,8 @@ test("literary cast is not capped at four, while scenes remain capped at three",
   assert.match(ui,/selectedCastIds.length\} selecionados · até 3 por cena/);
   assert.doesNotMatch(ui,/selectedCastIds.length >= 4/);
   assert.match(edge,/Distribua TODOS os personagens selecionados/);
-  assert.match(edge,/words<10/);
-  assert.match(edge,/14–22 palavras/);
+  assert.doesNotMatch(edge,/words<10/);
+  assert.doesNotMatch(edge,/14–22 palavras/);
 });
 
 test("partial adaptation keeps accepted scenes and resumes only gaps",()=>{

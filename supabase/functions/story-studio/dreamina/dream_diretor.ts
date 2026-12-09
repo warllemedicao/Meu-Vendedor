@@ -7,7 +7,6 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
       const saved = Array.isArray(body.savedScenes) && body.savedScenes.length===totalScenes ? body.savedScenes : [];
       const locked = new Set<number>();
       const candidates: unknown[] = Array.from({length:totalScenes},(_,i)=>saved[i]||null);
-      const conversational = /(?:^|\n)\s*[^:\n]{1,100}:\s*[^\n]+/m.test(source);
       const canonical = new Map(characters.map(ch=>[ch.name.toLocaleLowerCase("pt-BR"),ch.name]));
       function inspect(raw:unknown,index:number) {
         if (!record(raw)) return {scene:null,issues:["estrutura inválida"]};
@@ -23,7 +22,6 @@ export async function directDreamina({body,title,source,totalScenes,origin,chara
         if(scene.characters.length<1||scene.characters.length>3||scene.characters.some(name=>!names.has(name.toLocaleLowerCase("pt-BR")))) issues.push("usar de 1 a 3 nomes exatos do elenco");
         const words=scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0);
         if(scene.dialogue.length>2||words>22) issues.push("até duas falas e 22 palavras");
-        if(conversational && words<10 && !/silêncio|pausa dramática|sem fala/i.test(scene.action)) issues.push("aproveitar melhor o diálogo original: preferir 14–22 palavras sem inventar conteúdo");
         if(scene.dialogue.some(d=>d.speaker.toLocaleLowerCase("pt-BR")!=="narrador"&&!scene.characters.includes(d.speaker))) issues.push("falante precisa estar presente ou ser narrador");
         return {scene:{...scene,continuity:readContinuity(raw.continuity)},issues};
       }

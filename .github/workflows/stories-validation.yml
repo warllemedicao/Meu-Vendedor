@@ -19,6 +19,7 @@ on:
       - refactor/historias-arquitetura-final
       - fix/historias-flow-anatomia-sessao
       - feat/historias-continuidade-cinematografica
+      - feat/historias-dialogo-situacional
       - main
     paths:
       - "src/components/stories/**"
