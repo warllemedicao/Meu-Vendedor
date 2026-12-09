@@ -13,7 +13,7 @@ export async function writeEpisode(input: WriterInput, key: string, request: typ
   if(!key) throw new Error("story_provider_not_configured");
   const response = await request("https://api.groq.com/openai/v1/chat/completions",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(buildWriterRequest(input)),signal:AbortSignal.timeout(30000)});
   if(!response.ok) throw new Error(response.status===429?"story_provider_rate_limit":"story_provider_request_failed");
-  const data = await response.json();
+  const data=await response.json() as {choices?: {finish_reason?: string; message?: {content?: unknown}}[]};
   const choice = data.choices?.[0];
   if(choice?.finish_reason!=="stop" || typeof choice.message?.content!=="string" || !choice.message.content.trim() || choice.message.content.length>12000) throw new Error("story_provider_invalid_response");
   return choice.message.content.trim();
