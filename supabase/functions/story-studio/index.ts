@@ -2,17 +2,10 @@ import { adaptEpisode } from "./technical/adaptar.ts";
 import { compileTechnicalPrompt } from "./technical/prompt.ts";
 import { validPlatform } from "./technical/regras.ts";
 import { readContinuity } from "./shared/continuidade/estado.ts";
-import { validYoutubeCount } from "./youtube_create/yt_dinamico.ts";
 import { normalizeCharacterProfile } from "./shared/character-profile.ts";
-import { directFlowPrompts } from "./google_flow/flow_prompt.ts";
-import { directStory, platformPromptScene, platformPrompts } from "./shared/roteador.ts";
-import { storyPromptAgents as RULES } from "./shared/roteador.ts";
 import { writeEpisode } from "./creative/escritor.ts";
 import { loadBranchMemory, projectReader } from "./creative/continuacao.ts";
 import { extractEpisodeFacts } from "./creative/fatos.ts";
-import { generateStoryText } from "./shared/providers.ts";
-import { isUnverifiedVisual } from "./shared/editorial.ts";
-import { characterIdentityForPlanning, settingLeakedFromReference } from "./shared/personagens.ts";
 // Histórias: Gemini for themes/images; bounded multi-provider fallback for story text.
 const TOPICS_MODEL = "gemini-3.5-flash-lite";
 const SCRIPT_MODEL = "gemini-3.5-flash-lite";
@@ -194,10 +187,6 @@ async function gemini(systemInstruction: string, payload: unknown, maxTokens = 8
     throw error;
   } finally { clearTimeout(timeout); }
 }
-function storyText(role: "literary-plan" | "literary-write" | "creative" | "review" | "verification" | "direction" | "prompt", instruction: string, payload: unknown, maxTokens: number, schema?: unknown) {
-  return generateStoryText({env:key=>Deno.env.get(key),gemini,request:fetch},role,instruction,payload,maxTokens,schema);
-}
-
 async function generateCharacterImage(prompt: string): Promise<{ mimeType: string; data: string; model: string }> {
   // Google lists no free API tier for this image model. Never incur charges by key presence alone.
   if (Deno.env.get("HIST_IMAGEM_API_PAGA_AUTORIZADA") !== "true")
@@ -245,10 +234,6 @@ async function generateCharacterImage(prompt: string): Promise<{ mimeType: strin
     throw error;
   } finally { clearTimeout(timer); }
 }
-function flowCast(values: unknown[]) {
-  return values.filter(record).map(ch => ({name:clean(ch.name,100),visual:clean(ch.visual,1100),
-    referenceImagePrompt:clean(ch.referenceImagePrompt,1200),referenceImagePath:clean(ch.referenceImagePath,1000),profile:normalizeCharacterProfile(ch.profile)}));
-}
 function normalizeScene(x: unknown, index: number) {
   if (!record(x)) throw new Error("scene_invalid");
   const characters = Array.isArray(x.characters) ? x.characters.filter(v => string(v, 100)).slice(0, 8) : [];
@@ -263,23 +248,6 @@ function normalizeScene(x: unknown, index: number) {
     action: clean(x.action, 1600),
     characters, dialogue, continuity:readContinuity(x.continuity), transition: clean(x.transition, 500) };
 }
-function normalizeScript(result: unknown) {
-  if (!record(result) || !Array.isArray(result.scenes) || ![6, 8, 12].includes(result.scenes.length) ||
-      !Array.isArray(result.characters) || result.characters.length < 1 || result.characters.length > 12) throw new Error("script_invalid");
-  const characters = result.characters.map(c => {
-    if (!record(c)) throw new Error("character_invalid");
-    const name = clean(c.name, 100), role = clean(c.role, 180), visual = clean(c.visual, 1100), voice = clean(c.voice, 450);
-    if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
-    return { name, role, visual, voice,profile:normalizeCharacterProfile(c.profile) };
-  });
-  const scenes = result.scenes.map(normalizeScene);
-  const names = new Set(characters.map(c => c.name.toLowerCase()));
-  for (const scene of scenes) {
-    if (!scene.setting || !scene.action || scene.characters.some(c => !names.has(c.toLowerCase())) ||
-      scene.dialogue.some(d => d.speaker.toLowerCase() !== "narrador" && !names.has(d.speaker.toLowerCase()))) throw new Error("scene_incomplete");
-  }
-  return { characters, scenes };
-}
 function normalizeTopics(result: unknown, count: number) {
   if (!record(result) || !Array.isArray(result.topics)) throw new Error("topics_invalid");
   const seen = new Set<string>();
@@ -293,14 +261,6 @@ function normalizeTopics(result: unknown, count: number) {
   }
   if (!topics.length) throw new Error("topics_empty");
   return topics.slice(0, count);
-}
-function normalizePrompts(result: unknown, platform: keyof typeof RULES, count: number) {
-  if (!record(result) || !Array.isArray(result.prompts) || result.prompts.length !== count) throw new Error("prompts_invalid");
-  const max = RULES[platform].maximum;
-  return result.prompts.map((p, i) => {
-    if (!record(p) || p.scene !== i + 1 || !string(p.text, max)) throw new Error("prompt_limit_or_sequence_invalid");
-    return { scene: i + 1, text: p.text.trim(), platform };
-  });
 }
 Deno.serve(async (request) => {
   const origin = allowedOrigin(request);
@@ -426,7 +386,7 @@ Deno.serve(async (request) => {
       const facts=await extractEpisodeFacts(story,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
       return json({facts},200,origin);
     }
-    if (body.action === "adapt_story" && body.creativeVersion === 1) {
+    if (body.action === "adapt_story") {
       const source=clean(body.source,12000),platform=body.productionPlatform;
       if(!source||!validPlatform(platform)||!Array.isArray(body.characters)||!body.characters.length)return json({error:"invalid_script_input"},400,origin);
       const cast=body.characters.map(c=>{
@@ -436,7 +396,7 @@ Deno.serve(async (request) => {
       const scenes=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
       return json({scenes,validated:true},200,origin);
     }
-    if ((body.action === "prompt_scene" || body.action === "prompts") && body.creativeVersion === 1) {
+    if (body.action === "prompt_scene" || body.action === "prompts") {
       const platform=body.platform;
       if(!validPlatform(platform))return json({error:"invalid_platform"},400,origin);
       const batch=body.action==="prompts";
@@ -456,245 +416,6 @@ Deno.serve(async (request) => {
       });
       return json(batch?{prompts}:{prompt:prompts[0]},200,origin);
     }
-    if (body.action === "adapt_story") {
-      const title = clean(body.title, 220), source = clean(body.source, 12000);
-      const totalScenes = Number(body.totalScenes);
-      const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
-      if (title.length < 3 || !source || !(body.action==="adapt_story"&&body.productionPlatform==="youtube-create"&&body.youtubeDynamic===true?validYoutubeCount(totalScenes):[6,8,12].includes(totalScenes)) ||
-          !rawCharacters.length) return json({error:"invalid_script_input"},400,origin);
-      const characters = rawCharacters.map(item => {
-        if (!record(item)) throw new Error("character_invalid");
-        const name = clean(item.name,100), visual = clean(item.visual,1100), role = clean(item.role,180), voice = clean(item.voice,450);
-        if (!name || !role || !voice || isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
-        return {name,visual:characterIdentityForPlanning(visual)||visual,role,voice,profile:normalizeCharacterProfile(item.profile)};
-      });
-      const names = new Set(characters.map(ch=>ch.name.toLocaleLowerCase("pt-BR")));
-      if (names.size !== characters.length) throw new Error("character_invalid");
-      // Explicit persisted production platform only; legacy and Google Flow keep their own path.
-      return await directStory({body,title,source,totalScenes,origin,characters,names,record,json,storyText,clean,normalizeScene});
-    }
-    if (body.action === "director_plan") {
-      const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
-      const totalScenes = Number(body.totalScenes);
-      const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
-      if (title.length < 3 || ![6,8,12].includes(totalScenes) ||
-          !rawCharacters.length || rawCharacters.length > 12) return json({ error: "invalid_script_input" }, 400, origin);
-      const characters = rawCharacters.map((ch: unknown) => {
-        if (!record(ch) || !clean(ch.name, 100) || !clean(ch.role, 180)) throw new Error("character_invalid");
-        const visual = clean(ch.visual,1100);
-        if (isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
-        return { name: clean(ch.name, 100), role: clean(ch.role, 180), visual: characterIdentityForPlanning(visual) || visual, voice: clean(ch.voice,450) };
-      });
-      const planSchema = { type: "object", properties: {
-        conflict: { type: "string" }, objective: { type: "string" }, setting: { type: "string" },
-        cause: { type: "string" }, resolution: { type: "string" },
-        beats: { type: "array", items: { type: "string" }, minItems: totalScenes, maxItems: totalScenes },
-        continuityRules: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 8 },
-      }, required: ["conflict","objective","setting","cause","resolution","beats","continuityRules"] };
-      let plan = await storyText("creative",
-        "Você é Diretor de Criação de animações de 10 segundos por cena. Antes de escrever qualquer cena, planeje UMA história com causa e efeito verificáveis e fim definido. Respeite o assunto original e o elenco fixo. Cada beat descreve exatamente uma cena: o que muda no ambiente, o que o personagem percebe, a causa e a consequência. NUNCA introduza uma fala que contradiga o fenômeno visível. A ficha individual é soberana: escolha ações compatíveis com a anatomia, roupa e acessórios, sem deduzir profissão ou personalidade da aparência. O FUNDO da imagem do personagem não define o cenário da história; cenário e acontecimentos são determinados SOMENTE pelo título e sinopse. Não copie o fundo da fotografia para o ambiente da história sem uma razão explícita no pedido original. Cada beat indica estado inicial, ação filmável, consequência e estado final; no máximo três personagens visíveis por cena. Evite diálogos expositivos e conflitos artificiais. Adapte o ritmo ao gênero. Preserve ambiente, objetos, iluminação e posição quando não houver transição. Não invente conflitos adicionais só para preencher cenas. O clímax prepara a solução e o último beat resolve o conflito. Responda apenas JSON estruturado.",
-        { title, synopsis, genre: clean(body.genre,80), totalScenes, characters, durationSeconds: 10,
-          characterStyle: characterStyleRule(body.characterStyle) }, 2300, planSchema);
-      if (!record(plan) || !string(plan.conflict,600) || !string(plan.objective,600) ||
-          !string(plan.setting,600) || !string(plan.cause,600) || !string(plan.resolution,600) ||
-          !Array.isArray(plan.beats) || plan.beats.length !== totalScenes ||
-          plan.beats.some(beat => !string(beat,600)) ||
-          !Array.isArray(plan.continuityRules) || plan.continuityRules.length < 2 ||
-          plan.continuityRules.some(rule => !string(rule,350))) throw new Error("script_invalid");
-      // A visual reference can depict a lab/forest/desert without authorizing that story setting.
-      // One bounded correction is allowed; never persist or generate scenes from a contaminated plan.
-      if (settingLeakedFromReference(String(plan.setting) + " " + (Array.isArray(plan.beats) ? plan.beats.join(" ") : "") + " " + (Array.isArray(plan.continuityRules) ? plan.continuityRules.join(" ") : ""), title, synopsis,
-          rawCharacters.map((item: unknown) => record(item) ? clean(item.visual, 1100) : ""))) {
-        plan = await storyText("creative",
-          "Corrija SOMENTE o cenário e os beats deste planejamento. O cenário anterior foi copiado indevidamente do FUNDO de uma fotografia de personagem. Use exclusivamente o título e a sinopse para definir o local, mantendo identidade física e elenco. Preserve a causa, consequência e desfecho. Responda no mesmo JSON estruturado.",
-          { title, synopsis, genre: clean(body.genre,80), totalScenes,
-            characters, rejectedPlan: plan, durationSeconds: 10 }, 2300, planSchema);
-        if (!record(plan) || !string(plan.setting,600) || !string(plan.conflict,600) ||
-            !string(plan.objective,600) || !string(plan.cause,600) ||
-            !string(plan.resolution,600) || !Array.isArray(plan.beats) ||
-            plan.beats.length !== totalScenes || plan.beats.some(beat => !string(beat,600)) ||
-            !Array.isArray(plan.continuityRules) || plan.continuityRules.length < 2 ||
-            plan.continuityRules.some(rule => !string(rule,350)) ||
-            settingLeakedFromReference(String(plan.setting) + " " + (Array.isArray(plan.beats) ? plan.beats.join(" ") : "") + " " + (Array.isArray(plan.continuityRules) ? plan.continuityRules.join(" ") : ""), title, synopsis,
-              rawCharacters.map((item: unknown) => record(item) ? clean(item.visual,1100) : "")))
-          throw new Error("story_setting_drift");
-      }
-      return json({ plan }, 200, origin);
-    }
-    if (body.action === "director_review") {
-      const title = clean(body.title,220);
-      const script = normalizeScript(body.script);
-      const plan = record(body.plan) ? body.plan : null;
-      if (title.length < 3) return json({ error:"invalid_script_input" },400,origin);
-      const count = script.scenes.length;
-      const dialogueSchema = { type:"object", properties: {
-        speaker:{type:"string"}, text:{type:"string"},
-      }, required:["speaker","text"] };
-      const sceneSchema = { type:"object", properties: {
-        number:{type:"integer"}, title:{type:"string"}, setting:{type:"string"}, action:{type:"string"},
-        characters:{type:"array",items:{type:"string"},maxItems:3},
-        dialogue:{type:"array",items:dialogueSchema,maxItems:2}, transition:{type:"string"},
-      }, required:["number","title","setting","action","characters","dialogue","transition"] };
-      const auditSchema = { type:"object",properties:{
-        approved:{type:"boolean"},
-        issues:{type:"array",items:{type:"object",properties:{
-          scene:{type:"integer"},description:{type:"string"},severity:{type:"string"},
-        },required:["scene","description","severity"]},maxItems:24},
-        corrections:{type:"array",items:sceneSchema,maxItems:count},
-      },required:["approved","issues","corrections"] };
-      const names = new Set(script.characters.map(c=>c.name.toLowerCase()));
-      const reviewCharacters = script.characters.map(ch => ({ ...ch, visual: characterIdentityForPlanning(ch.visual) || ch.visual }));
-      let candidate = script.scenes;
-      let feedback = "";
-      // At most two editorial passes and two fiscal checks. The second pass repairs
-      // only remaining defects, using the first candidate rather than regenerating.
-      for (let round = 0; round < 2; round++) {
-        const pass = await storyText("review",
-          "Você é um Auditor de Continuidade independente e CORRETOR de histórias animadas. Sua obrigação é entregar cenas corrigidas, não apenas apontar erros. Examine a narrativa inteira: causa e efeito, estado inicial/final, geografia, objetos, anatomia e roupa conforme ficha visual, diálogos naturais, motivação, câmera e resolução. Uma ação principal, até três personagens visíveis, até duas falas e 22 palavras faladas por cena. Corrija somente cenas com defeito real. Retorne corrections com cada cena alterada completa e number original; corrections=[] se nenhuma alteração for necessária. Preserve as falas, humor, sotaque e trama da história literária, se houver; só altere o que for materialmente incoerente. Resolva também todos os problemas indicados pelo fiscal anterior, preservando cenas válidas. approved significa que a história resultante não tem falha crítica. Retorne apenas JSON.",
-          {title,plan,script:{characters:reviewCharacters,scenes:candidate},totalScenes:count,secondsPerScene:10,feedback},
-          plan?.sourceMode ? (round === 0 ? 2500 : 1500) : (round === 0 ? 6500 : 3000),auditSchema);
-        if (!record(pass) || !Array.isArray(pass.corrections) || pass.corrections.length > count) throw new Error("director_review_failed");
-        const corrections = new Map<number, ReturnType<typeof normalizeScene>>();
-        const invalidCorrections:number[] = [];
-        for (const item of pass.corrections) {
-          if (!record(item) || typeof item.number !== "number" || !Number.isInteger(item.number) || item.number < 1 || item.number > count || corrections.has(item.number)) throw new Error("director_review_failed");
-          try { corrections.set(item.number,normalizeScene(item,item.number-1)); }
-          catch { invalidCorrections.push(item.number); }
-        }
-        candidate = candidate.map((scene,i)=>corrections.get(i+1)||scene);
-        const invalidScenes = candidate.filter(scene => !(scene.setting && scene.action &&
-          scene.characters.length >= 1 && scene.characters.length <= 3 && scene.characters.every(c=>names.has(c.toLowerCase())) &&
-          scene.dialogue.length <= 2 && scene.dialogue.every(d=>d.speaker.toLowerCase()==="narrador"||scene.characters.some(c=>c.toLowerCase()===d.speaker.toLowerCase())) &&
-          scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0) <= 22)).map(scene=>scene.number);
-        if (invalidScenes.length || invalidCorrections.length || pass.approved !== true) {
-          const issues = Array.isArray(pass.issues) ? pass.issues.filter(record).slice(0,12).map(issue=>({scene:Number(issue.scene),description:clean(issue.description,300)})) : [];
-          feedback = JSON.stringify({invalidScenes,invalidCorrections,issues,requirement:"Corrija estas falhas; não altere cenas válidas."}).slice(0,4000);
-          continue;
-        }
-        const verification = await storyText("verification",
-          "Você é o Fiscal Final do roteiro. Valide somente defeitos materiais: incoerência física, causalidade, fala incompatível com a imagem ou cena, identidade, transição, ritmo e resolução. Não reprove por preferência subjetiva. Se houver falha, informe o número da cena e a correção concreta em reason; o auditor vai resolvê-la internamente. Responda apenas JSON {approved:boolean,reason:string}.",
-          {title,plan,characters:reviewCharacters,scenes:candidate},650,{
-            type:"object",properties:{approved:{type:"boolean"},reason:{type:"string"}},required:["approved","reason"],
-          });
-        if (!record(verification)) throw new Error("director_review_failed");
-        if (verification.approved === true) return json({approved:true,scenes:candidate,issues:[]},200,origin);
-        feedback = clean(verification.reason,2000) || "Fiscal reprovou a continuidade; corrija apenas defeitos materiais.";
-      }
-      // Never release an unverified story or loop until quota exhaustion.
-      throw new Error("director_review_failed");
-    }
-    if (body.action === "script_block") {
-      const title = clean(body.title, 220), synopsis = clean(body.synopsis, 600);
-      const genre = clean(body.genre, 80) || "geral";
-      const styleRule = characterStyleRule(body.characterStyle);
-      const startScene = Number(body.startScene);
-      const totalScenes = Number(body.totalScenes ?? 12);
-      const blockSize = Math.min(4, totalScenes - startScene + 1);
-      if (title.length < 3 || ![6,8,12].includes(totalScenes) || ![1,5,9].includes(startScene) || blockSize < 1)
-        return json({ error: "invalid_script_input" }, 400, origin);
-      const previous = Array.isArray(body.previousScenes) ? body.previousScenes : [];
-      if (previous.length !== startScene - 1) return json({ error: "invalid_script_input" }, 400, origin);
-      const previousScenes = previous.map((item, i) => normalizeScene(item, i));
-      if (previousScenes.some(scene => !scene.setting || !scene.action))
-        return json({ error: "scene_incomplete" }, 400, origin);
-      const rawCharacters = Array.isArray(body.characters) ? body.characters : [];
-      if (rawCharacters.length < 1 || rawCharacters.length > 12)
-        return json({ error: "character_incomplete" }, 400, origin);
-      const characters = rawCharacters.map(item => {
-        if (!record(item)) throw new Error("character_invalid");
-        const name = clean(item.name, 100), role = clean(item.role, 180);
-        const visual = clean(item.visual, 1100), voice = clean(item.voice, 450);
-        if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
-        if (isUnverifiedVisual(visual)) throw new Error("character_visual_unverified");
-        return { name, role, visual: characterIdentityForPlanning(visual) || visual, voice };
-      });
-      if (new Set(characters.map(ch => ch.name.toLocaleLowerCase("pt-BR"))).size !== characters.length)
-        return json({ error: "character_invalid" }, 400, origin);
-      const objectProps = (properties: AnyRecord, required: string[]) =>
-        ({ type: "object", properties, required });
-      const dialogueSchema = objectProps({ speaker: { type: "string" }, text: { type: "string" } }, ["speaker","text"]);
-      const sceneSchema = objectProps({
-        title: { type: "string" }, setting: { type: "string" }, action: { type: "string" },
-        characters: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3 },
-        dialogue: { type: "array", items: dialogueSchema, maxItems: 2 }, transition: { type: "string" },
-      }, ["title","setting","action","characters","dialogue","transition"]);
-      const responseSchema = objectProps({
-        scenes: { type: "array", items: sceneSchema, minItems: blockSize, maxItems: blockSize },
-      }, ["scenes"]);
-      const instruction = [
-        "Você é roteirista de histórias animadas curtas, divertidas e com continuidade. Crie exatamente " + blockSize + " cenas consecutivas de 10 segundos em português brasileiro.",
-        "Planeje um arco coerente de " + totalScenes + " cenas, com conflito identificável, causa e consequência, personagens consistentes e final satisfatório. Cada cena continua os acontecimentos anteriores, tem uma ação visual principal, até 2 falas com até 22 palavras somadas e consequência concreta. Nem toda cena precisa de suspense; use o ritmo do gênero. No máximo três personagens visíveis por cena. Não introduza novas tramas desnecessárias para aumentar o número de cenas.",
-        "Escreva ações que a anatomia real das fichas permite executar. Não acrescente acessórios, ferramentas ou mudanças de roupa sem introdução visível. Evite apresentar improvisos perigosos como procedimentos recomendados.",
-        "Identidade, roupas, voz, objetos e personagens das cenas anteriores devem permanecer iguais. Falas naturais em português brasileiro, sem repetição mecânica.",
-        "Use somente JSON {scenes:[{title,setting,action,characters,dialogue:[{speaker,text}],transition}]}. Não devolva fichas de personagens. setting: local, iluminação, objetos e posição inicial; action: ação visível, trajetória, reação, enquadramento e estado final, sem saltos; transition: estado concreto que continua na próxima cena (ou corte motivado). Diálogos curtos, naturais, com intenção e reação; não narre o que já se vê.",
-        "Os personagens foram ESCOLHIDOS PELO USUÁRIO antes de iniciar a história. Nas " + totalScenes + " cenas use SOMENTE os nomes exatos, descrições visuais e vozes fornecidos. Não renomeie, substitua ou invente personagens; não repita cenas anteriores.",
-        "Este bloco contém somente cenas " + startScene + " a " + (startScene + blockSize - 1) + " de " + totalScenes + ". " +
-          (startScene === 1 ? "Introduza um conflito concreto e defina o objetivo dos personagens." : startScene + blockSize - 1 === totalScenes ? "Resolva o conflito até a última cena sem cortar abruptamente o desfecho." : "Prossiga os acontecimentos anteriores e prepare o clímax."),
-        "Use obrigatoriamente o mapa narrativo integral (beats) recebido e respeite o beat de cada cena. A fala precisa descrever corretamente o ambiente e a situação presente. Toda causa nova precisa ser apresentada ou investigada; não contradiga estados anteriores. O estado final da cena anterior deve ser o estado inicial da seguinte, salvo transição explícita e motivada.",
-        "O estilo visual é uma orientação geral, MAS a imagem/ficha individual de cada personagem prevalece em caso de conflito de aparência, roupas, corpo ou acessórios. O cenário do storyboard é definido pelo tema e sinopse; fundos de fotografias dos personagens não podem alterar esse cenário. Nunca adapte a anatomia do personagem salvo só para combinar com o estilo.",
-        "Estilo visual de referência: " + styleRule,
-      ].join(" ");
-      const result = await storyText("creative", instruction, {
-        title, synopsis, genre, characterStyle: body.characterStyle, startScene,
-        totalScenes, durationSeconds: 10, characters, previousScenes,
-        narrativePlan: record(body.narrativePlan) ? body.narrativePlan : null,
-      }, SCRIPT_MAX_TOKENS, responseSchema);
-      if (!record(result) || !Array.isArray(result.scenes) || result.scenes.length !== blockSize)
-        throw new Error("script_invalid");
-      // Characters selected before generation are authoritative, including for the first block.
-      // A generative model cannot rename the chosen cast or overwrite their character bible.
-      const roster = characters;
-      const names = new Set(roster.map(ch => ch.name.toLowerCase()));
-      const scenes = result.scenes.map((item, i) => normalizeScene(item, startScene - 1 + i));
-      if (scenes.some(scene => !scene.setting || !scene.action || scene.characters.length < 1 || scene.characters.length > 3 || scene.dialogue.length > 2 ||
-          scene.characters.some(name => !names.has(name.toLowerCase())) ||
-          scene.dialogue.reduce((n,d)=>n+d.text.split(/\s+/).filter(Boolean).length,0)>22 ||
-          scene.dialogue.some(line => line.speaker.toLowerCase() !== "narrador" && !scene.characters.some(c=>c.toLowerCase()===line.speaker.toLowerCase()))))
-        throw new Error("scene_incomplete");
-      return json({ characters: roster, scenes }, 200, origin);
-    }
-    if (body.action === "prompt_scene") {
-      const platform = body.platform;
-      if (platform !== "youtube-create" && platform !== "google-flow" && platform !== "dreamina")
-        return json({ error: "invalid_platform" }, 400, origin);
-      const sceneNumber = Number(body.sceneNumber);
-      if (!Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > (platform==="youtube-create"?60:12))
-        return json({ error: "prompts_invalid" }, 400, origin);
-      const characters = Array.isArray(body.characters) ? body.characters : [];
-      if (characters.length < 1) throw new Error("character_incomplete");
-      const roster = characters.map(item => {
-        if (!record(item)) throw new Error("character_invalid");
-        const name = clean(item.name, 100), role = clean(item.role, 180);
-        const visual = clean(item.visual, 1100), voice = clean(item.voice, 450);
-        if (!name || !role || !visual || !voice) throw new Error("character_incomplete");
-        return { name, role, visual, voice,profile:normalizeCharacterProfile(item.profile),
-          referenceImageAttached: Boolean(item.referenceImagePath),
-          referenceFileName: item.referenceImagePath ? name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-            .replace(/[^a-zA-Z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 70) + "." +
-            (["png", "jpg", "jpeg", "webp"].includes(String(item.referenceImagePath).split(".").at(-1)?.toLowerCase() || "")
-              ? String(item.referenceImagePath).split(".").at(-1)!.toLowerCase() : "png") : "",
-          imageReferencePrompt: clean(item.referenceImagePrompt, 1200) };
-      });
-      const scene = normalizeScene(body.scene, sceneNumber - 1);
-      if (platform === "google-flow") {
-        const [text] = await directFlowPrompts([{...scene,flowDirection:record(body.scene) ? body.scene.flowDirection : undefined}],flowCast(characters),storyText);
-        return json({prompt:{scene:sceneNumber,platform,text}},200,origin);
-      }
-      return await platformPromptScene({platform,body,origin,RULES,record,string,json,storyText,characterStyleRule,sceneNumber,scene,roster});
-    }
-    if (body.action === "prompts") {
-      const platform = body.platform;
-      if (platform !== "youtube-create" && platform !== "google-flow" && platform !== "dreamina")
-        return json({ error: "invalid_platform" }, 400, origin);
-      const script = normalizeScript(body.script);
-      if (platform === "google-flow" && record(body.script) && Array.isArray(body.script.characters) && Array.isArray(body.script.scenes)) {
-        const cast = flowCast(body.script.characters);
-        const originals = body.script.scenes;
-        const texts = await directFlowPrompts(script.scenes.map((scene,i)=>({...scene,flowDirection:originals[i]?.flowDirection})),cast,storyText);
-        return json({prompts:texts.map((text,i)=>({scene:script.scenes[i].number,platform,text}))},200,origin);
-      }
-      return await platformPrompts({platform,body,origin,RULES,record,string,json,storyText,characterStyleRule,script,normalizePrompts,PROMPTS_MAX_TOKENS});
-    }
     return json({ error: "unknown_action" }, 400, origin);
   } catch (error) {
     const code = error instanceof Error ? error.message : "unknown_error";
@@ -703,4 +424,4 @@ Deno.serve(async (request) => {
   }
 });
 
-export type { AnyRecord, record, json, storyText, clean, normalizeScene, string, normalizeScript, normalizePrompts, characterStyleRule };
+export type { AnyRecord };
