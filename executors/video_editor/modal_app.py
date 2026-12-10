@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -129,12 +130,65 @@ def process(payload):
             raise RuntimeError("Story editor render failed") from None
 
 
-@app.function(image=image, secrets=[secret], scaledown_window=30)
+def make_proxy(source, output):
+    # Short GOPs improve random seeking; never modify the original.
+    subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-i", str(source),
+        "-map", "0:v:0", "-map", "0:a:0?", "-vf",
+        "scale=w='min(854,iw)':h='min(854,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-g", "15", "-keyint_min", "15",
+        "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(output),
+    ], check=True, timeout=90)
+
+
+def preview_proxy(payload):
+    import httpx
+    from fastapi.responses import Response
+    parsed = urlsplit(payload["callback"])
+    if (f"{parsed.scheme}://{parsed.netloc}" != os.environ["STORY_EDITOR_CALLBACK_ORIGIN"].rstrip("/")
+            or parsed.scheme != "https" or parsed.path != "/functions/v1/editor-drive"
+            or parsed.query or parsed.fragment or parsed.username or parsed.password
+            or not UUID.fullmatch(payload["assetId"])
+            or not UUID.fullmatch(payload["projectId"])
+            or not UUID.fullmatch(payload["userId"])
+            or not TOKEN.fullmatch(payload["signature"])
+            or type(payload["expires"]) is not int):
+        raise ValueError("Invalid proxy request")
+    with TemporaryDirectory(prefix="mv-preview-") as folder:
+        source = Path(folder) / "source"
+        output = Path(folder) / "proxy.mp4"
+        headers = {"Authorization": "Bearer " + payload["signature"],
+                   "X-Editor-Worker": "proxy_media", "X-Editor-Asset": payload["assetId"],
+                   "X-Editor-Project": payload["projectId"], "X-Editor-User": payload["userId"],
+                   "X-Editor-Expires": str(payload["expires"])}
+        with httpx.Client(timeout=httpx.Timeout(60, connect=15), follow_redirects=False) as client:
+            with client.stream("POST", payload["callback"], headers=headers) as response:
+                response.raise_for_status()
+                total = 0
+                with source.open("xb") as file:
+                    for part in response.iter_bytes(1024 * 1024):
+                        total += len(part)
+                        if total > 250_000_000:
+                            raise ValueError("Preview source too large")
+                        file.write(part)
+        make_proxy(source, output)
+        if output.stat().st_size > 30_000_000:
+            raise ValueError("Preview too large")
+        return Response(output.read_bytes(), media_type="application/octet-stream")
+
+
+@app.function(image=image, secrets=[secret], scaledown_window=30, timeout=150, cpu=2, memory=2048)
 @modal.fastapi_endpoint(method="POST")
 def start(payload: dict, authorization: str = Header(default="")):
     expected = "Bearer " + os.environ["STORY_EDITOR_RENDER_SECRET"]
     if not hmac.compare_digest(authorization, expected):
         raise HTTPException(status_code=401)
+    if payload.get("mode") == "proxy":
+        try:
+            return preview_proxy(payload)
+        except Exception:
+            raise HTTPException(status_code=502, detail="Preview unavailable") from None
     try:
         validate_envelope(payload)
     except (KeyError, TypeError, ValueError):

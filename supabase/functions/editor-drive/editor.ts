@@ -220,6 +220,14 @@ async function mediaBytes(ctx: Context, row: Media | null, user: string, origin:
   } });
 }
 
+async function proxySignature(ctx: Context, user: string, project: string, asset: string, expires: number) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(ctx.rendererSecret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const signed = await crypto.subtle.sign("HMAC", key,
+    new TextEncoder().encode(["preview-v1", user, project, asset, expires].join(":")));
+  return Array.from(new Uint8Array(signed), n => n.toString(16).padStart(2, "0")).join("");
+}
+
 export function editorError(cause: unknown, json: Json) {
   if (cause instanceof EditorError) return json({ error: cause.message }, cause.status);
   return json({ error: "Não foi possível concluir a operação do editor." }, 503);
@@ -235,6 +243,27 @@ export async function editorAction(request: Request, ctx: Context, user: string,
     const row = await getMedia(ctx, user, project, id(input.assetId));
     if (!row) throw new EditorError("Envio indisponível.", 404);
     return ctx.json(await uploadState(ctx, row));
+  }
+  if (action === "editor_proxy") {
+    const asset = id(input.assetId);
+    const row = await getMedia(ctx, user, project, asset);
+    if (!row?.ready_at || !row.mime.startsWith("video/") || row.bytes > 250_000_000)
+      throw new EditorError("Prévia otimizada indisponível.", 409);
+    if (!ctx.rendererUrl || !ctx.rendererSecret) throw new EditorError("Executor indisponível.", 503);
+    const expires = Math.floor(Date.now() / 1000) + 180;
+    const signature = await proxySignature(ctx, user, project, asset, expires);
+    const response = await fetch(ctx.rendererUrl, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(110_000),
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.rendererSecret },
+      body: JSON.stringify({ mode: "proxy", callback: ctx.callback, assetId: asset,
+        projectId: project, userId: user, expires, signature }),
+    });
+    if (!response.ok || !response.body || response.headers.get("content-type") !== "application/octet-stream")
+      throw new EditorError("Prévia otimizada indisponível.", 502);
+    return new Response(response.body, { headers: {
+      "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store",
+      "Access-Control-Allow-Origin": origin, Vary: "Origin", "X-Content-Type-Options": "nosniff",
+    } });
   }
   if (action === "editor_media") return mediaBytes(ctx, await getMedia(ctx, user, project, id(input.assetId)), user, origin);
   if (action === "editor_list") {
@@ -286,6 +315,24 @@ export async function editorAction(request: Request, ctx: Context, user: string,
 }
 
 export async function editorWorker(request: Request, ctx: Context, bearer: string) {
+  if (request.headers.get("x-editor-worker") === "proxy_media") {
+    const user = id(request.headers.get("x-editor-user"));
+    const project = id(request.headers.get("x-editor-project"));
+    const asset = id(request.headers.get("x-editor-asset"));
+    const expires = Number(request.headers.get("x-editor-expires"));
+    const now = Math.floor(Date.now() / 1000);
+    if (!ctx.rendererSecret || !Number.isSafeInteger(expires) || expires < now || expires > now + 180 ||
+        !/^[a-f0-9]{64}$/.test(bearer)) throw new EditorError("Sessão inválida.", 401);
+    const expected = await proxySignature(ctx, user, project, asset, expires);
+    let mismatch = 0;
+    for (let i = 0; i < expected.length; i++) mismatch |= expected.charCodeAt(i) ^ bearer.charCodeAt(i);
+    if (mismatch) throw new EditorError("Sessão inválida.", 401);
+    await checkProject(ctx, user, project);
+    const row = await getMedia(ctx, user, project, asset);
+    if (!row?.ready_at || !row.mime.startsWith("video/") || row.bytes > 250_000_000)
+      throw new EditorError("Mídia indisponível.", 404);
+    return mediaBytes(ctx, row, user, "");
+  }
   const jobId = id(request.headers.get("x-editor-job"));
   const { data, error } = await ctx.admin.from(jobsTable).select("id,user_id,project_id,media_ids,status,created_at")
     .eq("id", jobId).eq("token_hash", await ctx.hash(bearer)).maybeSingle();

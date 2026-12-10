@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Film, FolderOpen, Maximize2, Minimize2, Pause, Play, Redo2, Scissors, Trash2, Undo2, Upload, Volume2 } from "lucide-react";
 import { callEditor, exportStoryClip, uploadAsset, type Asset, type RenderJob } from "@/lib/stories/video_editor/drive-library";
+import { previewBlob } from "@/lib/stories/video_editor/preview-proxy";
 import { useMontage } from "@/lib/stories/video_editor/use-montage";
 import {
   clamp, cursorAfterClipEdit, detachAudio, emptyTimeline, endAt, length, makeClip, minClip, previewTime, renderableVideo, snap,
@@ -149,12 +150,12 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     if (current) return current;
     const signal = life.current?.signal;
     const work = (async () => {
-      const blob = existing ?? await callEditor<Blob>("editor_media", projectId, { assetId: asset.id }, signal);
+      const blob = await previewBlob(projectId, asset, existing, signal);
       signal?.throwIfAborted();
-      const url = URL.createObjectURL(new Blob([blob], { type: asset.mime }));
+      const url = URL.createObjectURL(blob);
       urls.current.add(url);
       try {
-        const metadata = await describeMedia(blob, url, asset.mime);
+        const metadata = await describeMedia(blob, url, blob.type);
         signal?.throwIfAborted();
         const source = { url, metadata };
         setSources(previous => ({ ...previous, [asset.id]: source }));
