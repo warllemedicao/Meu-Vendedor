@@ -12,8 +12,22 @@ export function compileTechnicalPrompt(platform:Platform,scene:Scene,roster:read
  const speech=voiceover?[]:scene.dialogue;
  const vocal=voiceover?"":voiceDirections(speech,ordered);
  const fallbackVoices=[...new Set(speech.map(d=>d.speaker))].flatMap(name=>{const c=ordered.find(x=>x.name===name);return c?.voice&&!voiceDirections([{speaker:name,text:""}],[c])?[name+": "+c.voice]:[];}).join("; ");
- const text=[platform==="google-flow"?flowIdentity:"Preserve the appearance of each reference image.",(platform==="google-flow"?"Elenco: ":"References: ")+refs,"Setting: "+scene.setting,"Action: "+scene.action,speech.length?"Dialogue (Brazilian Portuguese): "+speech.map(d=>d.speaker+': "'+d.text+'"').join(" "):"",vocal,fallbackVoices,speech.length?"Only the current speaker moves their lips.":""].filter(Boolean).join("\n");
+ const parts=[platform==="google-flow"?flowIdentity:"Preserve the appearance of each reference image.",(platform==="google-flow"?"Elenco: ":"References: ")+refs,"Setting: "+scene.setting,"Action: "+scene.action,speech.length?"Dialogue (Brazilian Portuguese): "+speech.map(d=>d.speaker+': "'+d.text+'"').join(" "):"",vocal,fallbackVoices].filter(Boolean);
  const mapping=platform==="google-flow"?scene.characters.map((n,i)=>"Imagem "+(i+1)+" anexada = "+n).join("; ")+"\n":"";
- if(mapping.length+text.length>limits[platform])throw new Error("prompt_limit_or_sequence_invalid");
- return text;
+ const hasVisibleSpeaker=speech.some(line=>scene.characters.includes(line.speaker));
+ const lipDirection=hasVisibleSpeaker?"Only the current speaker moves their lips.":speech.length?"Narration is off-screen; keep mouths still.":"";
+ const reactions=ordered.length>1
+   ? hasVisibleSpeaker
+     ? ["While listening, each character reacts silently to the current beat with a different small movement: a change of gaze, a breath, or a shift of weight. Stagger reactions and keep the speaker in focus.",
+        "Listeners react silently in turn with small gaze or posture changes.",
+        "Listeners react silently in turn."]
+     : ["Keep each character engaged with the action: let their gaze, breathing or posture change at different moments. Use small reactions that fit the scene.",
+        "Stagger small gaze or posture reactions across the cast.",
+        "Stagger subtle reactions."]
+   : [];
+ for(const reaction of [...reactions,""]){
+   const text=[...parts,lipDirection,reaction].filter(Boolean).join("\n");
+   if(mapping.length+text.length<=limits[platform])return text;
+ }
+ throw new Error("prompt_limit_or_sequence_invalid");
 }
