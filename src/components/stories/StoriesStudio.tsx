@@ -7,6 +7,7 @@ import { CharacterProfileEditor } from "./CharacterProfileEditor";
 import { normalizeCharacterProfile, profileVoice, type CharacterProfile } from "../../../supabase/functions/story-studio/shared/character-profile";
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
 import { auditFlowMaterial, orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
+import { estimateStoryDuration, missingExplicitSpeakers } from "@/lib/stories/scene-diagnostics";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
@@ -109,7 +110,21 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
     if (code === "story_provider_request_failed" || code === "story_provider_invalid_response" || code === "story_provider_output_truncated") throw new Error("A IA não concluiu uma resposta válida. Nenhuma repetição automática foi feita; o trabalho anterior está salvo.");
     if (code === "character_visual_unverified") throw new Error("A ficha visual de um personagem ainda não foi validada. Reanalise a imagem antes de gerar o roteiro.");
     if (code === "prompt_dialogue_mismatch") throw new Error("A IA alterou ou omitiu uma fala aprovada. O prompt não foi salvo; revise a cena ou use o gerador local sem IA.");
-    if (code === "scene_incomplete" || code === "scene_dialogue_too_long") throw new Error("Não foi possível ajustar todas as cenas. Sua história original está salva; continue o roteiro para retomar.");
+    const detail = typeof data === "object" && data && "scene" in data && Number.isInteger(data.scene) ? "Cena "+String(data.scene)+": " : "";
+    const sceneErrors: Record<string,string> = {
+      scene_incomplete:"A IA retornou uma cena sem ação, cenário, elenco válido ou dados obrigatórios. Confira os personagens e tente novamente.",
+      scene_dialogue_too_long:"A fala excedeu o tempo disponível do clipe. Divida a fala em mais cenas, sem cortar o diálogo.",
+      story_source_coverage_incomplete:"A adaptação não preservou todo o texto original. É necessário dividir a história em blocos menores ou tentar novamente.",
+      scene_cast_limit:"A cena contém mais de três personagens. Divida a ação em cenas menores.",
+      scene_cast_unknown:"A cena contém um personagem que não está no elenco cadastrado. Confira todos os personagens da história.",
+      scene_count_exceeded:"A adaptação em uma única solicitação excedeu 12 cenas. Importe um roteiro numerado ou divida o texto em partes.",
+      import_setting_missing:"O roteiro numerado não informa o cenário. Inclua uma linha Cenário: seguida do local.",
+      import_scene_sequence_invalid:"A numeração das cenas importadas está incorreta ou excede o limite.",
+      import_dialogue_missing:"Uma fala importada está vazia.",
+      import_speaker_unrecognized:"Não foi possível identificar um falante no elenco. Confira os nomes e selecione todos os personagens.",
+      prompt_limit_or_sequence_invalid:"O prompt excede o limite de caracteres da plataforma. Divida a ação ou os diálogos em mais cenas."
+    };
+    if (sceneErrors[code]) throw new Error(detail+sceneErrors[code]+" A história original está preservada.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
     if (code === "image_generation_failed") throw new Error("Nano Banana não retornou uma imagem válida; não repita sem consultar a cota.");
@@ -1612,6 +1627,7 @@ export function StoriesStudio() {
     try {
       const style = characterStyle || "nao_definido";
       const characters = await resolveSelectedCast(style);
+      if(mode==="import"){const missing=missingExplicitSpeakers(source,characters);if(missing.length)throw new Error("Personagens ausentes do elenco: "+missing.join(", ")+". Selecione todos antes de gerar.");}
       const {data,error:dbError} = await client.from("mv_story_projects").insert({
         user_id:user.id,title,genre,character_style:style,characters,
         scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
@@ -1649,6 +1665,10 @@ export function StoriesStudio() {
       plan={...plan,creativeVersion:1};
       if(stopSceneQueue.current)return working;
       if(!working.scenes.length||working.scenes.some(s=>!s.action.trim()||!s.setting.trim())){
+        const missing=missingExplicitSpeakers(plan.literaryStory||"",working.characters);
+        if(missing.length)throw new Error("Personagens ausentes do elenco: "+missing.join(", ")+". Inclua os personagens antes de adaptar. A história original está salva.");
+        const estimate=estimateStoryDuration(plan.literaryStory||"",plan.productionPlatform==="google-flow"?plan.flowDurationSeconds||8:10);
+        if(estimate!==null&&estimate>(plan.durationSeconds??40))setMessage("Atenção: a história precisa de pelo menos cerca de "+estimate+" segundos de cenas, acima dos "+(plan.durationSeconds??40)+" segundos escolhidos. A adaptação pode gerar mais cenas para preservar o texto.");
         setSceneProgress("Adaptando história para vídeo...");
         const result=await invokeStory("adapt_story",{creativeVersion:1,source:plan.literaryStory,sourceMode:plan.sourceMode,productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:working.characters}) as {scenes:Scene[];validated:boolean};
         if(!result.validated||!Array.isArray(result.scenes)||!result.scenes.length||result.scenes.length>120||result.scenes.some((s,i)=>s.number!==i+1||!s.action||!s.setting))throw new Error("Adaptação incompleta. A história original continua salva.");
