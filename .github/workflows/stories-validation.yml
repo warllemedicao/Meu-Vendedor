@@ -25,6 +25,7 @@ on:
       - refactor/historias-remover-legado
       - fix/historias-importador-direto
       - fix/historias-diagnostico-cenas
+      - fix/historias-detalhe-divergencia
       - main
     paths:
       - "src/components/stories/**"
