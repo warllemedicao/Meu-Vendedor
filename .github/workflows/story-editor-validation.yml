@@ -1,7 +1,7 @@
 name: Validate independent story editor
 on:
   push:
-    branches: [feat/story-editor-timeline-drive, release/story-editor-production]
+    branches: [feat/story-editor-timeline-drive, release/story-editor-production, fix/story-editor-preview-proxy]
   workflow_dispatch:
 permissions:
   contents: read
@@ -78,6 +78,7 @@ jobs:
           supabase secrets set "STORY_EDITOR_RENDER_URL=$editor_url" "STORY_EDITOR_RENDER_SECRET=$editor_secret" \
             --remote=jzchlrvxdaffnrgbvabv --yes
   preview:
+    if: github.ref != 'refs/heads/fix/story-editor-preview-proxy'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 25
