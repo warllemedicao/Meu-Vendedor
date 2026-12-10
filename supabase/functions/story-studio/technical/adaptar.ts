@@ -16,7 +16,9 @@ export function describeCoverageDifference(original:string,adapted:string){
  return {position:start+1,original:excerpt(expected,endExpected),adapted:excerpt(actual,endActual),kind:start===endActual?"omission":start===endExpected?"addition":"difference"};
 }
 function spokenLine(s:string){return s.trim().replace(/^(?:\([^()\r\n]*\)\s*)+/,"").replace(/^["“]|["”]$/g,"").trim();}
-export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],seconds:number|undefined,key:string,request:typeof fetch=fetch):Promise<Scene[]>{
+export type SceneReview={kind:"editorial"|"technical";message:string;source:string;original?:string;adapted?:string};
+export type ReviewResult={issues:Record<string,SceneReview>;sources:Record<string,string>};
+export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],seconds:number|undefined,key:string,request:typeof fetch=fetch,review?:ReviewResult):Promise<Scene[]>{
  if(!key)throw new Error("story_provider_not_configured");
  const duration=clipSeconds(platform,seconds);
  const prompt="Divida a história pronta em clipes consecutivos sem reescrever a trama. Preserve todas as palavras pronunciadas literalmente e na ordem. Rubricas iniciais entre parênteses descrevem ações ou emoções, não palavras faladas; preserve-as no source e action, não em dialogue. atribua o falante correto, use somente o elenco informado. Agrupe ação e diálogo que ocorrem juntos; não crie uma cena silenciosa separada para cada frase de ação. Use quantas cenas forem necessárias, cada uma com até três personagens, ações e falas que caibam em "+duration+" segundos. Cada cena deve conter title, setting, action, characters (nomes), dialogue [{speaker,text}], transition e source (trecho literal consecutivo da história original, incluindo ação e fala). Os trechos source juntos devem reproduzir toda a história, sem omissões. Se uma fala longa precisar de mais de um clipe, divida a fala sem trocar palavras. Não invente câmera, luz, lente, ações ou eventos. Retorne JSON {scenes:[...]}.";
@@ -26,7 +28,7 @@ export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],s
  const parsed=JSON.parse(choice.message.content);if(!Array.isArray(parsed.scenes)||!parsed.scenes.length||parsed.scenes.length>12)throw new Error(Array.isArray(parsed.scenes)&&parsed.scenes.length>12?"scene_count_exceeded":"scene_incomplete");
  const parts:string[]=[];const scenes:Scene[]=parsed.scenes.map((raw:unknown,i:number)=>{try{
   if(!obj(raw)||!Array.isArray(raw.characters)||!Array.isArray(raw.dialogue))throw new Error("scene_incomplete");
-  const segment=text(raw.source,12000),setting=text(raw.setting,1000),action=text(raw.action,1600);
+  const segment=text(raw.source,12000); if(review)review.sources[String(i+1)]=segment; const setting=text(raw.setting,1000),action=text(raw.action,1600);
   if(!segment||!setting||!action)throw new Error("scene_incomplete");parts.push(segment);
   const characters=raw.characters.map(n=>text(n,100));
   if(characters.length>3)throw new Error("scene_cast_limit");
@@ -37,13 +39,21 @@ export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],s
   let cursor=0;for(const d of dialogue){const pos=norm(segment).indexOf(norm(d.text),cursor);if(pos<0)throw new Error("prompt_dialogue_mismatch");cursor=pos+norm(d.text).length;}
   const scene:Scene={number:i+1,durationSeconds:10,title:text(raw.title,160)||"Cena "+(i+1),setting,action,characters,dialogue,transition:text(raw.transition,500)||"Continuação da história."};
   compileTechnicalPrompt(platform,scene,cast);return scene;
- }catch(error){if(error instanceof Error)Object.assign(error,{scene:i+1});throw error;}
+ }catch(error){if(error instanceof Error)Object.assign(error,{scene:i+1});if(!review)throw error; const key=String(i+1);review.issues[key]={kind:"technical",message:error instanceof Error?error.message:"scene_incomplete",source:review.sources[key]||""};return {number:i+1,durationSeconds:10,title:"Cena "+(i+1),setting:"",action:"",characters:[],dialogue:[],transition:""};}
  });
  const coverage=describeCoverageDifference(source,parts.join(" "));
- if(coverage)throw Object.assign(new Error("story_source_coverage_incomplete"),{coverage});
+ if(coverage){
+ if(!review)throw Object.assign(new Error("story_source_coverage_incomplete"),{coverage});
+ // Assign a gap only when exact, unique consecutive source anchors surround it.
+ const whole=norm(source);let cursor=0;const gaps:{from:number;to:number;next:number}[]=[];let aligned=true;
+ for(let i=1;i<=scenes.length;i++){const segment=norm(review.sources[String(i)]||"");const at=segment?whole.indexOf(segment,cursor):-1;if(at<0||whole.indexOf(segment,at+1)>=0){aligned=false;break;}if(whole.slice(cursor,at).trim())gaps.push({from:cursor,to:at,next:i});cursor=at+segment.length;}
+ if(aligned&&whole.slice(cursor).trim())gaps.push({from:cursor,to:whole.length,next:0});
+ if(aligned&&gaps.length===1&&gaps[0].next>1){const g=gaps[0],key=String(g.next);if(!review.issues[key]){review.issues[key]={kind:"editorial",message:"Trecho original não incluído antes desta cena. Revise a continuidade.",source:whole.slice(g.from,g.to).trim()+" "+review.sources[key],original:whole.slice(g.from,g.to).trim(),adapted:""};}}
+ if(!Object.values(review.issues).some(v=>v.kind==="editorial"))review.issues["0"]={kind:"editorial",message:"Divergência na história sem atribuição segura a uma única cena.",source:"",original:coverage.original,adapted:coverage.adapted};
+}
  // Explicit speaker lines must be preserved even if the model claims full source coverage.
  const names=new Map(cast.map(c=>[c.name.toLocaleLowerCase("pt-BR"),c.name]));
  const expected=source.split(/\r?\n/).flatMap(line=>{const m=line.trim().match(/^([^:]{1,100}):\s*(.+)$/);const speaker=m&&names.get(m[1].trim().toLocaleLowerCase("pt-BR"));const spoken=speaker?spokenLine(m![2]):"";return speaker&&spoken?[{speaker,text:spoken}]:[];});
- if(expected.length){const actual=scenes.flatMap(s=>s.dialogue);const grouped=(lines:{speaker:string;text:string}[])=>{const out:{speaker:string;text:string}[]=[];for(const l of lines){const last=out.at(-1);if(last?.speaker===l.speaker)last.text+=" "+l.text;else out.push({...l});}return out.map(l=>[l.speaker,norm(l.text)]);};if(JSON.stringify(grouped(expected))!==JSON.stringify(grouped(actual)))throw new Error("prompt_dialogue_mismatch");}
+ if(expected.length){const actual=scenes.flatMap(s=>s.dialogue);const grouped=(lines:{speaker:string;text:string}[])=>{const out:{speaker:string;text:string}[]=[];for(const l of lines){const last=out.at(-1);if(last?.speaker===l.speaker)last.text+=" "+l.text;else out.push({...l});}return out.map(l=>[l.speaker,norm(l.text)]);};if(JSON.stringify(grouped(expected))!==JSON.stringify(grouped(actual))){if(!review)throw new Error("prompt_dialogue_mismatch");review.issues["0"]={kind:"editorial",message:"Falas originais divergentes: confira a sequência de falantes e diálogos.",source:"",original:expected.map(d=>d.speaker+": "+d.text).join("\n"),adapted:actual.map(d=>d.speaker+": "+d.text).join("\n")};}}
  return scenes;
 }
