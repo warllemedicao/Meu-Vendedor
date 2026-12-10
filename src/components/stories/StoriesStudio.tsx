@@ -1650,8 +1650,8 @@ export function StoriesStudio() {
       if(stopSceneQueue.current)return working;
       if(!working.scenes.length||working.scenes.some(s=>!s.action.trim()||!s.setting.trim())){
         setSceneProgress("Adaptando história para vídeo...");
-        const result=await invokeStory("adapt_story",{creativeVersion:1,source:plan.literaryStory,productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:working.characters}) as {scenes:Scene[];validated:boolean};
-        if(!result.validated||!Array.isArray(result.scenes)||!result.scenes.length||result.scenes.length>12||result.scenes.some((s,i)=>s.number!==i+1||!s.action||!s.setting))throw new Error("Adaptação incompleta. A história original continua salva.");
+        const result=await invokeStory("adapt_story",{creativeVersion:1,source:plan.literaryStory,sourceMode:plan.sourceMode,productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:working.characters}) as {scenes:Scene[];validated:boolean};
+        if(!result.validated||!Array.isArray(result.scenes)||!result.scenes.length||result.scenes.length>120||result.scenes.some((s,i)=>s.number!==i+1||!s.action||!s.setting))throw new Error("Adaptação incompleta. A história original continua salva.");
         const scenes=result.scenes;
         const {data,error}=await client.from("mv_story_projects").update({scenes,narrative_plan:plan,director_verified_snapshot:null,updated_at:new Date().toISOString()}).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
         if(error||!data)throw new Error("Não foi possível salvar as cenas.");
