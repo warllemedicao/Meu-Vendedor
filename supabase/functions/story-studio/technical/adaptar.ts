@@ -4,6 +4,17 @@ import {normalizeCharacterProfile} from "../shared/character-profile.ts";
 const obj=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==="object"&&!Array.isArray(v);
 const text=(v:unknown,max:number)=>typeof v==="string"&&v.trim()&&v.length<=max?v.trim():"";
 const norm=(s:string)=>s.replace(/\s+/g," ").trim();
+// Report the first textual difference, not an assumed omitted event.
+export function describeCoverageDifference(original:string,adapted:string){
+ const expected=norm(original),actual=norm(adapted);
+ if(expected===actual)return null;
+ let start=0;
+ while(start<expected.length&&start<actual.length&&expected[start]===actual[start])start++;
+ let endExpected=expected.length,endActual=actual.length;
+ while(endExpected>start&&endActual>start&&expected[endExpected-1]===actual[endActual-1]){endExpected--;endActual--;}
+ const excerpt=(s:string,end:number)=>s.slice(Math.max(0,start-50),Math.min(s.length,Math.max(start+100,Math.min(end+50,start+180))));
+ return {position:start+1,original:excerpt(expected,endExpected),adapted:excerpt(actual,endActual),kind:start===endActual?"omission":start===endExpected?"addition":"difference"};
+}
 function spokenLine(s:string){return s.trim().replace(/^(?:\([^()\r\n]*\)\s*)+/,"").replace(/^["“]|["”]$/g,"").trim();}
 export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],seconds:number|undefined,key:string,request:typeof fetch=fetch):Promise<Scene[]>{
  if(!key)throw new Error("story_provider_not_configured");
@@ -28,7 +39,8 @@ export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],s
   compileTechnicalPrompt(platform,scene,cast);return scene;
  }catch(error){if(error instanceof Error)Object.assign(error,{scene:i+1});throw error;}
  });
- if(norm(parts.join(" "))!==norm(source))throw new Error("story_source_coverage_incomplete");
+ const coverage=describeCoverageDifference(source,parts.join(" "));
+ if(coverage)throw Object.assign(new Error("story_source_coverage_incomplete"),{coverage});
  // Explicit speaker lines must be preserved even if the model claims full source coverage.
  const names=new Map(cast.map(c=>[c.name.toLocaleLowerCase("pt-BR"),c.name]));
  const expected=source.split(/\r?\n/).flatMap(line=>{const m=line.trim().match(/^([^:]{1,100}):\s*(.+)$/);const speaker=m&&names.get(m[1].trim().toLocaleLowerCase("pt-BR"));const spoken=speaker?spokenLine(m![2]):"";return speaker&&spoken?[{speaker,text:spoken}]:[];});
