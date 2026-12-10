@@ -25,11 +25,14 @@ function syncPlayer(media: HTMLMediaElement, clip: TimelineClip, time: number, p
 
   const lastTime = Number.isFinite(media.duration) ? Math.max(0, media.duration - 1 / 30) : Infinity;
   const target = clamp(clip.start + time - clip.position, 0, lastTime);
-  const tolerance = playing ? .22 : 1 / 60;
-  if ((!playing || !media.seeking) && Math.abs(media.currentTime - target) > tolerance) {
+  const tolerance = playing ? .45 : 1 / 30;
+  // Do not restart a seek while the decoder is still resolving the previous one.
+  if (media.seeking) return;
+  if (Math.abs(media.currentTime - target) > tolerance) {
     media.currentTime = target;
+    return;
   }
-  if (playing && media.paused) void media.play().catch(() => undefined);
+  if (playing && media.paused && media.readyState >= 2) void media.play().catch(() => undefined);
 }
 
 async function describeMedia(blob: Blob, url: string, mime: string): Promise<Metadata> {
@@ -99,6 +102,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const [selected, setSelected] = useState("");
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [zoom, setZoom] = useState(42);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -242,7 +246,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   }, [projectId]);
 
   const duration = Math.max(0, ...timeline.clips.map(endAt));
-  useEffect(() => { playbackTime.current = cursor; }, [cursor]);
+  useEffect(() => { if (!playing) playbackTime.current = cursor; }, [cursor, playing]);
   const videoClips = sortLane(timeline.clips, "video");
   const width = Math.max(640, (duration + 4) * zoom);
   const tick = zoom >= 42 ? 1 : zoom >= 22 ? 2 : 5;
@@ -252,16 +256,46 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const activeVideos = videoClips.filter(clip => videoTime >= clip.position && videoTime < endAt(clip));
   const activeAudio = sortLane(timeline.clips, "audio").filter(clip => cursor >= clip.position && cursor < endAt(clip));
 
+  // Keep upcoming media mounted and seek it to its trimmed start before the cut.
+  const warmVideos = videoClips.filter(clip => activeVideos.includes(clip) || (clip.position > videoTime && clip.position <= videoTime + 2));
+  const warmAudio = sortLane(timeline.clips, "audio").filter(clip => activeAudio.includes(clip) || (clip.position > cursor && clip.position <= cursor + 2));
+
   useEffect(() => {
-    if (!playing) return;
+    if (!playing) { setBuffering(false); return; }
     let previous = performance.now();
+    let lastPaint = 0;
+    let wasBuffering = false;
     let frame = 0;
     function advance(now: number) {
-      const elapsed = (now - previous) / 1000;
+      const elapsed = Math.min(.1, (now - previous) / 1000);
       previous = now;
-      const time = Math.min(duration, playbackTime.current + elapsed);
+      const position = playbackTime.current;
+      const current = latest.current.clips.filter(clip => position >= clip.position && position < endAt(clip));
+      const ids = new Set(current.map(clip => clip.id));
+      for (const [id, media] of players.current) if (!ids.has(id) && !media.paused) media.pause();
+      const waiting = current.some(clip => {
+        const media = players.current.get(clip.id);
+        return !media || media.seeking || media.readyState < 2 || (media.readyState < 3 && !media.ended);
+      });
+      if (waiting !== wasBuffering) { wasBuffering = waiting; setBuffering(waiting); }
+      if (waiting) {
+        setCursor(position);
+        for (const clip of current) players.current.get(clip.id)?.pause();
+        frame = requestAnimationFrame(advance);
+        return;
+      }
+      for (const clip of current) {
+        const media = players.current.get(clip.id);
+        if (media) syncPlayer(media, clip, position, true);
+      }
+      const nextStart = Math.min(Infinity, ...latest.current.clips.filter(clip => clip.position > position).map(clip => clip.position));
+      const time = Math.min(duration, position + elapsed, nextStart);
       playbackTime.current = time;
-      setCursor(time);
+      // Keep the decoder running at native speed without rebuilding the entire timeline at 60+ Hz.
+      if (now - lastPaint >= 1000 / 30 || time >= duration || time === nextStart || current.some(clip => endAt(clip) <= time)) {
+        lastPaint = now;
+        setCursor(time);
+      }
       if (time >= duration) setPlaying(false);
       else frame = requestAnimationFrame(advance);
     }
@@ -270,12 +304,15 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   }, [playing, duration]);
 
   useEffect(() => {
-    for (const clip of [...activeVideos, ...activeAudio]) {
+    for (const clip of [...warmVideos, ...warmAudio]) {
       const media = players.current.get(clip.id);
       if (!media) continue;
-      syncPlayer(media, clip, clip.lane === "video" ? videoTime : cursor, playing && cursor < duration);
+      const active = clip.lane === "video" ? activeVideos.includes(clip) : activeAudio.includes(clip);
+      // The animation clock owns active playback; the effect only positions paused/preloaded media.
+      if (active && playing) continue;
+      syncPlayer(media, clip, active ? (clip.lane === "video" ? videoTime : cursor) : clip.position, false);
     }
-  }, [cursor, videoTime, duration, playing, activeVideos, activeAudio]);
+  }, [cursor, videoTime, playing, warmVideos, warmAudio, activeVideos, activeAudio]);
 
   function commit(clips: TimelineClip[]) {
     setPlaying(false);
@@ -514,7 +551,9 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       </div>)}
     </div>}
     <div className="relative mx-auto aspect-[9/16] h-64 max-w-full overflow-hidden rounded-lg bg-black" aria-label="Prévia da montagem">
-      {activeVideos.map((clip, index) => {
+      {warmVideos.map(clip => {
+        const index = activeVideos.indexOf(clip);
+        const active = index >= 0;
         const source = sources[clip.assetId];
         if (!source) return null;
         const delta = videoTime - clip.position;
@@ -522,16 +561,19 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
         const slide = clip.transition === "slide" ? (1 - mix) * 100 : 0;
         const fade = clip.transition === "fade" ? Math.abs(2 * mix - 1) : 1;
         return <div key={clip.id} className="absolute inset-0 overflow-hidden bg-black"
-          style={{ opacity: index && clip.transition === "dissolve" ? mix : 1, transform: "translateX(" + slide + "%)" }}>
+          style={{ visibility: active ? "visible" : "hidden", opacity: index > 0 && clip.transition === "dissolve" ? mix : 1, transform: "translateX(" + slide + "%)" }}>
           <video ref={node => { if (node) players.current.set(clip.id, node); else players.current.delete(clip.id); }}
             src={source.url} playsInline preload="auto" className="h-full w-full"
-            onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, videoTime, playing && cursor < duration)}
+            onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, active ? videoTime : clip.position, false)}
+            onSeeked={event => { if (!playing || !active) syncPlayer(event.currentTarget, clip, active ? videoTime : clip.position, false); }}
             style={{ objectFit: clip.fit, transform: "translate(" + clip.x * 100 + "%," + clip.y * 100 + "%) scale(" + clip.scale + ")", filter: "brightness(" + fade + ")" }} />
         </div>;
       })}
-      {activeAudio.map(clip => sources[clip.assetId] && <audio key={clip.id} src={sources[clip.assetId].url}
+      {warmAudio.map(clip => sources[clip.assetId] && <audio key={clip.id} src={sources[clip.assetId].url}
         ref={node => { if (node) players.current.set(clip.id, node); else players.current.delete(clip.id); }} preload="auto"
-        onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, cursor, playing && cursor < duration)} />)}
+        onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, activeAudio.includes(clip) ? cursor : clip.position, false)}
+        onSeeked={event => { if (!playing || !activeAudio.includes(clip)) syncPlayer(event.currentTarget, clip, activeAudio.includes(clip) ? cursor : clip.position, false); }} />)}
+      {buffering && playing && <div role="status" className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/70 px-2 py-1 text-xs text-white">Carregando prévia…</div>}
       {(!activeVideos.length || activeVideos.every(clip => !sources[clip.assetId])) &&
         <div className="grid h-full place-items-center p-4 text-center text-xs text-white/80">
           {activeVideos.length ? "Carregando prévia…" : videoClips.length ? "Sem vídeo neste ponto da linha do tempo" : "Adicione um vídeo para ver a prévia"}
@@ -542,7 +584,10 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
         <button type="button" className={button} disabled={!duration} onClick={() => {
           if (cursor >= duration) setCursor(0);
           setPlaying(!playing || cursor >= duration);
-          if (!playing && cursor < duration) for (const player of players.current.values()) void player.play().catch(() => undefined);
+          if (!playing && cursor < duration) for (const clip of [...activeVideos, ...activeAudio]) {
+            const player = players.current.get(clip.id);
+            if (player) syncPlayer(player, clip, cursor, true);
+          }
         }}>{playing && cursor < duration ? <Pause size={icon}/> : <Play size={icon}/>} {playing && cursor < duration ? "Pausar" : "Reproduzir"}</button>
         <button type="button" className={button} disabled={!montage.canUndo} onClick={() => { setPlaying(false); montage.undo(); }}><Undo2 size={icon}/>Desfazer</button>
         <button type="button" className={button} disabled={!montage.canRedo} onClick={() => { setPlaying(false); montage.redo(); }}><Redo2 size={icon}/>Refazer</button>
