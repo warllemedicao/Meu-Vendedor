@@ -7,14 +7,19 @@ const studio = readFileSync(new URL("../src/components/stories/StoriesStudio.tsx
 const editor = readFileSync(new URL("../src/components/stories/StoryTimelineEditor.tsx", import.meta.url), "utf8");
 const library = readFileSync(new URL("../src/lib/stories/video_editor/drive-library.ts", import.meta.url), "utf8");
 
-test("YouTube Create and Flow advance only after a completed scene clip is persisted", () => {
-  assert.match(studio, /clipSavedRef\.current = async \(projectId: string, sceneNumber: number\) =>/);
-  assert.match(studio, /await refreshStoryClips\(projectId\)/);
-  assert.match(studio, /flowCurrentProjectRef\.current !== projectId \|\| visibleSceneRef\.current !== sceneNumber/);
-  assert.match(studio, /selectWorkbenchScene\(sceneNumber \+ 1\)/);
+test("YouTube Create and Flow open the editor with the persisted scene", () => {
+  const completion = studio.slice(studio.indexOf("clipSavedRef.current = async"), studio.indexOf("async function openFlowViewer"));
+  assert.match(completion, /const clips = await refreshStoryClips\(projectId\)/);
+  assert.match(completion, /clips\?\.find\(item => item\.scene_number === sceneNumber\)/);
+  assert.match(completion, /if \(clip\) await transferSceneToEditor\(projectId, clip\)/);
+  assert.doesNotMatch(completion, /selectWorkbenchScene/);
   assert.match(studio, /onSaved=\{\(\) => clipSavedRef\.current\(project\.id, s\.number\)\}/);
   assert.match(studio, /void clipSavedRef\.current\(data\.projectId, data\.sceneNumber\)/);
-  assert.match(studio, /setVideoEditorOpen\(true\)/);
+  const transfer = studio.slice(studio.indexOf("async function transferSceneToEditor"), studio.indexOf("async function downloadStoryClip"));
+  assert.match(transfer, /setVideoEditorOpen\(true\)/);
+  assert.match(transfer, /exportStoryClip\(projectId, user\.id, clip\.storage_path, clip\.scene_number\)/);
+  assert.match(transfer, /setEditorImports/);
+  assert.match(editor, /await addAsset\(item, undefined, true\)/);
 });
 
 test("video completion unlocks Next scene without requiring copy prompt", () => {

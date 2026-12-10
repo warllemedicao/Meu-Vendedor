@@ -23,6 +23,19 @@ export const snap = (time: number) => Math.round(time * 30) / 30;
 export const length = (clip: TimelineClip) => snap(clip.end - clip.start);
 export const endAt = (clip: TimelineClip) => snap(clip.position + length(clip));
 export const clamp = (n: number, low: number, high: number) => Math.max(low, Math.min(n, high));
+const frame = 1 / 30;
+
+export function previewTime(cursor: number, duration: number) {
+  return cursor >= duration ? Math.max(0, duration - frame) : cursor;
+}
+
+export function cursorAfterClipEdit(before: TimelineClip, after: TimelineClip, cursor: number) {
+  const sourceTime = cursor >= before.position && cursor < endAt(before)
+    ? before.start + cursor - before.position
+    : after.start;
+  return after.position + clamp(sourceTime - after.start, 0, Math.max(0, length(after) - frame));
+}
+
 export const transitions: Transition[] = ["cut", "dissolve", "fade", "slide"];
 
 export function readTimeline(input: unknown): Timeline | undefined {

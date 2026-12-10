@@ -5,7 +5,7 @@ import { Film, FolderOpen, Maximize2, Minimize2, Pause, Play, Redo2, Scissors, T
 import { callEditor, exportStoryClip, uploadAsset, type Asset, type RenderJob } from "@/lib/stories/video_editor/drive-library";
 import { useMontage } from "@/lib/stories/video_editor/use-montage";
 import {
-  clamp, detachAudio, emptyTimeline, endAt, length, makeClip, minClip, renderableVideo, snap,
+  clamp, cursorAfterClipEdit, detachAudio, emptyTimeline, endAt, length, makeClip, minClip, previewTime, renderableVideo, snap,
   sortLane, splitClip, type TimelineClip, type Transition, type Lane,
 } from "@/lib/stories/video_editor/timeline";
 
@@ -17,6 +17,20 @@ const button = "inline-flex items-center gap-1 rounded-lg border border-border p
 const icon = 15;
 const transitionNames: Record<Transition, string> = { cut: "Corte seco", dissolve: "Dissolução", fade: "Fade", slide: "Deslize" };
 const activeJob = (job: RenderJob | null) => job?.status === "queued" || job?.status === "rendering" || job?.status === "uploading";
+
+function syncPlayer(media: HTMLMediaElement, clip: TimelineClip, time: number, playing: boolean) {
+  media.volume = Math.min(1, clip.volume);
+  if (!playing && !media.paused) media.pause();
+  if (!media.readyState) return;
+
+  const lastTime = Number.isFinite(media.duration) ? Math.max(0, media.duration - 1 / 30) : Infinity;
+  const target = clamp(clip.start + time - clip.position, 0, lastTime);
+  const tolerance = playing ? .22 : 1 / 60;
+  if ((!playing || !media.seeking) && Math.abs(media.currentTime - target) > tolerance) {
+    media.currentTime = target;
+  }
+  if (playing && media.paused) void media.play().catch(() => undefined);
+}
 
 async function describeMedia(blob: Blob, url: string, mime: string): Promise<Metadata> {
   const media = document.createElement(mime.startsWith("audio/") ? "audio" : "video");
@@ -167,26 +181,47 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     return () => { cancelled = true; };
   }, [items, timeline.clips, ensure]);
 
-  const addAsset = useCallback(async (asset: Asset, blob?: Blob) => {
+  const addAsset = useCallback(async (asset: Asset, blob?: Blob, focus = false) => {
     const { metadata } = await ensure(asset, blob);
     const current = latest.current;
     const lane = asset.mime.startsWith("audio/") ? "audio" : "video";
+    function selectClip(clip: TimelineClip) {
+      setSelected(clip.id);
+      if (focus) {
+        setPlaying(false);
+        setCursor(clip.position);
+      }
+    }
+    const existing = focus ? sortLane(current.clips, lane).find(clip => clip.assetId === asset.id) : undefined;
+    if (existing) {
+      selectClip(existing);
+      return;
+    }
     const position = Math.max(0, ...sortLane(current.clips, lane).map(endAt));
     const clip = makeClip(asset.id, lane, Math.min(metadata.duration, 1800 - position), position);
     if (current.clips.length >= 120 || length(clip) < minClip) throw new Error("A linha do tempo atingiu o limite deste projeto.");
     const next = { ...current, clips: [...current.clips, clip] };
     latest.current = next;
     edit.current(next);
-    setSelected(clip.id);
+    selectClip(clip);
   }, [ensure]);
 
   useEffect(() => {
     if (!imported || montage.status === "loading" || montage.status === "load-error" || handled.current === imported.stamp) return;
     handled.current = imported.stamp;
+    const signal = life.current?.signal;
     void reload().then(async list => {
+      if (signal?.aborted) return;
       const item = list.find(asset => asset.id === imported.id);
-      if (item) await addAsset(item);
-    }).catch(cause => setError(cause.message)).finally(() => onImported(imported.stamp));
+      if (!item) throw new Error("O vídeo da cena ainda não apareceu na biblioteca. Tente adicionar pela lista de cenas gravadas.");
+      await addAsset(item, undefined, true);
+      setError("");
+      setMessage(item.name + " na linha do tempo.");
+    }).catch(cause => {
+      if (!signal?.aborted) setError(cause.message);
+    }).finally(() => {
+      if (!signal?.aborted) onImported(imported.stamp);
+    });
   }, [imported, montage.status, reload, addAsset, onImported]);
 
   useEffect(() => {
@@ -213,7 +248,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const tick = zoom >= 42 ? 1 : zoom >= 22 ? 2 : 5;
   const ticks = Array.from({ length: Math.ceil(width / zoom / tick) }, (_, index) => index * tick);
   const selection = timeline.clips.find(clip => clip.id === selected);
-  const activeVideos = videoClips.filter(clip => cursor >= clip.position && cursor < endAt(clip));
+  const videoTime = previewTime(cursor, duration);
+  const activeVideos = videoClips.filter(clip => videoTime >= clip.position && videoTime < endAt(clip));
   const activeAudio = sortLane(timeline.clips, "audio").filter(clip => cursor >= clip.position && cursor < endAt(clip));
 
   useEffect(() => {
@@ -237,13 +273,9 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     for (const clip of [...activeVideos, ...activeAudio]) {
       const media = players.current.get(clip.id);
       if (!media) continue;
-      const time = clip.start + cursor - clip.position;
-      if (media.readyState && Math.abs(media.currentTime - time) > (playing ? .22 : .02)) media.currentTime = time;
-      media.volume = Math.min(1, clip.volume);
-      if (playing && cursor < duration && media.paused) void media.play().catch(() => undefined);
-      if ((!playing || cursor >= duration) && !media.paused) media.pause();
+      syncPlayer(media, clip, clip.lane === "video" ? videoTime : cursor, playing && cursor < duration);
     }
-  }, [cursor, duration, playing, activeVideos, activeAudio]);
+  }, [cursor, videoTime, duration, playing, activeVideos, activeAudio]);
 
   function commit(clips: TimelineClip[]) {
     setPlaying(false);
@@ -304,6 +336,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
           ? { ...clip, transitionDuration: overlap }
           : { ...clip, transition: "cut" as const, transitionDuration: 0 };
       });
+      if (moved.lane === "video") setCursor(cursorAfterClipEdit(old, moved, videoTime));
       commit(refreshed);
     }
   }
@@ -484,7 +517,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       {activeVideos.map((clip, index) => {
         const source = sources[clip.assetId];
         if (!source) return null;
-        const delta = cursor - clip.position;
+        const delta = videoTime - clip.position;
         const mix = clip.transition !== "cut" && clip.transitionDuration > 0 ? clamp(delta / clip.transitionDuration, 0, 1) : 1;
         const slide = clip.transition === "slide" ? (1 - mix) * 100 : 0;
         const fade = clip.transition === "fade" ? Math.abs(2 * mix - 1) : 1;
@@ -492,18 +525,24 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
           style={{ opacity: index && clip.transition === "dissolve" ? mix : 1, transform: "translateX(" + slide + "%)" }}>
           <video ref={node => { if (node) players.current.set(clip.id, node); else players.current.delete(clip.id); }}
             src={source.url} playsInline preload="auto" className="h-full w-full"
+            onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, videoTime, playing && cursor < duration)}
             style={{ objectFit: clip.fit, transform: "translate(" + clip.x * 100 + "%," + clip.y * 100 + "%) scale(" + clip.scale + ")", filter: "brightness(" + fade + ")" }} />
         </div>;
       })}
       {activeAudio.map(clip => sources[clip.assetId] && <audio key={clip.id} src={sources[clip.assetId].url}
-        ref={node => { if (node) players.current.set(clip.id, node); else players.current.delete(clip.id); }} preload="auto" />)}
+        ref={node => { if (node) players.current.set(clip.id, node); else players.current.delete(clip.id); }} preload="auto"
+        onLoadedMetadata={event => syncPlayer(event.currentTarget, clip, cursor, playing && cursor < duration)} />)}
+      {(!activeVideos.length || activeVideos.every(clip => !sources[clip.assetId])) &&
+        <div className="grid h-full place-items-center p-4 text-center text-xs text-white/80">
+          {activeVideos.length ? "Carregando prévia…" : videoClips.length ? "Sem vídeo neste ponto da linha do tempo" : "Adicione um vídeo para ver a prévia"}
+        </div>}
     </div>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap gap-1">
         <button type="button" className={button} disabled={!duration} onClick={() => {
           if (cursor >= duration) setCursor(0);
           setPlaying(!playing || cursor >= duration);
-          if (!playing) for (const player of players.current.values()) void player.play().catch(() => undefined);
+          if (!playing && cursor < duration) for (const player of players.current.values()) void player.play().catch(() => undefined);
         }}>{playing && cursor < duration ? <Pause size={icon}/> : <Play size={icon}/>} {playing && cursor < duration ? "Pausar" : "Reproduzir"}</button>
         <button type="button" className={button} disabled={!montage.canUndo} onClick={() => { setPlaying(false); montage.undo(); }}><Undo2 size={icon}/>Desfazer</button>
         <button type="button" className={button} disabled={!montage.canRedo} onClick={() => { setPlaying(false); montage.redo(); }}><Redo2 size={icon}/>Refazer</button>

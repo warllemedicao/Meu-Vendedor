@@ -162,8 +162,12 @@ export function StoriesStudio() {
   const [storyClips, setStoryClips] = useState<Record<number, StoryClip>>({});
   const storyClipUrls = useStoryClipUrls(user?.id, storyClips);
   const [videoEditorOpen, setVideoEditorOpen] = useState(false);
-  const [editorImport, setEditorImport] = useState<{ projectId: string; id: string; stamp: number }>();
+  const [editorImports, setEditorImports] = useState<{ projectId: string; id: string; stamp: number }[]>([]);
   const [editorExporting, setEditorExporting] = useState<number | null>(null);
+  const [editorScrollRequest, setEditorScrollRequest] = useState(0);
+  const editorSectionRef = useRef<HTMLElement>(null);
+  const editorTransfers = useRef(new Set<string>());
+  const editorRequestSequence = useRef(0);
   const [flowReady, setFlowReady] = useState(false);
   const [flowOpening, setFlowOpening] = useState(false);
   const [flowSubmitting, setFlowSubmitting] = useState(false);
@@ -186,9 +190,7 @@ export function StoriesStudio() {
   const flowSaveRef = useRef<string | null>(null);
   const flowSubmitRef = useRef(false);
   const flowCurrentProjectRef = useRef<string | null>(null);
-  const flowRefreshRef = useRef<(id: string) => Promise<void>>(async () => {});
   const clipSavedRef = useRef<(id: string, sceneNumber: number) => Promise<void>>(async () => {});
-  const visibleSceneRef = useRef(1);
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -605,7 +607,6 @@ export function StoriesStudio() {
   }
 
   function selectWorkbenchScene(sceneNumber: number) {
-    visibleSceneRef.current = sceneNumber;
     setExpandedScene(sceneNumber);
     setGlobalCharacterBefore(""); setGlobalCharacterAfter("");
     setSceneWorkbenchStep("roteiro");
@@ -629,22 +630,20 @@ export function StoriesStudio() {
         current[clip.scene_number]?.approved === clip.approved)) return current;
       return Object.fromEntries(clips.map(clip => [clip.scene_number, clip]));
     });
+    return clips;
   }
   flowCurrentProjectRef.current = project?.id || null;
-  visibleSceneRef.current = expandedScene;
-  flowRefreshRef.current = refreshStoryClips;
   clipSavedRef.current = async (projectId: string, sceneNumber: number) => {
-    // Advance only after the completed MP4 is linked to this project and scene.
-    await refreshStoryClips(projectId);
-    if (flowCurrentProjectRef.current !== projectId || visibleSceneRef.current !== sceneNumber) return;
-    if (sceneNumber < (project?.scenes.length || 0)) {
-      selectWorkbenchScene(sceneNumber + 1);
-      setMessage("Vídeo da cena " + sceneNumber + " salvo. Cena " + (sceneNumber + 1) + " aberta para revisão e geração.");
-    } else {
-      setVideoEditorOpen(true);
-      setMessage("Última cena concluída. Abra a montagem e exporte o vídeo completo.");
-    }
+    if (flowCurrentProjectRef.current !== projectId) return;
+    const clips = await refreshStoryClips(projectId);
+    const clip = clips?.find(item => item.scene_number === sceneNumber);
+    if (clip) await transferSceneToEditor(projectId, clip);
   };
+
+  useEffect(() => {
+    if (!editorScrollRequest || !videoEditorOpen || stage !== "roteiro") return;
+    editorSectionRef.current?.scrollIntoView({ block: "start" });
+  }, [editorScrollRequest, videoEditorOpen, stage]);
 
   async function openFlowViewer() {
     if (flowViewerBusy) return;
@@ -991,18 +990,39 @@ export function StoriesStudio() {
 
   async function sendSceneToEditor(sceneNumber: number) {
     const clip = storyClips[sceneNumber];
-    if (!project || !user || !clip || editorExporting !== null) return;
-    setEditorExporting(sceneNumber);
+    if (project && clip) await transferSceneToEditor(project.id, clip);
+  }
+
+  async function transferSceneToEditor(projectId: string, clip: StoryClip) {
+    if (!user || flowCurrentProjectRef.current !== projectId || editorTransfers.current.has(clip.storage_path)) return;
+    const stamp = ++editorRequestSequence.current;
+    const openSequence = projectOpenSequence.current;
+    const isCurrentProject = () => openSequence === projectOpenSequence.current
+      && flowCurrentProjectRef.current === projectId;
+    editorTransfers.current.add(clip.storage_path);
+    setEditorExporting(clip.scene_number);
+    setVideoEditorOpen(true);
+    setStage("roteiro");
+    setViewingFlowScene(null);
+    setEditorScrollRequest(stamp);
     setError("");
+    setMessage("Enviando a cena " + clip.scene_number + " ao editor…");
     try {
-      const id = await exportStoryClip(project.id, user.id, clip.storage_path, sceneNumber);
-      setEditorImport({ projectId: project.id, id, stamp: Date.now() });
-      setVideoEditorOpen(true);
-      setStage("roteiro");
-      setViewingFlowScene(null);
-      setMessage("Vídeo salvo no Drive e enviado ao editor.");
-    } catch (cause) { setError(plainError(cause)); }
-    finally { setEditorExporting(null); }
+      const id = await exportStoryClip(projectId, user.id, clip.storage_path, clip.scene_number);
+      if (isCurrentProject()) {
+        setEditorImports(current => current.some(item => item.id === id)
+          ? current : [...current, { projectId, id, stamp }]);
+        setMessage("Cena " + clip.scene_number + " salva no Drive.");
+      }
+    } catch (cause) {
+      if (isCurrentProject()) {
+        setMessage("");
+        setError("A cena " + clip.scene_number + " está gravada. Para tentar enviar de novo, use Cenas gravadas no editor. " + plainError(cause));
+      }
+    } finally {
+      editorTransfers.current.delete(clip.storage_path);
+      if (isCurrentProject()) setEditorExporting(current => current === clip.scene_number ? null : current);
+    }
   }
 
   async function downloadStoryClip(sceneNumber: number) {
@@ -1055,6 +1075,9 @@ export function StoriesStudio() {
     setSceneDialogueDrafts({}); setSceneCharacterDrafts({});
     setCharacterNameDrafts({}); setImageNames({}); setImagePrompts({});
     setVideoEditorOpen(false);
+    setEditorImports([]);
+    setEditorExporting(null);
+    setEditorScrollRequest(0);
     setError(""); setProject(selected); setActiveTopic(null); setPublishDescription(""); setExpandedScene(startAtFirstScene ? 1 : Math.max(1, selected.scenes.reduce((last, s) => s.action?.trim() && s.setting?.trim() ? s.number : last, 1))); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
     const client = getSupabase(); if (!client) return;
     void refreshStoryClips(selected.id);
@@ -2982,7 +3005,7 @@ export function StoriesStudio() {
     </section>}
 
     {stage === "roteiro" && project && user && project.user_id === user.id && (
-      <section className={panel}>
+      <section className={panel} ref={editorSectionRef}>
         <button type="button" className="flex w-full items-center justify-between gap-2 text-left"
           aria-expanded={videoEditorOpen}
           onClick={() => { setVideoEditorOpen(open => !open); void refreshStoryClips(project.id); }}>
@@ -2992,8 +3015,8 @@ export function StoriesStudio() {
         {videoEditorOpen && <StoryTimelineEditor key={project.id} ownerId={user.id}
           projectId={project.id} scenes={Object.values(storyClips).map(clip => ({
             sceneNumber: clip.scene_number, storagePath: clip.storage_path,
-          }))} imported={editorImport?.projectId === project.id ? editorImport : undefined}
-          onImported={stamp => setEditorImport(current => current?.stamp === stamp ? undefined : current)} />}
+          }))} imported={editorImports.find(item => item.projectId === project.id)}
+          onImported={stamp => setEditorImports(current => current.filter(item => item.stamp !== stamp))} />}
       </section>
     )}
 

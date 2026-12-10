@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  detachAudio, endAt, makeClip, readTimeline, renderableVideo, splitClip,
+  cursorAfterClipEdit, detachAudio, endAt, makeClip, previewTime, readTimeline, renderableVideo, splitClip,
 } from "../src/lib/stories/video_editor/timeline.ts";
 
 test("split creates independent occurrences of the original and preserves source offsets", () => {
@@ -33,4 +33,25 @@ test("saved timelines keep duplicate assets and validate an overlap by duration"
   assert.equal(renderableVideo([a, { ...b, position: 4.5 }]), false);
   const saved = readTimeline(JSON.parse(JSON.stringify({ version: 2, clips: [a, b, b] })));
   assert.deepEqual(saved.clips, [a, b]);
+});
+
+test("moving a video right and left keeps the same source frame in the preview", () => {
+  const source = { ...makeClip("asset", "video", 8, 2), start: 2 };
+  const right = { ...source, position: 12 };
+  const left = { ...source, position: 0 };
+  const movedTime = cursorAfterClipEdit(source, right, 4);
+  assert.equal(movedTime, 14);
+  assert.equal(cursorAfterClipEdit(right, left, movedTime), 2);
+  assert.equal(cursorAfterClipEdit(source, right, 0), right.position);
+});
+
+test("preview stays on a valid frame after trimming or reaching the end", () => {
+  const clip = makeClip("asset", "video", 8, 0);
+  const trimmed = { ...clip, start: 4, end: 6, position: 4 };
+  assert.equal(cursorAfterClipEdit(clip, trimmed, 1), 4);
+  const lastFrame = cursorAfterClipEdit(clip, trimmed, 7);
+  assert.ok(lastFrame >= 5.9 && lastFrame < endAt(trimmed));
+  assert.equal(previewTime(3, 6), 3);
+  assert.equal(previewTime(6, 6), lastFrame);
+  assert.equal(previewTime(0, 0), 0);
 });
