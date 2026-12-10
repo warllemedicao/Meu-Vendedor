@@ -28,7 +28,8 @@ type Dialogue = { speaker: string; text: string };
 type Scene = { number: number; durationSeconds: 10; title: string; setting: string; action: string; characters: string[]; dialogue: Dialogue[]; transition: string; continuity?: Continuity };
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import" | "continuation";
-type NarrativePlan = { creativeVersion?: 1; durationSeconds?: number; parentEpisodeId?: string; episodeFacts?: string[]; youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type SceneReview = {kind:"editorial"|"technical";message:string;source:string;original?:string;adapted?:string};
+type NarrativePlan = { sceneReviews?: Record<string,SceneReview>; acceptedSceneReviews?: Record<string,SceneReview>; sceneSources?: Record<string,string>; creativeVersion?: 1; durationSeconds?: number; parentEpisodeId?: string; episodeFacts?: string[]; youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
   return JSON.stringify({
@@ -1671,24 +1672,28 @@ export function StoriesStudio() {
       if(plan.creativeVersion!==1 && working.scenes.some(s=>s.action.trim()||s.setting.trim()) && working.scenes.some(s=>!s.action.trim()||!s.setting.trim()))throw new Error("Rascunho antigo com cenas parciais: preserve as cenas existentes e complete manualmente ou crie uma nova versão.");
       plan={...plan,creativeVersion:1};
       if(stopSceneQueue.current)return working;
+      if(Object.keys(plan.sceneReviews||{}).length){setMessage("Cenas preservadas. Resolva as pendências destacadas individualmente.");return working;}
       if(!working.scenes.length||working.scenes.some(s=>!s.action.trim()||!s.setting.trim())){
         const missing=missingExplicitSpeakers(plan.literaryStory||"",working.characters);
         if(missing.length)throw new Error("Personagens ausentes do elenco: "+missing.join(", ")+". Inclua os personagens antes de adaptar. A história original está salva.");
         const estimate=estimateStoryDuration(plan.literaryStory||"",plan.productionPlatform==="google-flow"?plan.flowDurationSeconds||8:10);
         if(estimate!==null&&estimate>(plan.durationSeconds??40))setMessage("Atenção: a história precisa de pelo menos cerca de "+estimate+" segundos de cenas, acima dos "+(plan.durationSeconds??40)+" segundos escolhidos. A adaptação pode gerar mais cenas para preservar o texto.");
         setSceneProgress("Adaptando história para vídeo...");
-        const result=await invokeStory("adapt_story",{creativeVersion:1,source:plan.literaryStory,sourceMode:plan.sourceMode,productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:working.characters}) as {scenes:Scene[];validated:boolean};
-        if(!result.validated||!Array.isArray(result.scenes)||!result.scenes.length||result.scenes.length>120||result.scenes.some((s,i)=>s.number!==i+1||!s.action||!s.setting))throw new Error("Adaptação incompleta. A história original continua salva.");
+        const result=await invokeStory("adapt_story",{creativeVersion:1,source:plan.literaryStory,sourceMode:plan.sourceMode,productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:working.characters,reviewScenes:true}) as {scenes:Scene[];validated:boolean;review?:{issues:Record<string,SceneReview>;sources:Record<string,string>}};
+        if((!result.validated&&!Object.keys(result.review?.issues||{}).length)||!Array.isArray(result.scenes)||!result.scenes.length||result.scenes.length>120||result.scenes.some((s,i)=>s.number!==i+1||((!s.action||!s.setting)&&result.review?.issues[String(i+1)]?.kind!=="technical")))throw new Error("Adaptação incompleta. A história original continua salva.");
         const scenes=result.scenes;
+        plan={...plan,sceneReviews:result.review?.issues||{},sceneSources:result.review?.sources||{}};
         const {data,error}=await client.from("mv_story_projects").update({scenes,narrative_plan:plan,director_verified_snapshot:null,updated_at:new Date().toISOString()}).eq("id",working.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
         if(error||!data)throw new Error("Não foi possível salvar as cenas.");
         working={...working,scenes,narrative_plan:plan,director_verified_snapshot:null};setProject(working);
       }
+      if(Object.keys(plan.sceneReviews||{}).length){setMessage("Cenas salvas. Revise as pendências destacadas antes da aprovação final.");return working;}
       return stopSceneQueue.current?working:approveLiteraryScript(working);
     }
   }
 
   async function approveLiteraryScript(working: Project): Promise<Project> {
+    if(Object.keys(working.narrative_plan?.sceneReviews||{}).length)throw new Error("Resolva as pendências de revisão antes da aprovação final.");
     if(!user||!working.scenes.length||working.scenes.some((s,i)=>s.number!==i+1))throw new Error("Roteiro incompleto.");
     for(const scene of working.scenes)compileTechnicalPrompt(working.narrative_plan?.productionPlatform||platform,scene,working.characters);
     const snapshot = {scenes:working.scenes,characters:working.characters};
@@ -1734,6 +1739,39 @@ export function StoriesStudio() {
       else setMessage("Cenas válidas salvas. Continue o roteiro para completar apenas as pendentes.");
     } catch (e) { setError(plainError(e)); void loadProjects(); }
     finally { setBusy(false); setSceneProgress(""); stopSceneQueue.current = false; }
+  }
+  async function resolveSceneReview(key:string,decision:"accept"|"manual"|"retry") {
+    if(!project||!user||busy||project.status!=="draft")return;
+    const plan=project.narrative_plan,issue=plan?.sceneReviews?.[key];
+    if(!plan||!issue||!plan.productionPlatform)return;
+    if(decision==="accept"&&issue.kind==="technical")return;
+    const client=getSupabase();if(!client)return;
+    setBusy(true);setError("");
+    try{
+      let scenes=project.scenes;
+      const number=Number(key);
+      if(decision==="retry"){
+        if(!number||!issue.source)throw new Error("Não há trecho isolado com segurança. Revise a história manualmente.");
+        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:project.characters}) as {scenes:Scene[];validated:boolean};
+        if(!result.validated||result.scenes.length!==1)throw new Error("A correção não coube em uma única cena. Edite manualmente; as demais cenas foram preservadas.");
+        const revised={...result.scenes[0],number};
+        compileTechnicalPrompt(plan.productionPlatform,revised,project.characters);
+        scenes=scenes.map(s=>s.number===number?revised:s);
+      }else if(number){
+        const scene=scenes.find(s=>s.number===number);
+        if(!scene||!scene.action.trim()||!scene.setting.trim())throw new Error("Preencha a ação e o cenário.");
+        compileTechnicalPrompt(plan.productionPlatform,scene,project.characters);
+      }
+      const remaining={...plan.sceneReviews};delete remaining[key];
+      const nextPlan={...plan,sceneReviews:remaining,acceptedSceneReviews:{...plan.acceptedSceneReviews,[key]:{...issue,message:issue.message+" | decisão: "+decision}}};
+      const {data,error}=await client.from("mv_story_projects").update({scenes,narrative_plan:nextPlan,director_verified_snapshot:null,updated_at:new Date().toISOString()}).eq("id",project.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
+      if(error||!data)throw new Error("Não foi possível salvar a decisão.");
+      const next={...project,scenes,narrative_plan:nextPlan,director_verified_snapshot:null};
+      setProject(next);
+      if(!Object.keys(remaining).length)await approveLiteraryScript(next);
+      else setMessage("Decisão salva. As demais cenas foram preservadas.");
+      void loadProjects();
+    }catch(e){setError(plainError(e));}finally{setBusy(false);}
   }
   async function generateNextScene() { await resumeFullScript(); }
   async function generateRemainingScenes() { await resumeFullScript(); }
@@ -2008,6 +2046,7 @@ export function StoriesStudio() {
     }
     if (!(working.scenes.length>=1&&working.scenes.length<=60) || working.scenes.some((s, i) => s.number !== i + 1))
       return setError("A numeração das cenas precisa estar correta.");
+    if (approve && Object.keys(working.narrative_plan?.sceneReviews||{}).length) return setError("Resolva as pendências de revisão antes de aprovar.");
     if (approve && working.scenes.some(s => !s.action.trim() || !s.setting.trim()))
       return setError("Para aprovar o roteiro completo, todas as cenas precisam de ação e cenário.");
     const characterNames = new Set(working.characters.map(ch => ch.name.toLowerCase()));
@@ -2515,15 +2554,16 @@ export function StoriesStudio() {
         <button type="button" className={button} disabled={busy} onClick={()=>setSceneWorkbenchStep("prompt")}>Preparar vídeo da cena {expandedScene}</button>
         {project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]) && <button type="button" className={button} disabled={busy} onClick={()=>{const next=project.scenes.find(scene=>scene.number>=expandedScene&&!storyClips[scene.number]);if(next){selectWorkbenchScene(next.number);setSceneWorkbenchStep("prompt");}}}>Próximo vídeo pendente</button>}
       </div>}
+      {project.narrative_plan?.sceneReviews?.["0"] && <div className="rounded-xl border border-amber-500 bg-amber-50 p-3 text-sm text-amber-950 space-y-2"><p className="font-semibold">Revisão geral da história</p><p>{project.narrative_plan.sceneReviews["0"].message}</p><p className="whitespace-pre-wrap">Original: {project.narrative_plan.sceneReviews["0"].original}</p><p className="whitespace-pre-wrap">IA: {project.narrative_plan.sceneReviews["0"].adapted}</p><button className={button} disabled={busy} onClick={()=>void resolveSceneReview("0","accept")}>Aceitar divergência</button> <button className={button} disabled={busy} onClick={()=>void resolveSceneReview("0","manual")}>Confirmar revisão manual</button></div>}
       {Object.keys(project.narrative_plan?.sceneWarnings||{}).length>0 && <p role="status" className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Cenas amarelas: sugestões de revisão editorial. A produção não é bloqueada por esses alertas.</p>}
       {project.narrative_plan?.productionPlatform==="youtube-create" && !!project.narrative_plan.missingCharacters?.length && <p className="rounded-xl border border-amber-400 bg-amber-50 p-3 text-sm text-amber-900">Personagens selecionados não utilizados: {project.narrative_plan.missingCharacters.join(", ")}.</p>}
       {sceneWorkbenchStep !== "prompt" && <nav className="flex gap-2 overflow-x-auto pb-1" aria-label="Cenas prontas para produzir">
-        {project.scenes.filter(s => (s.action.trim() && s.setting.trim()) || s.number === expandedScene).map(s =>
+        {project.scenes.map(s =>
           <button key={s.number} type="button" aria-current={expandedScene === s.number ? "step" : undefined}
             className={"shrink-0 rounded-xl border px-4 py-2 text-sm font-semibold transition-colors " +
-              (project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "border-amber-500 bg-amber-100 text-amber-950" : expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
+              (project.narrative_plan?.sceneReviews?.[String(s.number)]?.kind==="technical" ? "border-red-500 bg-red-100 text-red-950" : project.narrative_plan?.sceneReviews?.[String(s.number)] || project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "border-amber-500 bg-amber-100 text-amber-950" : expandedScene === s.number ? "border-primary bg-primary text-primary-foreground" : "border-border bg-surface hover:bg-surface-secondary")}
             onClick={() => selectWorkbenchScene(s.number)}>
-            Cena {s.number} {project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "· atenção" : storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
+            Cena {s.number} {project.narrative_plan?.sceneReviews?.[String(s.number)] ? "· revisar" : project.narrative_plan?.sceneWarnings?.[String(s.number)]?.length ? "· atenção" : storyClips[s.number] ? "· vídeo salvo" : s.action.trim() && s.setting.trim() ? "✓" : "· pendente"}
           </button>)}
       </nav>}
       {sceneWorkbenchStep !== "prompt" && <div className="rounded-2xl border border-border bg-surface-secondary/30 p-3 space-y-3">
@@ -2719,10 +2759,12 @@ export function StoriesStudio() {
           const filled = Boolean(s.setting.trim() && s.action.trim());
           const expanded = expandedScene === s.number;
           const warnings=project.narrative_plan?.sceneWarnings?.[String(s.number)]||[];
+          const review=project.narrative_plan?.sceneReviews?.[String(s.number)];
           const chosenPlatform = selectedPlatformByScene[s.number] || platform;
           const scenePromptText = scenePromptDrafts[promptKey(s.number, chosenPlatform)] || "";
           return <div key={s.number} id={"story-scene-" + s.number}
-            className={"rounded-xl border overflow-hidden "+(warnings.length?"border-amber-500 bg-amber-50":"border-border bg-surface")}>
+            className={"rounded-xl border overflow-hidden "+(review?.kind==="technical"?"border-red-500":review||warnings.length?"border-amber-500 bg-amber-50":"border-border bg-surface")}>
+            {review&&<div className="p-3 space-y-2 text-sm"><p className="font-semibold">{review.kind==="technical"?"Erro técnico — correção obrigatória":"Divergência — decisão do usuário"}</p><p>{review.message}</p>{review.original&&<p className="whitespace-pre-wrap">Original: {review.original}</p>}{review.adapted&&<p className="whitespace-pre-wrap">IA: {review.adapted}</p>}<div className="flex flex-wrap gap-2">{review.source&&<button className={button} disabled={busy} onClick={()=>void resolveSceneReview(String(s.number),"retry")}>Corrigir com IA</button>}{review.kind==="editorial"&&<button className={button} disabled={busy} onClick={()=>void resolveSceneReview(String(s.number),"accept")}>Aceitar adaptação</button>}<button className={button} disabled={busy} onClick={()=>void resolveSceneReview(String(s.number),"manual")}>Confirmar edição manual</button></div></div>}
             {warnings.length>0&&<div role="status" className="border-b border-amber-300 bg-amber-100 px-3 py-2 text-xs text-amber-950">{warnings.map((warning,index)=><p key={index}>{warning}</p>)}</div>}
             {sceneWorkbenchStep === "prompt" ? <h3 className="px-3 py-3 text-sm font-semibold">Cena {s.number} · {s.title}</h3> : <>
             <button type="button" className="w-full px-3 py-2 text-left flex items-center justify-between gap-3"
