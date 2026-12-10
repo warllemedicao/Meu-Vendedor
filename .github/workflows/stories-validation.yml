@@ -23,6 +23,7 @@ on:
       - fix/historias-retencao-e-fallback
       - feat/historias-motor-limpo
       - refactor/historias-remover-legado
+      - fix/historias-importador-direto
       - main
     paths:
       - "src/components/stories/**"
