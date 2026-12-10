@@ -1,5 +1,5 @@
 import { importNumberedScript } from "./technical/importar.ts";
-import { adaptEpisode } from "./technical/adaptar.ts";
+import { adaptEpisode, type ReviewResult } from "./technical/adaptar.ts";
 import { compileTechnicalPrompt } from "./technical/prompt.ts";
 import { validPlatform } from "./technical/regras.ts";
 import { readContinuity } from "./shared/continuidade/estado.ts";
@@ -395,8 +395,9 @@ Deno.serve(async (request) => {
         return {name:clean(c.name,100),voice:clean(c.voice,450),profile:normalizeCharacterProfile(c.profile),referenceImagePath:clean(c.referenceImagePath,1000)};
       });
       const direct=body.sourceMode==="import"?importNumberedScript(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined):null;
-      const scenes=direct??await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
-      return json({scenes,validated:true},200,origin);
+      const review:ReviewResult={issues:{},sources:{}};
+      const scenes=direct??await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"",fetch,body.reviewScenes===true?review:undefined);
+      return json({scenes,validated:Object.keys(review.issues).length===0,review},200,origin);
     }
     if (body.action === "prompt_scene" || body.action === "prompts") {
       const platform=body.platform;
