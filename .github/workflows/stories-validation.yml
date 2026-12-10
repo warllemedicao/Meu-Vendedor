@@ -26,6 +26,7 @@ on:
       - fix/historias-importador-direto
       - fix/historias-diagnostico-cenas
       - fix/historias-detalhe-divergencia
+      - fix/historias-revisao-individual
       - main
     paths:
       - "src/components/stories/**"
