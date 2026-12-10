@@ -124,6 +124,13 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
       import_speaker_unrecognized:"Não foi possível identificar um falante no elenco. Confira os nomes e selecione todos os personagens.",
       prompt_limit_or_sequence_invalid:"O prompt excede o limite de caracteres da plataforma. Divida a ação ou os diálogos em mais cenas."
     };
+    if (code === "story_source_coverage_incomplete" && typeof data === "object" && data && "coverage" in data && typeof data.coverage === "object" && data.coverage) {
+      const c=data.coverage as Record<string,unknown>;
+      const original=typeof c.original==="string"?c.original:"";
+      const adapted=typeof c.adapted==="string"?c.adapted:"";
+      const kind=c.kind==="omission"?"Trecho possivelmente omitido":c.kind==="addition"?"Trecho adicional":"Diferença de texto";
+      throw new Error(kind+" na adaptação.\nOriginal: "+(original||"(vazio)")+"\nRetornado pela IA: "+(adapted||"(vazio)")+"\nA história original está salva. Use Continuar roteiro para tentar novamente sem reescrever a história, ou revise o texto se desejar. A divergência pode ser apenas de pontuação.");
+    }
     if (sceneErrors[code]) throw new Error(detail+sceneErrors[code]+" A história original está preservada.");
     if (code === "image_paid_api_not_authorized") throw new Error("Geração de imagem bloqueada: a API do Nano Banana pode cobrar. É necessária autorização explícita da geração paga no backend.");
     if (code === "image_api_not_configured") throw new Error("A chave exclusiva do Nano Banana ainda não foi configurada no Supabase. Use o envio manual por enquanto.");
@@ -2220,7 +2227,7 @@ export function StoriesStudio() {
           {busy ? "Gerando..." : "Gerar temas com Gemini"}
         </button>
         {busy && <span className="text-sm" role="status">{progress}/{requested} temas novos</span>}
-        {error && <p role="alert" className="w-full rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="w-full rounded-xl border border-red-500 p-3 text-sm text-red-600 whitespace-pre-wrap">{error}</p>}
         {message && <p role="status" className="w-full rounded-xl border border-border p-3 text-sm">{message}</p>}
       </div>
       </div>
@@ -2498,7 +2505,7 @@ export function StoriesStudio() {
           
         </div>}
       {project.narrative_plan?.literaryStory && sceneWorkbenchStep === "roteiro" && <details className="rounded-xl border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">História original</summary><p className="mt-3 whitespace-pre-wrap text-sm">{project.narrative_plan.literaryStory}</p></details>}
-      {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600 whitespace-pre-wrap">{error}</p>}
       {message && <p role="status" className="rounded-xl border border-border p-2 text-xs">{message}</p>}
       {sceneWorkbenchStep !== "prompt" && <div className="h-1.5 overflow-hidden rounded-full bg-surface-secondary" aria-label="Progresso das cenas geradas">
         <div className="h-full rounded-full bg-primary" style={{ width: project.scenes.filter(s => s.action.trim() && s.setting.trim()).length / project.scenes.length * 100 + "%" }}/>
@@ -3106,7 +3113,7 @@ export function StoriesStudio() {
       <button className={button} disabled={currentStage === STORY_STAGES.length - 1}
         onClick={() => setStage(STORY_STAGES[Math.min(STORY_STAGES.length - 1, currentStage + 1)].key)}>Próxima etapa</button>
     </footer>}
-    {stage !== "roteiro" && error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600">{error}</p>}
+    {stage !== "roteiro" && error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600 whitespace-pre-wrap">{error}</p>}
     {stage !== "roteiro" && message && <p role="status" className="rounded-xl border border-border p-3 text-sm">{message}</p>}
   </div>;
 }
