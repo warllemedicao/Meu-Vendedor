@@ -31,9 +31,10 @@ export function createGalleryHandler(deps: GalleryDependencies) {
       if (pending.has(key)) return json(await pending.get(key));
       const now = Date.now();
       for (const [owner, times] of recent) if (now - times[times.length - 1] >= 20000) recent.delete(owner);
-      const requests = (recent.get(user) ?? []).filter(time => now - time < 20000);
-      if (requests.length >= 3) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
-      recent.set(user, [...requests, now]);
+      const bucket = `${user}:${campaign ? "campaign" : "gallery"}`;
+      const requests = (recent.get(bucket) ?? []).filter(time => now - time < 20000);
+      if (requests.length >= (campaign ? 3 : 1)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
+      recent.set(bucket, [...requests, now]);
       const task = (async () => {
         const cover = approvedPhoto(product.imageUrl);
         const [listing, affiliate] = await Promise.all([
