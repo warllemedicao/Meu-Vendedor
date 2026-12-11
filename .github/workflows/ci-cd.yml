@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - fix/ml-scroll-normal-20261203
+      - feat/shopee-pagina-comercial
   workflow_dispatch:
     inputs:
       frontend_only:
