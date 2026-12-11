@@ -90,3 +90,9 @@ Na galeria, buscas sucessivas podem avançar no índice temporário dos feeds de
 O Explorer brasileiro exige o código de validação para `validatedReport`. O relatório por período usa `conversionReport`; a comissão validada é consultada separadamente, e não é apresentada como paga. Ofertas utilizam os links retornados por `shopeeOfferV2` e não atribuem produtos a campanhas sem confirmação oficial.
 
 Fontes: [Explorer oficial brasileiro](https://open-api.affiliate.shopee.com.br/explorer/v2) e [Central de Afiliados Shopee](https://affiliate.shopee.com.br/).
+
+## Ficha de divulgação e ofertas internas
+
+A ficha passa a carregar as fotos e os dados estruturados quando o produto é selecionado. A associação exige loja e item. A análise de roteiro recebe até três arquivos e os detalhes verificados disponíveis. As referências do Flow continuam limitadas a três ao todo. Ofertas reutiliza o catálogo interno e mostra descontos confirmados pelo catálogo de afiliados.
+
+No caso dos óculos London (loja 1386775107, item 22793504264), quatro fotos de mesmo modelo foram conferidas diretamente no CDN. Elas foram registradas com a data da inspeção original como fallback exclusivo desse par de IDs. O registro documenta uma observação, sem alegar acesso automático ou atualizado à página. Para os demais anúncios, a função combina a página pública e o feed, preservando a capa quando necessário.

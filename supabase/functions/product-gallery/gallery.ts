@@ -1,4 +1,4 @@
-export interface GalleryProduct { platform: string; shopId: string; itemId: string; title: string; imageUrl: string | null }
+export interface GalleryProduct { platform: string; shopId: string; itemId: string; title: string; imageUrl: string | null; productUrl?: string | null }
 export class GalleryError extends Error {
   status: number;
   code: string;
@@ -12,38 +12,69 @@ export function approvedPhoto(value: unknown): string | null {
     const url = new URL(value as string);
     if (url.protocol !== "https:" || url.username || url.password || url.port && url.port !== "443") return null;
     if (!(url.hostname === "cf.shopee.com.br" || url.hostname === "cf.shopee.com" || /^[a-z0-9-]+\.img\.susercontent\.com$/.test(url.hostname))) return null;
-    if (!url.pathname.startsWith("/file/")) return null;
-    url.hash = ""; url.search = ""; url.pathname = url.pathname.replace(/_tn$/, "");
+    const rootCdn = /^(?:down|up)(?:-[a-z0-9]+)*\.img\.susercontent\.com$/.test(url.hostname);
+    const path = url.pathname.match(/^\/(file\/)?([a-z0-9][a-z0-9_-]{0,150}?)(?:_tn)?(?:\.(?:jpe?g|png|webp))?(?:@resize_w[0-9]{1,5}_nl(?:\.webp)?)?$/i);
+    if (!path || (!path[1] && !rootCdn)) return null;
+    url.hash = ""; url.search = "";
+    url.pathname = url.pathname.replace(/@resize_w[0-9]{1,5}_nl(?:\.webp)?$/i, "").replace(/_tn(?=\.|$)/, "");
     return url.href;
   } catch { return null; }
 }
 function parseJson(text: string): unknown {
-  return JSON.parse(text.replace(/"(itemid|itemId|shopid|shopId)"\s*:\s*(\d+)/g, '"$1":"$2"'));
+  return JSON.parse(text.replace(/"(itemid|itemId|item_id|shopid|shopId|shop_id)"\s*:\s*(\d+)/g, '"$1":"$2"'));
 }
 function normalizeTitle(s: string) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 
 /** Parse only the requested product's structured gallery, never unrelated <img> or recommendation cards. */
-export function listingPhotos(html: string, product: GalleryProduct, strict = false): string[] {
+export type ListingDetails = { name?: string; description?: string; specifications?: string[]; variations?: string[] };
+function text(value: unknown, max: number) {
+  return typeof value === "string" ? value.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+function parseListing(html: string, product: GalleryProduct, strict: boolean) {
+  const details: ListingDetails = {};
+  let candidates = 0;
   const found = new Set<string>(); let visited = 0;
   const add = (v: unknown) => {
     if (Array.isArray(v)) { v.slice(0, 20).forEach(add); return; }
     if (v && typeof v === "object") { add((v as Record<string, unknown>).url ?? (v as Record<string, unknown>).contentUrl); return; }
-    const url = approvedPhoto(v); if (url && found.size < 12) found.add(url);
+    if (typeof v === "string") candidates++;
+    const url = approvedPhoto(v);
+    if (url && found.size < 12 && ![...found].some(existing => imageIdentity(existing) === imageIdentity(url))) found.add(url);
   };
   function walk(value: unknown, depth = 0) {
     if (depth > 14 || ++visited > 10000 || !value || typeof value !== "object") return;
     if (Array.isArray(value)) { value.slice(0, 100).forEach(v => walk(v, depth + 1)); return; }
     const obj = value as Record<string, unknown>;
-    const exactItem = String(obj.itemid ?? obj.itemId ?? "") === product.itemId && String(obj.shopid ?? obj.shopId ?? "") === product.shopId;
+    const exactItem = String(obj.itemid ?? obj.itemId ?? obj.item_id ?? "") === product.itemId && String(obj.shopid ?? obj.shopId ?? obj.shop_id ?? "") === product.shopId;
     const types = Array.isArray(obj["@type"]) ? obj["@type"] : [obj["@type"]];
     // A matching title or explicit canonical identity is required for JSON-LD Product nodes.
     const canonical = typeof obj.url === "string" ? obj.url : typeof obj["@id"] === "string" ? obj["@id"] : "";
     let exactUrl = false;
     try { const url = new URL(canonical); exactUrl = sameShopeeListing(url, product); } catch { /* Missing canonical URL. */ }
     const exactTitle = typeof obj.name === "string" && normalizeTitle(obj.name) === normalizeTitle(product.title);
-    const declaredIdentity = obj.itemid !== undefined || obj.itemId !== undefined || obj.shopid !== undefined || obj.shopId !== undefined;
-    if (exactItem || types.includes("Product") && (exactUrl || !strict && !canonical && !declaredIdentity && exactTitle)) {
+    const declaredIdentity = obj.itemid !== undefined || obj.itemId !== undefined || obj.shopid !== undefined || obj.shopId !== undefined || obj.item_id !== undefined || obj.shop_id !== undefined;
+    if (exactItem || (types.includes("Product") && !declaredIdentity && (exactUrl || !strict && !canonical && exactTitle))) {
       add(obj.images); add(obj.image); add(obj.image_urls); add(obj.imageUrls);
+      if (exactItem || exactUrl) {
+        details.name ||= text(obj.name ?? obj.title, 260);
+        details.description ||= text(obj.description, 2500);
+        const properties = obj.additionalProperty ?? obj.attributes;
+        if (!details.specifications?.length && Array.isArray(properties)) {
+          details.specifications = properties.slice(0, 20).flatMap(prop => {
+            const name = text(prop?.name, 70);
+            const value = text(prop?.value, 140);
+            return name && value ? [`${name}: ${value}`] : [];
+          });
+        }
+        const variations = obj.tier_variations ?? obj.tierVariations;
+        if (!details.variations?.length && Array.isArray(variations)) {
+          details.variations = variations.slice(0, 6).flatMap(row => {
+            const name = text(row?.name, 70);
+            const options = Array.isArray(row?.options) ? row.options.slice(0, 12).map((option: unknown) => text(option, 70)).filter(Boolean) : [];
+            return name && options.length ? [`${name}: ${options.join(", ")}`] : [];
+          });
+        }
+      }
     }
     for (const [key, child] of Object.entries(obj)) {
       if (/recommend|related|suggest|similar|carousel|description|review|variation|model/i.test(key)) continue;
@@ -59,7 +90,13 @@ export function listingPhotos(html: string, product: GalleryProduct, strict = fa
       if (match) try { walk(parseJson(match[1].replace(/;$/, ""))); } catch { /* Never eval page JavaScript. */ }
     }
   }
-  return [...found];
+  return { urls: [...found], details, candidates };
+}
+export function listingPhotos(html: string, product: GalleryProduct, strict = false) {
+  return parseListing(html, product, strict).urls;
+}
+function imageIdentity(url: string) {
+  return new URL(url).pathname.replace(/^\/file\//, "/").replace(/\.(?:jpe?g|png|webp)$/i, "");
 }
 async function bounded(response: Response, limit: number): Promise<Uint8Array> {
   if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error("source_unavailable"); }
@@ -78,6 +115,10 @@ function sameShopeeListing(url: URL, product: GalleryProduct) {
 
 async function listingResponse(product: GalleryProduct, fetcher: typeof fetch, followSameItem: boolean) {
   let url = new URL(`https://shopee.com.br/product/${product.shopId}/${product.itemId}`);
+  try {
+    const original = new URL(product.productUrl ?? "");
+    if (sameShopeeListing(original, product)) { original.search = ""; original.hash = ""; url = original; }
+  } catch { /* Use the canonical address from the confirmed pair. */ }
   const signal = AbortSignal.timeout(10_000);
   for (let hop = 0; hop < 3; hop++) {
     const result = await fetcher(url.href, { headers: { Accept: "text/html", "User-Agent": "MeuVendedor/1.0 product-gallery" }, redirect: "manual", signal });
@@ -92,15 +133,15 @@ async function listingResponse(product: GalleryProduct, fetcher: typeof fetch, f
   throw new Error("too_many_listing_redirects");
 }
 
-export async function discoverPhotos(product: GalleryProduct, fetcher: typeof fetch = fetch, strict = false): Promise<{ urls: string[]; source: "listing" | "cover"; warning?: string }> {
+export async function discoverPhotos(product: GalleryProduct, fetcher: typeof fetch = fetch, strict = false): Promise<{ urls: string[]; source: "listing" | "cover"; warning?: string; details?: ListingDetails; candidates?: number }> {
   if (product.platform !== "shopee" || !/^\d{1,20}$/.test(product.shopId) || !/^\d{1,20}$/.test(product.itemId)) throw new GalleryError(422, "unsupported_source", "A busca de fotos está disponível para anúncios Shopee do seu catálogo.");
   const cover = approvedPhoto(product.imageUrl);
   const fallback = { urls: cover ? [cover] : [], source: "cover" as const, warning: "Neste acesso ao anúncio, só conseguimos importar a foto principal. O anúncio pode ter outras fotos: abra-o na Shopee, salve as imagens desejadas e use Analisar fotos do dispositivo." };
   try {
     const response = await listingResponse(product, fetcher, strict);
     const html = new TextDecoder().decode(await bounded(response, 3 * 1024 * 1024));
-    const urls = listingPhotos(html, product, strict);
-    return urls.length ? { urls, source: "listing" } : fallback;
+    const listing = parseListing(html, product, strict);
+    return listing.urls.length ? { ...listing, source: "listing" } : { ...fallback, details: listing.details, candidates: listing.candidates };
   } catch { return fallback; }
 }
 export async function readPhoto(url: string, fetcher: typeof fetch = fetch) {
