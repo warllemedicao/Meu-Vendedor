@@ -18,13 +18,13 @@ const periodChoices = [["today", "Hoje"], ["week", "Últimos 7 dias"], ["month",
 export function ShopeeWorkspace({ connected, signedIn }: { connected: boolean; signedIn: boolean }) {
   const [tab, setTab] = useState<(typeof tabs)[number]>("Produtos");
   return <section className="space-y-4" aria-label="Shopee">
-    <header className="rounded-lg border border-border bg-surface px-3 pt-3">
+    <header className="rounded-lg border border-[#EE4D2D]/50 bg-surface px-3 pt-3">
       <div className="inline-flex rounded-md bg-white px-2 py-1">
-        <Image unoptimized src="/products/shopee/logo.svg" alt="Shopee Afiliados" width={166} height={32} className="h-8 w-auto max-w-44" />
+        <Image unoptimized src="/products/shopee/commercial-logo.svg" alt="Shopee" width={140} height={40} className="h-8 w-auto max-w-44" />
       </div>
       <nav aria-label="Seções da Shopee" className="mt-2 flex gap-2 border-t border-border">
         {tabs.map(item => <button type="button" key={item} aria-current={item === tab ? "page" : undefined}
-          onClick={() => setTab(item)} className={`flex-1 border-b-2 px-2 py-3 text-center text-sm sm:flex-none sm:px-5 ${item === tab ? "border-[#EE4D2D] font-semibold text-[#b93620] dark:text-[#ff927b]" : "border-transparent text-muted"}`}>{item}</button>)}
+          onClick={() => setTab(item)} className={`flex-1 border-b-2 px-2 py-3 text-center text-sm sm:flex-none sm:px-5 ${item === tab ? "border-[#EE4D2D] bg-[#EE4D2D]/10 font-semibold text-[#b93620] dark:text-[#ff927b]" : "border-transparent text-muted"}`}>{item}</button>)}
       </nav>
     </header>
     <div hidden={tab !== "Produtos"}>
