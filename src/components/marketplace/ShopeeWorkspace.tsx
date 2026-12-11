@@ -4,16 +4,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { marketplaceAction } from "@/lib/marketplace";
-import type { ShopeeOffer, ShopeePerformanceReport } from "@/types/marketplace";
+import type { ShopeePerformanceReport } from "@/types/marketplace";
 import { ProductCatalog } from "./ProductCatalog";
 import { PublicProductCatalog } from "./PublicProductCatalog";
 
 const tabs = ["Produtos", "Ofertas", "Performance"] as const;
 const control = "rounded-md border border-border bg-surface px-3 py-2 text-sm";
 const action = "rounded-md bg-[#b93620] px-3 py-2 text-sm font-medium text-white disabled:opacity-50";
-const percentage = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const date = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short" });
 const isoDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 const periodChoices = [["today", "Hoje"], ["week", "Últimos 7 dias"], ["month", "Últimos 30 dias"], ["custom", "Período personalizado"]];
 
@@ -34,65 +32,8 @@ export function ShopeeWorkspace({ connected, signedIn }: { connected: boolean; s
     </div>
     {tab !== "Produtos" && (!connected
       ? <p className="text-sm text-muted">{signedIn ? "Conecte sua conta Shopee para consultar esta seção." : "Entre para consultar sua conta Shopee."} <Link href={signedIn ? "/contas" : "/entrar"} className="underline">{signedIn ? "Conta e conexões" : "Entrar"}</Link></p>
-      : tab === "Ofertas" ? <ShopeeOffers /> : <Performance />)}
+      : tab === "Ofertas" ? <ProductCatalog shopeeStyle promotional /> : <Performance />)}
   </section>;
-}
-
-function ShopeeOffers() {
-  const [state, setState] = useState({ offers: [] as ShopeeOffer[], page: 0, more: true, error: "", loading: true });
-  const active = useRef(false);
-  const pending = useRef<Promise<{ offers: ShopeeOffer[]; hasNextPage: boolean }> | null>(null);
-  async function load(page: number) {
-    if (page !== 1 && pending.current) return;
-    const request = pending.current ?? marketplaceAction("shopee_offers", { page });
-    pending.current = request;
-    try {
-      const next = await request;
-      if (!active.current) return;
-      setState(old => ({
-        offers: [...new Map([...(page === 1 ? [] : old.offers), ...next.offers].map(offer => [offer.link, offer])).values()],
-        page, more: next.hasNextPage, error: "", loading: false,
-      }));
-    } catch (error) {
-      if (active.current) setState(old => ({ ...old, loading: false, error: error instanceof Error ? error.message : "Não foi possível carregar as ofertas." }));
-    } finally { if (pending.current === request) pending.current = null; }
-  }
-  useEffect(() => {
-    active.current = true;
-    void load(1);
-    return () => { active.current = false; };
-  }, []);
-  const [copyNotice, setCopyNotice] = useState("");
-  return <div className="space-y-3">
-    {state.error && <p role="alert" className="text-sm text-danger">{state.error}</p>}
-    <ul className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4">
-      {state.offers.map(offer => <li key={offer.link} className="overflow-hidden rounded-lg border border-border bg-surface">
-        {offer.image && <Image unoptimized loading="lazy" src={offer.image} width={300} height={150} alt="" className="aspect-[2/1] w-full object-contain" />}
-        <div className="space-y-2 p-3">
-          <h3 className="text-sm font-semibold">{offer.name}</h3>
-          {offer.rate !== null && <p className="text-sm text-[#b93620] dark:text-[#ff927b]">{percentage.format(offer.rate)} de comissão</p>}
-          {(offer.start || offer.end) && <p className="text-xs text-muted">
-            {offer.start ? `De ${date.format(offer.start * 1_000)}` : ""}{offer.end ? ` até ${date.format(offer.end * 1_000)}` : ""}
-          </p>}
-          <div className="flex flex-wrap items-center gap-2">
-            <a href={offer.link} target="_blank" rel="noopener noreferrer" className={action}>Ver oferta</a>
-            <button type="button" className="text-xs underline" onClick={async () => {
-              try { await navigator.clipboard.writeText(offer.link); setCopyNotice("Link de divulgação copiado."); }
-              catch { setCopyNotice("Abra a oferta para acessar o link."); }
-            }}>Copiar link</button>
-          </div>
-        </div>
-      </li>)}
-    </ul>
-    {!state.loading && !state.error && !state.offers.length && <p className="text-sm text-muted">Nenhuma oferta retornada nesta consulta.</p>}
-    {state.loading ? <p role="status" className="text-sm">Carregando ofertas…</p> : (state.more || state.error) &&
-      <button type="button" className={control} onClick={() => {
-        if (pending.current) return;
-        setState(old => ({ ...old, loading: true }));
-        void load(state.page + 1);
-      }}>{state.error ? "Tentar novamente" : "Carregar mais ofertas"}</button>}
-    {copyNotice && <p role="status" className="text-sm">{copyNotice}</p>}
-  </div>;
 }
 
 function todayAndPrevious(days = 1) {

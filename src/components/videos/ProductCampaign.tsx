@@ -10,7 +10,7 @@ import { analyzeProductCampaign, type CampaignAnalysis } from "@/lib/campaign-ai
 import { PublicationComposer } from "./PublicationComposer";
 import { AutoResizePrompt } from "./AutoResizePrompt";
 import { CampaignPlatformIcon } from "./CampaignPlatformIcon";
-import { loadCampaignGallery, type CampaignGalleryPhoto } from "@/lib/product-campaign-gallery";
+import { loadCampaignGallery, type CampaignGalleryPhoto, type ProductGallery } from "@/lib/product-campaign-gallery";
 import { selectProductPhotos } from "@/lib/product-campaign-photos";
 import { ManualChatGPTPrompt } from "./ManualChatGPTPrompt";
 import { useManualPromptDraft } from "@/hooks/useManualPromptDraft";
@@ -20,13 +20,13 @@ import { virtualPresenters, presenterIdentityPrompt, type PresenterId } from "@/
 const field = "mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm";
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
 const steps = ["Produto e roteiro", "Criar vídeo", "Narração e aprovação", "Compartilhar"];
-type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; launchRequest?: number };
+type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; managedGallery?: ProductGallery | null; launchRequest?: number };
 type Media = { blob: Blob; filename: string; id: string };
 export function ProductCampaign(props: CampaignProps) {
   const { user } = useAuth();
   return <CampaignEditor key={`${user?.id ?? "guest"}-${props.product.id}`} {...props} />;
 }
-function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0 }: CampaignProps) {
+function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0, managedGallery }: CampaignProps) {
   const { user } = useAuth(); const manualPrompt = useManualPromptDraft(user?.id, "campaign:" + product.platform + ":" + product.id); const dialog = useRef<HTMLDialogElement>(null);
   const compact = product.platform === "Shopee";
   const hasCatalogPhoto = Boolean(product.owned && product.imageUrl);
@@ -38,7 +38,8 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
   const setSpeech = (value: string) => setSpeechEdit({ source: initialSpeech, value });
   const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photo, setPhoto] = useState<File>();
   const [additionalPhotos, setAdditionalPhotos] = useState<File[]>([]);
-  const [gallery, setGallery] = useState<CampaignGalleryPhoto[]>([]);
+  const [localGallery, setGallery] = useState<CampaignGalleryPhoto[]>([]);
+  const gallery = managedGallery?.photos ?? localGallery;
   const [excludedPhotos, setExcludedPhotos] = useState<string[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
   const galleryRequest = useRef<AbortController | null>(null);
@@ -65,14 +66,14 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
   useEffect(() => { if (!initialAffiliateUrl && !launchRequest) return; const frame = requestAnimationFrame(() => { if (!dialog.current?.open) dialog.current?.showModal(); }); return () => cancelAnimationFrame(frame); }, [initialAffiliateUrl, launchRequest]);
   useEffect(() => () => galleryRequest.current?.abort(), []);
   async function findGallery() {
-    if (!compact || !product.owned || !user) return;
+    if (!compact || !product.owned || !user || managedGallery !== undefined) return;
     if (galleryRequest.current && !galleryRequest.current.signal.aborted) return;
     const request = new AbortController();
     galleryRequest.current = request;
     setGalleryLoading(true);
     try {
-      const photos = await loadCampaignGallery(product.id, user.id, request.signal);
-      if (!request.signal.aborted) setGallery(photos);
+      const result = await loadCampaignGallery(product.id, user.id, request.signal);
+      if (!request.signal.aborted) setGallery(result.photos);
     } catch { /* References are optional; the catalog image remains available. */ }
     finally { if (!request.signal.aborted) setGalleryLoading(false); }
   }
@@ -140,7 +141,14 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   }
   async function analyze() {
     if (!user || busy) return; setBusy(true); setError(""); setNotice("");
-    try { const value = await analyzeProductCampaign(product, user.id, notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: selectedGalleryPhotos.map(item => item.path) }); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+    try {
+      const details = managedGallery?.details;
+      const verifiedContext = [
+        notes, product.price ? `Preço informado pelo catálogo: ${product.price}` : "",
+        details?.description, ...(details?.specifications ?? []), ...(details?.variations ?? []),
+      ].filter(Boolean).join("\n").slice(0, 1500);
+      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024).slice(0, 2);
+      const value = await analyzeProductCampaign(product, user.id, compact ? verifiedContext : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }
@@ -163,7 +171,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
           <label className="block text-sm">Seu link de divulgação<input type="url" value={affiliateUrl} onChange={e => setLinkEdit({ source: initialAffiliateUrl, value: e.target.value })} placeholder="Gere seu link no botão abaixo ou cole seu link HTTPS" className={field} /></label>
           {product.owned && product.platform === "Shopee" && (!compact || !affiliateUrlValid(affiliateUrl)) && <button type="button" disabled={busy || !user} onClick={() => void generateLink()} className={`${button} w-full border-primary text-primary`}>{busy ? "Aguarde…" : "Gerar meu link de divulgação"}</button>}
           {compact ? <>
-            {galleryLoading && <p role="status" className="text-xs text-muted">Buscando fotos do anúncio…</p>}
+            {(galleryLoading || managedGallery === null) && <p role="status" className="text-xs text-muted">Buscando fotos do anúncio…</p>}
             {gallery.some(item => !item.primary) && <fieldset className="flex flex-wrap gap-2">
               <legend className="mb-2 text-sm">Fotos do anúncio</legend>
               {gallery.filter(item => !item.primary).map((item, index) =>

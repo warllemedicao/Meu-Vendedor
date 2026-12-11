@@ -111,6 +111,16 @@ export function validateBrowseQuery(body: Record<string, unknown>): ShopeeBrowse
 export const BROWSE_QUERY = `query Browse($page:Int,$limit:Int,$keyword:String,$sortType:Int){productOfferV2(keyword:$keyword,sortType:$sortType,page:$page,limit:$limit){nodes{itemId shopId productName shopName productLink imageUrl price priceMin priceMax commissionRate commission sales ratingStar priceDiscountRate periodEndTime}pageInfo{hasNextPage}}}`;
 export async function fetchShopeePage(credentials: ShopeeCredentials, query: ShopeeBrowseQuery, fetcher: typeof fetch = fetch) {
   const checked = validateBrowseQuery({ ...query });
+  const exact = shopeeListingIdentity(checked.keyword);
+  if (exact) {
+    if (checked.page !== 1) return { products: [], hasNextPage: false, searchFallback: false, page: checked.page };
+    const exactQuery = BROWSE_QUERY.replace("$keyword:String,", "").replace("keyword:$keyword", `shopId:${exact.shop},itemId:${exact.item}`);
+    const data = await shopeeRequest(credentials, exactQuery, { page: 1, limit: 20, sortType: 2 }, fetcher);
+    const result = data.productOfferV2 as { nodes?: unknown[] } | undefined;
+    if (!Array.isArray(result?.nodes)) throw new IntegrationError("invalid_response", "A Shopee não retornou o anúncio.");
+    const products = result.nodes.map(normalizeProduct).filter(row => row.shop_id === exact.shop && row.item_id === exact.item).slice(0, 1);
+    return { products, hasNextPage: false, searchFallback: false, page: 1 };
+  }
   const variables = { page: checked.page, limit: 20, keyword: checked.keyword, sortType: checked.sort === "price" ? 4 : checked.sort === "commission" ? 5 : 2 };
   let data: Record<string, unknown>; let searchFallback = Boolean(checked.fallback && checked.keyword);
   try { data = await shopeeRequest(credentials, BROWSE_QUERY, searchFallback ? { ...variables, keyword: "" } : variables, fetcher); }
@@ -179,4 +189,15 @@ async function readProductPage(
     throw new IntegrationError("invalid_response", "A lista de ofertas recebida é inválida.");
   }
   return { nodes: connection.nodes, pageInfo: connection.pageInfo as { hasNextPage: boolean; limit?: number } };
+}
+
+function shopeeListingIdentity(value: string) {
+  if (!value.startsWith("https://")) return null;
+  try {
+    const url = new URL(value);
+    if (!["shopee.com.br", "www.shopee.com.br"].includes(url.hostname) || url.username || url.password || url.port) return null;
+    const ids = url.pathname.match(/^\/product\/(\d{1,20})\/(\d{1,20})\/?$/) ?? url.pathname.match(/-i\.(\d{1,20})\.(\d{1,20})\/?$/);
+    if (!ids || ids.slice(1).some(id => !/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > BigInt("9223372036854775807"))) return null;
+    return { shop: ids[1], item: ids[2] };
+  } catch { return null; }
 }

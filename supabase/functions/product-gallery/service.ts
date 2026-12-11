@@ -1,3 +1,4 @@
+import { observedListingPhotos } from "./observed-listings.ts";
 import { approvedPhoto, discoverPhotos, GalleryError, readPhoto, type GalleryProduct } from "./gallery.ts";
 
 export interface GalleryDependencies {
@@ -9,7 +10,7 @@ export interface GalleryDependencies {
 }
 const allowedOrigins = new Set(["https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev", "http://localhost:3000", "http://localhost:4173"]);
 export function createGalleryHandler(deps: GalleryDependencies) {
-  const pending = new Map<string, Promise<unknown>>(); const recent = new Map<string, number>();
+  const pending = new Map<string, Promise<unknown>>(); const recent = new Map<string, number[]>();
   return async (req: Request) => {
     const origin = req.headers.get("origin");
     const headers = { "Access-Control-Allow-Origin": origin && allowedOrigins.has(origin) ? origin : "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev", "Access-Control-Allow-Headers": "authorization,apikey,content-type,x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS", "Cache-Control": "no-store", Vary: "Origin" };
@@ -28,35 +29,52 @@ export function createGalleryHandler(deps: GalleryDependencies) {
       const campaign = body?.purpose === "campaign";
       const key = `${user}:${id}:${campaign ? "campaign" : "gallery"}`;
       if (pending.has(key)) return json(await pending.get(key));
-      const now = Date.now(); for (const [owner, time] of recent) if (now - time > 60000) recent.delete(owner);
-      if (now - (recent.get(user) ?? 0) < 20000) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
-      recent.set(user, now);
+      const now = Date.now();
+      for (const [owner, times] of recent) if (now - times[times.length - 1] >= 20000) recent.delete(owner);
+      const bucket = `${user}:${campaign ? "campaign" : "gallery"}`;
+      const requests = (recent.get(bucket) ?? []).filter(time => now - time < 20000);
+      if (requests.length >= (campaign ? 3 : 1)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
+      recent.set(bucket, [...requests, now]);
       const task = (async () => {
         const cover = approvedPhoto(product.imageUrl);
-        const affiliate = campaign && product.platform === "shopee" && deps.affiliatePhotos
-          ? await deps.affiliatePhotos(user, id, product).catch(() => []) : [];
-        const hasFeedSupplement = affiliate.some(url => url !== cover);
-        const gallery = hasFeedSupplement
-          ? { urls: affiliate, source: "affiliate-feed", warning: undefined }
-          : await discoverPhotos(product, deps.fetcher, campaign);
-        const urls = campaign ? [...new Set([...(cover ? [cover] : []), ...gallery.urls])] : gallery.urls;
-        const photos: { path: string; primary?: boolean }[] = [];
+        const [listing, affiliate] = await Promise.all([
+          discoverPhotos(product, deps.fetcher, campaign),
+          campaign && product.platform === "shopee" && deps.affiliatePhotos
+            ? deps.affiliatePhotos(user, id, product).catch(() => []) : Promise.resolve([]),
+        ]);
+        const observed = campaign && listing.source === "cover" ? observedListingPhotos(product.shopId, product.itemId) : undefined;
+        const urls = campaign ? [...new Set([...(cover ? [cover] : []), ...listing.urls, ...(observed?.urls ?? []), ...affiliate])] : listing.urls;
+        const photos: { path: string; primary?: boolean; bytes?: number; source?: string }[] = [];
         const hashes = new Set<string>();
-        let bytesTotal = 0, failed = 0; const deadline = Date.now() + 35000;
-        for (const url of urls.slice(0, campaign ? 6 : 12)) {
-          if (Date.now() > deadline) { failed += gallery.urls.length - photos.length; break; }
-          const primary = url === cover || !cover && photos.length === 0;
-          try {
-            const image = await readPhoto(url, deps.fetcher); if (hashes.has(image.hash)) continue;
-            if (campaign && !primary && image.bytes.length > 2 * 1024 * 1024) continue;
-            bytesTotal += image.bytes.length; if (bytesTotal > 40 * 1024 * 1024) { failed++; break; }
+        let bytesTotal = 0, failed = 0, approved = 0;
+        const deadline = Date.now() + 30_000;
+        const sources = new Set<string>();
+        for (let cursor = 0; cursor < Math.min(urls.length, 12) && Date.now() < deadline; cursor += 3) {
+          const batch = urls.slice(cursor, cursor + 3);
+          const images = await Promise.allSettled(batch.map(url => readPhoto(url, deps.fetcher)));
+          for (const [index, result] of images.entries()) {
+            if (result.status === "rejected") { failed++; continue; }
+            approved++;
+            const image = result.value;
+            if (hashes.has(image.hash)) continue;
+            if (bytesTotal + image.bytes.length > 30 * 1024 * 1024) { failed++; continue; }
+            const url = batch[index];
+            const primary = url === cover || photos.length === 0;
+            const source = url === cover ? "catalog" : listing.urls.includes(url) ? "listing" : observed?.urls.includes(url) ? "observed-listing" : "affiliate-feed";
             const path = `${user}/inputs/gallery-${id}-${image.hash}.${image.ext}`;
-            await deps.store(path, image.bytes, image.mime); hashes.add(image.hash); photos.push(campaign ? { path, primary } : { path });
-            if (campaign && photos.length === (cover && !photos.some(photo => photo.primary) ? 2 : 3)) break;
-          } catch { failed++; }
+            try {
+              await deps.store(path, image.bytes, image.mime);
+              hashes.add(image.hash); bytesTotal += image.bytes.length; sources.add(source);
+              photos.push(campaign ? { path, primary, bytes: image.bytes.length, source } : { path });
+            } catch { failed++; }
+          }
         }
         if (!photos.length) throw new GalleryError(422, "gallery_unavailable", "Não foi possível carregar fotos deste anúncio. Selecione as fotos salvas no seu dispositivo para analisar.");
-        return { photos, source: gallery.source, listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: gallery.warning, failed };
+        const source = sources.has("listing") ? "listing" : sources.has("observed-listing") ? "observed-listing" : sources.has("affiliate-feed") ? "affiliate-feed" : "cover";
+        const counts = { listingCandidates: listing.candidates ?? 0, listingUrls: listing.source === "listing" ? listing.urls.length : 0,
+          feedUrls: affiliate.length, validatedFiles: approved, stored: photos.length };
+        if (campaign) console.info(JSON.stringify({ event: "shopee_listing_gallery", shopId: product.shopId, itemId: product.itemId, source, ...counts }));
+        return { photos, source, details: listing.details, counts, observedAt: observed?.observedAt, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
       })();
       pending.set(key, task);
       try { return json(await task); } finally { pending.delete(key); }

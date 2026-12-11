@@ -23,9 +23,9 @@ Deno.serve(createGalleryHandler({
   },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {
-    const { data, error } = await admin.from("mv_products").select("platform_id,shop_id,item_id,title,image_url").eq("user_id", owner).eq("id", id).maybeSingle();
+    const { data, error } = await admin.from("mv_products").select("platform_id,shop_id,item_id,title,image_url,product_url").eq("user_id", owner).eq("id", id).maybeSingle();
     if (error) throw error;
-    return data ? { platform: data.platform_id, shopId: data.shop_id, itemId: data.item_id, title: data.title, imageUrl: data.image_url } : null;
+    return data ? { platform: data.platform_id, shopId: data.shop_id, itemId: data.item_id, title: data.title, imageUrl: data.image_url, productUrl: data.product_url } : null;
   },
   store: async (path, bytes, mime) => {
     const { data: existing } = await storage.download(path);
