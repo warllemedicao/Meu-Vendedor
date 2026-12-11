@@ -2,7 +2,7 @@
 import Image from "next/image";
 import { Clapperboard, Copy, Download, ExternalLink, Sparkles, PlayCircle } from "lucide-react";
 import { buildGeneratorPrompts, GENERATOR_LINKS, YOUTUBE_PROMPT_LIMIT, type CampaignGenerator } from "@/lib/campaign-generator-prompts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { marketplaceAction } from "@/lib/marketplace";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { affiliateUrlValid, campaignPrompt, productHashtags, storePublicationDraft, type CampaignProduct } from "@/lib/product-campaign";
@@ -20,13 +20,13 @@ import { virtualPresenters, presenterIdentityPrompt, type PresenterId } from "@/
 const field = "mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm";
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
 const steps = ["Produto e roteiro", "Criar vídeo", "Narração e aprovação", "Compartilhar"];
-type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; managedGallery?: ProductGallery | null; launchRequest?: number };
+type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; managedGallery?: ProductGallery | null; launchRequest?: number; onClose?: () => void; productCard?: (controls: { generateLink: () => Promise<void>; busy: boolean; affiliateUrl: string }) => ReactNode };
 type Media = { blob: Blob; filename: string; id: string };
 export function ProductCampaign(props: CampaignProps) {
   const { user } = useAuth();
   return <CampaignEditor key={`${user?.id ?? "guest"}-${props.product.id}`} {...props} />;
 }
-function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0, managedGallery }: CampaignProps) {
+function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0, managedGallery, onClose, productCard }: CampaignProps) {
   const { user } = useAuth(); const manualPrompt = useManualPromptDraft(user?.id, "campaign:" + product.platform + ":" + product.id); const dialog = useRef<HTMLDialogElement>(null);
   const compact = product.platform === "Shopee";
   const hasCatalogPhoto = Boolean(product.owned && product.imageUrl);
@@ -140,7 +140,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
     finally { setBusy(false); }
   }
   async function analyze() {
-    if (!user || busy) return; setBusy(true); setError(""); setNotice("");
+    if (!user || busy || managedGallery === null || galleryLoading) return; setBusy(true); setError(""); setNotice("");
     try {
       const details = managedGallery?.details;
       const verifiedContext = [
@@ -162,14 +162,14 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   }
   return <>
     {!hideLauncher && (compact ? <button type="button" onClick={() => dialog.current?.showModal()} className="mt-4 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white">Criar divulgação</button> : <section className="mt-5 rounded-xl border border-border bg-surface p-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-semibold">Seu vídeo de divulgação</h2><p className="mt-1 text-sm text-muted">Foto, roteiro, narrador e publicação em quatro etapas.</p></div><button type="button" onClick={() => dialog.current?.showModal()} className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white">Criar vídeo ou imagem para divulgar</button></div></section>)}
-    <dialog ref={dialog} onToggle={event => { if (event.newState === "open") void findGallery(); }} onCancel={event => { if (busy) event.preventDefault(); }} aria-labelledby="campaign-title" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-6xl overflow-y-auto rounded-2xl border border-border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-black/60">
+    <dialog ref={dialog} onClose={onClose} onToggle={event => { if (event.newState === "open") void findGallery(); }} onCancel={event => { if (busy) event.preventDefault(); }} aria-labelledby="campaign-title" className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_1rem)] max-w-6xl overflow-y-auto rounded-2xl border border-border bg-surface p-0 text-foreground shadow-2xl backdrop:bg-black/60">
       <header className="sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-border bg-surface p-4"><div className="min-w-0"><h2 id="campaign-title" className="font-semibold">Criar divulgação</h2><p className="mt-1 truncate text-xs text-muted">{product.title}</p></div><button type="button" disabled={busy} onClick={() => dialog.current?.close()} className={button} aria-label="Fechar criação de divulgação">Fechar</button></header>
       <div className="p-4 sm:p-6"><ol aria-label="Etapas da divulgação" className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4">{steps.map((label, index) => <li key={label} aria-current={step === index ? "step" : undefined} className={`rounded-xl px-3 py-3 text-xs ${step === index ? "bg-primary text-white" : "bg-background text-muted"}`}>{index + 1}. {generator === "google-flow" && index === 2 ? "Acompanhar vídeo" : label}</li>)}</ol>
         <div hidden={step !== 0}><fieldset disabled={busy} className="min-w-0 space-y-4">
           {!compact && <h3 className="text-lg font-semibold">1. Produto e fala do anúncio</h3>}
-          {product.imageUrl && <div className="rounded-xl bg-white p-3"><Image unoptimized width={240} height={160} src={product.imageUrl} alt={product.title} className="mx-auto h-40 max-w-full object-contain" /></div>}
+          {productCard ? productCard({generateLink,busy,affiliateUrl}) : product.imageUrl && <div className="rounded-xl bg-white p-3"><Image unoptimized width={240} height={160} src={product.imageUrl} alt={product.title} className="mx-auto h-40 max-w-full object-contain" /></div>}
           <label className="block text-sm">Seu link de divulgação<input type="url" value={affiliateUrl} onChange={e => setLinkEdit({ source: initialAffiliateUrl, value: e.target.value })} placeholder="Gere seu link no botão abaixo ou cole seu link HTTPS" className={field} /></label>
-          {product.owned && product.platform === "Shopee" && (!compact || !affiliateUrlValid(affiliateUrl)) && <button type="button" disabled={busy || !user} onClick={() => void generateLink()} className={`${button} w-full border-primary text-primary`}>{busy ? "Aguarde…" : "Gerar meu link de divulgação"}</button>}
+          {!productCard && product.owned && product.platform === "Shopee" && (!compact || !affiliateUrlValid(affiliateUrl)) && <button type="button" disabled={busy || !user} onClick={() => void generateLink()} className={`${button} w-full border-primary text-primary`}>{busy ? "Aguarde…" : "Gerar meu link de divulgação"}</button>}
           {compact ? <>
             {(galleryLoading || managedGallery === null) && <p role="status" className="text-xs text-muted">Buscando fotos do anúncio…</p>}
             {gallery.some(item => !item.primary) && <fieldset className="flex flex-wrap gap-2">
