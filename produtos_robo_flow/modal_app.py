@@ -3,7 +3,9 @@
 Deploy only after configuring the private Modal secret and an HTTPS origin.
 No browser credentials, cookies or control tokens are stored in source control.
 """
+import asyncio
 import os
+import socket
 from pathlib import Path
 import modal
 
@@ -21,6 +23,25 @@ image = (
 profile_volume = modal.Volume.from_name("mv-private-browser-profile", create_if_missing=True)
 
 
+async def wait_for_display(process, path="/tmp/.X11-unix/X99", timeout=10):
+    """Wait for the local X server before accepting Chrome startup requests."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        if process.poll() is not None:
+            raise RuntimeError("display_process_exited")
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.settimeout(0.2)
+                client.connect(path)
+            print("mv_display_ready", flush=True)
+            return
+        except OSError:
+            if loop.time() >= deadline:
+                raise RuntimeError("display_start_timeout") from None
+            await asyncio.sleep(0.1)
+
+
 @app.function(
     image=image,
     secrets=[modal.Secret.from_name("mv-private-browser-control")],
@@ -28,7 +49,7 @@ profile_volume = modal.Volume.from_name("mv-private-browser-profile", create_if_
     timeout=3600,
     min_containers=0,
     max_containers=1,
-    scaledown_window=120,
+    scaledown_window=300,
 )
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
@@ -61,9 +82,12 @@ def browser_gateway():
         ]
         processes = []
         try:
-            for command in commands:
-                processes.append(subprocess.Popen(command, stdout=subprocess.DEVNULL,
-                                                  stderr=subprocess.DEVNULL))
+            for index, command in enumerate(commands):
+                process = subprocess.Popen(command, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL)
+                processes.append(process)
+                if index == 0:
+                    await wait_for_display(process)
             async with browser_service.lifespan(browser_service.app):
                 yield
         finally:
