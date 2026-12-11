@@ -86,7 +86,6 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
 }) {
   const [phase, setPhase] = useState<"idle" | "starting" | "ready" | "preparing" | "monitoring" | "downloading" | "completed" | "failed" | "closing">("idle");
   const [error, setError] = useState("");
-  const [preparation, setPreparation] = useState("");
   const [robotEvents, setRobotEvents] = useState<string[]>([]);
   const [flowNotices, setFlowNotices] = useState<NonNullable<BrowserResult["notice"]>[]>([]);
   const [autoStopped, setAutoStopped] = useState(false);
@@ -259,7 +258,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     setStopPending(false);
     autoStopping.current = false; generationConfirmed.current = false; downloadStarted.current = false;
     setAutoStopped(false);
-    setError(""); setRobotEvents([]); setFlowNotices([]); setPreparation("Preparando imagens"); setPercent(3); setPhase("preparing");
+    setError(""); setRobotEvents([]); setFlowNotices([]); setPercent(3); setPhase("preparing");
     try {
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
       if (!prompt.trim() || prompt.length > 12000)
@@ -268,10 +267,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
       if (abort.signal.aborted) return;
-      setPercent(12); setPreparation("Preparando o ambiente");
+      setPercent(12);
       await verifyEditor(abort.signal);
       if (abort.signal.aborted || generation.current !== current) return;
-      setPreparation("Enviando referências e preparando o vídeo");
       const staged = await call("stage", {
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
@@ -418,32 +416,17 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     {!trackingView && processing && <button type="button" onClick={onNext} className={`${button} w-full border-primary font-semibold text-primary`}>Próximo · Acompanhar vídeo</button>}
     {trackingView && processing && <div className="flex flex-col items-center gap-2">
       {video ? <video src={video} controls playsInline preload="metadata" className="aspect-[9/16] w-28 rounded-lg bg-black object-contain" /> :
-        <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-surface p-5 shadow-sm sm:p-6">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-widest text-muted">Google Flow</span>
-            <span className="flex items-center gap-2 text-xs font-medium text-primary"><span className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse" /> Em produção</span>
-          </div>
-          <div className="relative mx-auto my-6 grid h-36 w-36 place-items-center">
-            <svg viewBox="0 0 128 128" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
-              <circle cx="64" cy="64" r="56" fill="none" stroke="currentColor" strokeWidth="7" className="text-primary opacity-10" />
-              <circle cx="64" cy="64" r="56" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" strokeDasharray="351.86" strokeDashoffset={351.86 * (1 - percent / 100)} className="text-primary motion-safe:transition-all motion-safe:duration-700" />
-            </svg>
-            <div role="progressbar" aria-label="Progresso estimado da produção" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="text-center">
-              <div className="text-4xl font-semibold tabular-nums tracking-tight">{percent}<span className="text-xl text-muted">%</span></div>
-              <div className="mt-1 text-[11px] text-muted">Estimado</div>
+        <div className="flex flex-col items-center gap-2 py-2">
+          <div className="relative isolate aspect-[9/16] w-28" role="progressbar" aria-label="Progresso estimado da produção" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+            <div aria-hidden="true" className="absolute inset-0 -z-10 translate-x-2 rotate-3 rounded-xl bg-slate-500/20 blur-[2px]" />
+            <div aria-hidden="true" className="absolute inset-0 -z-10 -translate-x-2 -rotate-3 rounded-xl bg-indigo-500/15 blur-[2px]" />
+            <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-xl bg-slate-800 shadow-md">
+              <div className="absolute -inset-6 scale-110 blur-xl motion-safe:animate-pulse" style={{ background: "radial-gradient(ellipse at 28% 24%, #8396b7 0%, transparent 46%), radial-gradient(ellipse at 75% 72%, #695f88 0%, transparent 55%), linear-gradient(155deg, #303d50, #151d2c)" }} />
+              <div className="absolute -inset-4 blur-lg motion-safe:animate-pulse" style={{ background: "radial-gradient(ellipse at 58% 38%, rgba(226,232,240,.32), transparent 38%), radial-gradient(ellipse at 37% 83%, rgba(80,113,135,.48), transparent 45%)", animationDelay: "900ms", animationDuration: "3.5s" }} />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/5" />
             </div>
           </div>
-          <p role="status" className="text-center text-sm font-semibold">{phase === "preparing" ? preparation : phase === "downloading" ? "Finalizando e recebendo o vídeo" : "Gerando seu vídeo"}</p>
-          <div className="mt-5 grid grid-cols-3 gap-2" aria-hidden="true">
-            {["Preparação", "Geração", "Entrega"].map((label, index) => {
-              const current = phase === "preparing" ? 0 : phase === "monitoring" ? 1 : 2;
-              return <div key={label} className="space-y-2 text-center">
-                <div className={`h-1.5 rounded-full ${index <= current ? "bg-primary" : "bg-primary/10"}`} />
-                <span className={`text-[11px] ${index === current ? "font-semibold text-primary" : "text-muted"}`}>{label}</span>
-              </div>;
-            })}
-          </div>
-          <p className="mt-4 text-center text-xs text-muted">O navegador pode permanecer oculto.</p>
+          <p role="status" className="text-xs text-muted">{phase === "preparing" ? "Preparando vídeo…" : phase === "downloading" ? "Finalizando…" : "Gerando vídeo…"}</p>
         </div>}
       {phase === "completed" ? <div className="w-full max-w-lg space-y-3 text-sm">
         <div className="space-y-1 rounded-lg border border-border p-3">

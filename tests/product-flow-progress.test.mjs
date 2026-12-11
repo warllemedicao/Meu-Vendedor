@@ -6,7 +6,11 @@ test("Products progress is explicitly estimated and accessible", () => {
   assert.match(source, /role="progressbar"/);
   assert.match(source, /aria-valuenow=\{percent\}/);
   assert.match(source, /Progresso estimado da produção/);
-  assert.match(source, /motion-safe:transition-all/);
+  assert.match(source, /motion-safe:animate-pulse/);
+  assert.match(source, /aspect-\[9\/16\] w-28/);
+  assert.match(source, /blur-xl/);
+  assert.ok(!source.includes("strokeDashoffset"));
+  assert.ok(!source.includes("Em produção"));
 });
 test("Only fresh terminal notices of the active generation are surfaced", () => {
   assert.ok(source.includes("notice.fresh === true && notice.terminal === true && generationConfirmed.current && !downloadStarted.current"));
