@@ -130,9 +130,9 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
         // Read-only, best-effort observation: never blocks or changes the job.
         const response = await call("flow_notice");
         const notice = response.notice;
-        if (active && notice?.text && notice.kind) {
+        if (active && notice?.text && notice.fresh === true && notice.terminal === true && generationConfirmed.current && !downloadStarted.current) {
           setFlowNotices(previous => previous.some(item => item.text === notice.text)
-            ? previous : [...previous, notice].slice(-5));
+            ? previous : [notice]);
 
           // An unknown/informational notice never closes the Chrome. A new,
           // confirmed terminal failure starts a cancellable 20-second grace
@@ -268,10 +268,10 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
       if (abort.signal.aborted) return;
-      setPercent(12); setPreparation("Confirmando editor e conexão Playwright");
+      setPercent(12); setPreparation("Preparando o ambiente");
       await verifyEditor(abort.signal);
       if (abort.signal.aborted || generation.current !== current) return;
-      setPreparation("Enviando prompt e imagens e aguardando as confirmações do robô");
+      setPreparation("Enviando referências e preparando o vídeo");
       const staged = await call("stage", {
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
@@ -297,6 +297,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       stopTimer.current = null;
       setStopPending(false);
       autoStopping.current = false;
+      setFlowNotices([]); setError("");
       setPhase("downloading"); setPercent(86);
       const downloaded = await call("video_train");
       if (downloaded.status !== "download_completed" || !downloaded.video?.id)
@@ -417,8 +418,32 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     {!trackingView && processing && <button type="button" onClick={onNext} className={`${button} w-full border-primary font-semibold text-primary`}>Próximo · Acompanhar vídeo</button>}
     {trackingView && processing && <div className="flex flex-col items-center gap-2">
       {video ? <video src={video} controls playsInline preload="metadata" className="aspect-[9/16] w-28 rounded-lg bg-black object-contain" /> :
-        <div className="flex aspect-[9/16] w-28 items-center justify-center rounded-lg border border-border bg-surface" role="status" aria-label="Vídeo em processamento">
-          <span className="animate-pulse text-lg font-semibold">{percent}%</span>
+        <div className="w-full max-w-sm overflow-hidden rounded-3xl border border-border bg-surface p-5 shadow-sm sm:p-6">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-widest text-muted">Google Flow</span>
+            <span className="flex items-center gap-2 text-xs font-medium text-primary"><span className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse" /> Em produção</span>
+          </div>
+          <div className="relative mx-auto my-6 grid h-36 w-36 place-items-center">
+            <svg viewBox="0 0 128 128" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
+              <circle cx="64" cy="64" r="56" fill="none" stroke="currentColor" strokeWidth="7" className="text-primary opacity-10" />
+              <circle cx="64" cy="64" r="56" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" strokeDasharray="351.86" strokeDashoffset={351.86 * (1 - percent / 100)} className="text-primary motion-safe:transition-all motion-safe:duration-700" />
+            </svg>
+            <div role="progressbar" aria-label="Progresso estimado da produção" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="text-center">
+              <div className="text-4xl font-semibold tabular-nums tracking-tight">{percent}<span className="text-xl text-muted">%</span></div>
+              <div className="mt-1 text-[11px] text-muted">Estimado</div>
+            </div>
+          </div>
+          <p role="status" className="text-center text-sm font-semibold">{phase === "preparing" ? preparation : phase === "downloading" ? "Finalizando e recebendo o vídeo" : "Gerando seu vídeo"}</p>
+          <div className="mt-5 grid grid-cols-3 gap-2" aria-hidden="true">
+            {["Preparação", "Geração", "Entrega"].map((label, index) => {
+              const current = phase === "preparing" ? 0 : phase === "monitoring" ? 1 : 2;
+              return <div key={label} className="space-y-2 text-center">
+                <div className={`h-1.5 rounded-full ${index <= current ? "bg-primary" : "bg-primary/10"}`} />
+                <span className={`text-[11px] ${index === current ? "font-semibold text-primary" : "text-muted"}`}>{label}</span>
+              </div>;
+            })}
+          </div>
+          <p className="mt-4 text-center text-xs text-muted">O navegador pode permanecer oculto.</p>
         </div>}
       {phase === "completed" ? <div className="w-full max-w-lg space-y-3 text-sm">
         <div className="space-y-1 rounded-lg border border-border p-3">
@@ -442,8 +467,7 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           <p className="text-xs text-muted">O sistema abre o seletor de aplicativos do dispositivo, quando disponível. A escolha acima não direciona o compartilhamento automaticamente e não publica o vídeo. Se necessário, baixe o arquivo e envie pela página ou aplicativo oficial.</p>
         </div>}
         {shareNotice && <p role="status" className="text-xs text-primary">{shareNotice}</p>}
-      </div> :
-        <p className="text-xs text-muted">{phase === "preparing" ? preparation : "Progresso estimado"}</p>}
+      </div> : null}
     </div>}
     {flowNotices.length > 0 && (phase === "failed" || phase === "closing" || (trackingView && ["preparing", "monitoring", "downloading"].includes(phase))) && <div role="status" aria-live="polite" className="space-y-2">
       {flowNotices.map((notice, index) => <div key={`${index}-${notice.kind}`} className="rounded-lg border border-border bg-surface p-3 text-sm">
@@ -452,11 +476,11 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
           ? "O Google Flow informou que os créditos disponíveis são insuficientes para gerar este vídeo."
           : notice.kind === "flow_error"
             ? "O Google Flow informou que ocorreu uma falha na solicitação de geração."
-            : "O Google Flow apresentou uma nova mensagem durante a geração."}</p>
-        <details open={notice.terminal === true && (stopPending || autoStopped)} className="mt-2"><summary className="cursor-pointer text-xs text-primary">Ver mensagem original do Google Flow</summary>
+            : "O Google Flow informou uma condição que impede a geração."}</p>
+        <details className="mt-2"><summary className="cursor-pointer text-xs text-primary">Ver mensagem original do Google Flow</summary>
           <p className="mt-1 whitespace-pre-wrap break-words text-xs">{notice.text}</p></details>
       </div>)}
-      <p className="text-xs text-muted">Respostas observadas no Google Flow. Nenhuma nova geração foi iniciada por estas mensagens.</p>
+
     </div>}
     {stopPending && <div role="alert" className="space-y-2 rounded-lg border border-border p-3 text-sm">
       <p className="font-semibold">Aviso do Google Flow recebido. Encerramento previsto em {stopSeconds} segundos.</p>

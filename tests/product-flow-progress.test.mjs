@@ -1,0 +1,22 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const source = readFileSync(new URL("../src/components/videos/ProductFlowProduction.tsx", import.meta.url), "utf8");
+test("Products progress is explicitly estimated and accessible", () => {
+  assert.match(source, /role="progressbar"/);
+  assert.match(source, /aria-valuenow=\{percent\}/);
+  assert.match(source, /Progresso estimado da produção/);
+  assert.match(source, /motion-safe:transition-all/);
+});
+test("Only fresh terminal notices of the active generation are surfaced", () => {
+  assert.ok(source.includes("notice.fresh === true && notice.terminal === true && generationConfirmed.current && !downloadStarted.current"));
+  assert.ok(source.includes("previous : [notice]"));
+  assert.ok(!source.includes("slice(-5)"));
+  assert.ok(source.includes("setFlowNotices([]); setError("));
+});
+test("Preserve single explicit generation, grace period and optional viewer", () => {
+  assert.equal((source.match(/await call\("stage",/g) || []).length, 1);
+  assert.ok(source.includes("}, 20_000)"));
+  assert.ok(source.includes("Manter navegador aberto"));
+  assert.ok(source.includes("Exibir navegador"));
+});
