@@ -1661,6 +1661,22 @@ async def show_red_click(page, locator, code, position=None):
         pass  # The click must still work if Flow rejects the visual overlay.
 
 
+async def click_add_elements_once(page, control):
+    """Allow the trained control to settle; never repeat an actual click."""
+    phase = "actionability"
+    try:
+        await control.click(trial=True, timeout=8000)
+        phase = "click"
+        await show_red_click(page, control, "click_add_elements")
+        await control.click(timeout=8000)
+        print("mv_add_elements_click_confirmed", flush=True)
+    except Exception as exc:
+        print("mv_add_elements_failure " + __import__("json").dumps({
+            "phase": phase, "errorType": type(exc).__name__
+        }), flush=True)
+        raise RuntimeError("flow_add_elements_not_found") from exc
+
+
 async def flow_upload_references(page, images, prompt_control):
     """Adapt the proven Flow library workflow to the private local Chromium CDP."""
     async def click_upload():
@@ -1892,8 +1908,7 @@ async def flow_upload_references(page, images, prompt_control):
         candidates.sort(key=lambda item: item[0])
         if len(candidates)>1 and candidates[1][0]-candidates[0][0]<40:
             raise RuntimeError("flow_add_elements_ambiguous")
-        await show_red_click(page, candidates[0][1], "click_add_elements")
-        await candidates[0][1].click(timeout=4000)
+        await click_add_elements_once(page, candidates[0][1])
         return True
 
     # Open the composer menu first, as observed in the live Flow interface.
@@ -1906,9 +1921,15 @@ async def flow_upload_references(page, images, prompt_control):
     upload_found = False
     upload_deadline = time.monotonic() + 8
     while time.monotonic() < upload_deadline:
-        if await click_upload():
-            upload_found = True
-            break
+        try:
+            if await click_upload():
+                upload_found = True
+                break
+        except Exception as exc:
+            print("mv_upload_control_failure " + __import__("json").dumps({
+                "errorType": type(exc).__name__
+            }), flush=True)
+            raise RuntimeError("flow_upload_action_not_found") from exc
         await page.wait_for_timeout(400)
     if not upload_found:
         record_event("upload_not_found")
