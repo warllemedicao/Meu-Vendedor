@@ -34,14 +34,15 @@ function browsePage(userId: string, connectionId: string, keyword: string, sort:
 function UserProducts({userId,connectionId,discovery,view,shopeeStyle,promotional}:{userId:string;connectionId:string;discovery:boolean;view:View;shopeeStyle:boolean;promotional:boolean}) {
   const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState("sales");
   const [onlyDiscounts,setOnlyDiscounts]=useState(false);
+  const [detailOpen,setDetailOpen]=useState(false);
   useEffect(() => { const timer = setTimeout(() => setQuery(keyword.trim()), 450); return () => clearTimeout(timer); }, [keyword]);
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2"><option value="sales">Mais vendidos</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option></select></label></div>
-    {!shopeeStyle && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDiscounts} onChange={e=>setOnlyDiscounts(e.target.checked)}/>Somente com desconto informado nas páginas carregadas</label>}
-    <ShopeeResults key={JSON.stringify([query,sort,view])} userId={userId} connectionId={connectionId} keyword={query} sort={sort} discovery={discovery} onlyDiscounts={onlyDiscounts || promotional} view={view} shopeeStyle={shopeeStyle}/>
+    <div hidden={detailOpen} className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2"><option value="sales">Mais vendidos</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option></select></label></div>
+    {!detailOpen && !shopeeStyle && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDiscounts} onChange={e=>setOnlyDiscounts(e.target.checked)}/>Somente com desconto informado nas páginas carregadas</label>}
+    <ShopeeResults key={JSON.stringify([query,sort,view])} userId={userId} connectionId={connectionId} keyword={query} sort={sort} discovery={discovery} onlyDiscounts={onlyDiscounts || promotional} onDetailChange={setDetailOpen} view={view} shopeeStyle={shopeeStyle}/>
   </div>;
 }
-function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts,view,shopeeStyle}:{userId:string;connectionId:string;keyword:string;sort:string;discovery:boolean;onlyDiscounts:boolean;view:View;shopeeStyle:boolean}) {
+function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts,view,shopeeStyle,onDetailChange}:{userId:string;connectionId:string;keyword:string;sort:string;discovery:boolean;onlyDiscounts:boolean;view:View;shopeeStyle:boolean;onDetailChange:(open:boolean)=>void}) {
   const [products,setProducts]=useState<MarketplaceProduct[]>([]); const [loading,setLoading]=useState(true);
   const [error,setError]=useState(""); const [page,setPage]=useState(0); const [hasNext,setHasNext]=useState(false); const [updated,setUpdated]=useState<string|null>(null);
   const [searchFallback,setSearchFallback]=useState(false);
@@ -57,6 +58,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
     setRevision(value => value + 1);
   }
   const [selected,setSelected]=useState<MarketplaceProduct|null>(null); const [revision,setRevision]=useState(0);
+  const scrollBeforeDetail = useRef(0);
   const searchFallbackRef = useRef(false);
   const active=useRef(true); const lock=useRef(false); const sentinel=useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -90,14 +92,15 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
     finally{lock.current=false;if(active.current)setLoading(false);}
   }
   useEffect(()=>{
-    if(!sentinel.current||loading||error||!hasNext||view==="top10"||atWindowEnd||(searchFallback && fallbackScans >= 3))return;
+    if((shopeeStyle && selected)||!sentinel.current||loading||error||!hasNext||view==="top10"||atWindowEnd||(searchFallback && fallbackScans >= 3))return;
     const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting))void more();},{rootMargin:"300px"});
     observer.observe(sentinel.current);return()=>observer.disconnect();
     // Recria a observação quando a página/estado de carregamento muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[page,loading,error,hasNext,view,searchFallback,atWindowEnd,fallbackScans]);
+  },[page,loading,error,hasNext,view,searchFallback,atWindowEnd,fallbackScans,selected,shopeeStyle]);
   const filtered=products.filter(p=>!searchFallback || `${p.title} ${p.shop_name??""}`.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR"))).filter(p=>!onlyDiscounts||(p.discount_percent!==null&&Number(p.discount_percent)>0&&(!p.offer_ends_at || Date.parse(p.offer_ends_at)>Date.parse(updated ?? ""))));
   const visible=view==="top10"?filtered.slice(0,10):filtered;
+  if (shopeeStyle && selected) return <ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle onClose={()=>{setSelected(null);onDetailChange(false);requestAnimationFrame(()=>window.scrollTo({top:scrollBeforeDetail.current}));}}/>;
   return <div className="space-y-5">
     {view==="dashboard"&&<section aria-label="Resumo do catálogo" className="grid gap-3 sm:grid-cols-3">{[["Produtos carregados",products.length],["Com desconto informado",products.filter(p=>Number(p.discount_percent)>0).length],["Páginas consultadas",page]].map(([label,value])=><div key={label} className="rounded-xl border border-border bg-surface p-4"><p className="text-sm text-muted">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}</section>}
     {(view==="trends"||view==="top10")&&<p className="text-sm text-muted">{view==="top10"?"Até dez produtos dos resultados carregados, conforme a ordenação escolhida.":"Explore o volume de vendas informado. Ainda não há medição de crescimento ao longo do tempo."}</p>}
@@ -105,9 +108,9 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
     {searchFallback&&<p role="status" className="rounded-lg border border-border bg-accent-soft p-3 text-sm">Resultados parciais para “{keyword}”.</p>}
     {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(page)void more();else{setLoading(true);setRevision(x=>x+1);}}} className="underline">Tentar novamente</button></div>}
     {selected&&<ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle={shopeeStyle} onClose={()=>setSelected(null)}/>}
-    {visible.length>0&&<>{!shopeeStyle && <p className="text-xs text-muted">{visible.length} produtos exibidos · Shopee</p>}<ul className={shopeeStyle ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>{visible.map(product=><li key={product.id} className="overflow-hidden rounded-xl border border-border bg-surface">
+    {visible.length>0&&<>{!shopeeStyle && <p className="text-xs text-muted">{visible.length} produtos exibidos · Shopee</p>}<ul className={shopeeStyle ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>{visible.map(product=><li key={product.id} className={`overflow-hidden rounded-lg border bg-surface ${shopeeStyle ? "border-[#EE4D2D]/40 hover:border-[#EE4D2D]" : "border-border"}`}>
       <div className={shopeeStyle ? "flex aspect-square items-center justify-center bg-white p-1" : "flex h-44 items-center justify-center bg-white p-3"}>{product.image_url?<Image unoptimized loading="lazy" src={product.image_url} alt={product.title} width={240} height={160} className="h-full w-full object-contain"/>:<span className="text-sm text-slate-500">Imagem não fornecida</span>}</div>
-      <div className={shopeeStyle ? "p-2" : "p-4"}><h2 className="line-clamp-2 text-sm font-semibold">{product.title}</h2><ShopeeProductFacts emphasized={shopeeStyle} {...shopeeProductSummary(product)} />{onlyDiscounts && <p className="mt-2 text-xs font-medium text-[#b93620] dark:text-[#ff927b]">{product.discount_percent}% de desconto</p>}<button type="button" onClick={()=>{setSelected(product);window.scrollTo({top:0,behavior:"smooth"});}} className={shopeeStyle ? "mt-2 w-full rounded-md border border-[#EE4D2D] px-2 py-2 text-sm text-[#b93620] dark:text-[#ff927b]" : "mt-4 w-full rounded-lg border border-border px-3 py-2 text-sm text-primary"}>Ver produto<span className="sr-only">: {product.title}</span></button></div>
+      <div className={shopeeStyle ? "p-2" : "p-4"}><h2 className="line-clamp-2 text-sm font-semibold">{product.title}</h2><ShopeeProductFacts emphasized={shopeeStyle} {...shopeeProductSummary(product)} />{onlyDiscounts && <p className="mt-2 text-xs font-medium text-[#b93620] dark:text-[#ff927b]">{product.discount_percent}% de desconto</p>}<button type="button" onClick={()=>{scrollBeforeDetail.current=window.scrollY;setSelected(product);if(shopeeStyle)onDetailChange(true);window.scrollTo({top:0});}} className={shopeeStyle ? "mt-2 w-full rounded-md border border-[#EE4D2D] px-2 py-2 text-sm text-[#b93620] dark:text-[#ff927b]" : "mt-4 w-full rounded-lg border border-border px-3 py-2 text-sm text-primary"}>Ver produto<span className="sr-only">: {product.title}</span></button></div>
     </li>)}</ul></>}
     {loading&&<p role="status">{page?"Carregando mais produtos da Shopee…":"Atualizando produtos da Shopee…"}</p>}
     {!loading&&!error&&!visible.length&&<p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">{onlyDiscounts?"Nenhum desconto informado nas páginas carregadas. Continue para consultar mais produtos.":searchFallback?"Nenhum produto com esse nome nas páginas carregadas. Continue carregando ou tente outra busca.":"A Shopee não retornou produtos para esta busca. Tente outro nome de produto."}</p>}
@@ -133,9 +136,24 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
   const title = details?.name || product.title;
   const [launchRequest,setLaunchRequest]=useState(0);
   const [busy,setBusy]=useState(false);const [url,setUrl]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");
-  async function generate(){if(busy)return;if(url){setLaunchRequest(value=>value+1);return;}setBusy(true);setError("");setNotice("");try{const result=await marketplaceAction("generate_link",{productId:product.id});if(!result.url)throw new Error("Nenhum link foi retornado.");setUrl(result.url);setNotice("Link gerado e salvo.");}catch(err){setError(err instanceof Error?err.message:"Não foi possível gerar o link.");setLaunchRequest(value=>value+1);}finally{setBusy(false);}}
+  async function generate(){if(busy || (shopeeStyle && gallery === null))return;if(url){setLaunchRequest(value=>value+1);return;}setBusy(true);setError("");setNotice("");try{const result=await marketplaceAction("generate_link",{productId:product.id});if(!result.url)throw new Error("Nenhum link foi retornado.");setUrl(result.url);setNotice("Link gerado e salvo.");}catch(err){setError(err instanceof Error?err.message:"Não foi possível gerar o link.");if(!shopeeStyle)setLaunchRequest(value=>value+1);}finally{setBusy(false);}}
   async function copy(){try{await navigator.clipboard.writeText(url);setNotice("Link copiado.");}catch{setNotice("Selecione o link e copie manualmente.");}}
   async function share(){if(!navigator.share){await copy();return;}try{await navigator.share({title:product.title,url});}catch(err){if(!(err instanceof Error&&err.name==="AbortError"))setNotice("Não foi possível abrir o compartilhamento. Você pode copiar o link.");}}
+  if (shopeeStyle) return <section aria-label={`Detalhes de ${title}`} className="space-y-4">
+    <button type="button" onClick={onClose} className="text-sm font-medium text-[#b93620] dark:text-[#ff927b]">← Voltar aos produtos</button>
+    <div className="grid gap-6 rounded-lg border border-[#EE4D2D]/40 bg-surface p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:p-6">
+      <ShopeeListingGallery title={title} cover={product.image_url} photos={gallery?.photos ?? noPhotos}/>
+      <div className="min-w-0 space-y-4">
+        <h2 className="text-xl font-semibold">{title}</h2>
+        <ShopeeProductFacts emphasized {...shopeeProductSummary(product)}/>
+        {gallery === null ? <p role="status" className="text-sm text-muted">Buscando fotos e detalhes do anúncio…</p> : gallery.photos.length <= 1 ? <p className="text-xs text-muted">Somente a capa foi recuperada neste acesso.</p> : null}
+        {!discovery && <button type="button" disabled={busy || gallery === null} onClick={generate} className="w-full rounded-md bg-[#EE4D2D] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Gerando link…" : "Compartilhar e ganhe"}</button>}
+        {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+      </div>
+    </div>
+    {(details?.description || details?.specifications?.length || details?.variations?.length) && <section className="space-y-3 rounded-lg border border-[#EE4D2D]/30 bg-surface p-5"><h3 className="font-semibold">Descrição e especificações</h3>{details.description && <p className="whitespace-pre-wrap text-sm">{details.description}</p>}{[...(details.specifications ?? []), ...(details.variations ?? [])].map((value,index)=><p key={index} className="text-sm">{value}</p>)}</section>}
+    <ProductCampaign managedGallery={gallery} hideLauncher={!discovery} launchRequest={launchRequest} product={{id:product.id,title,platform:"Shopee",imageUrl:product.image_url,productUrl:product.product_url,price:product.price_min!=null||product.price_max!=null?shopeeProductSummary(product).price:undefined,owned:true}} initialAffiliateUrl={url}/>
+  </section>;
   return <section aria-label={`Ficha de ${product.title}`} className="rounded-xl border border-primary bg-surface p-5">
     <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2><button type="button" onClick={onClose} className="shrink-0 text-sm text-muted underline">Fechar ficha</button></div>
     <div className="mt-4 grid gap-5 md:grid-cols-2">
