@@ -9,7 +9,10 @@ test("Products progress is explicitly estimated and accessible", () => {
   assert.match(source, /motion-safe:animate-pulse/);
   assert.match(source, /aspect-\[9\/16\] w-28/);
   assert.match(source, /blur-xl/);
-  assert.ok(!source.includes("strokeDashoffset"));
+  assert.match(source, /size-9 place-items-center/);
+  assert.match(source, /strokeDasharray=/);
+  assert.match(source, /{percent}%/);
+  assert.ok(source.indexOf("Arquivo recebido não é um MP4 válido") < source.indexOf("setPercent(100)"));
   assert.ok(!source.includes("Em produção"));
 });
 test("Only fresh terminal notices of the active generation are surfaced", () => {
