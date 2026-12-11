@@ -2,7 +2,7 @@ import { shopeeRequest, type ShopeeCredentials } from "../marketplace/_shared/sh
 import { approvedPhoto } from "./gallery.ts";
 
 const listFeeds = "{listItemFeeds(feedMode:FULL){feeds{datafeedId referenceId date}}}";
-const feedPage = "query Photos($id:String!,$offset:Int!,$limit:Int!){getItemFeedData(datafeedId:$id,offset:$offset,limit:$limit){rows{columns}pageInfo{hasMore}}}";
+const feedPage = "query Photos($id:String!,$offset:Int!,$limit:Int!){getItemFeedData(datafeedId:$id,offset:$offset,limit:$limit){rows{columns}pageInfo{hasMore limit}}}";
 const pageSize = 500;
 const cacheForMs = 15 * 60_000;
 
@@ -30,52 +30,72 @@ export function indexFeedPhotos(rows: unknown, index: Map<string, string[]>) {
   }
 }
 
+type FeedCursor = { id: string; offset: number };
+type FeedScan = {
+  until: number;
+  nextProbe: number;
+  photos: Map<string, string[]>;
+  feeds: FeedCursor[] | null;
+  pending?: Promise<void>;
+};
+
+async function advanceFeedScan(scan: FeedScan, credentials: ShopeeCredentials, fetcher: typeof fetch) {
+  const budget = AbortSignal.timeout(11_000);
+  const request: typeof fetch = (input, init) => fetcher(input, {
+    ...init, signal: init?.signal ? AbortSignal.any([init.signal, budget]) : budget,
+  });
+  if (!scan.feeds) {
+    const data = await shopeeRequest(credentials, listFeeds, {}, request);
+    const feeds = (data.listItemFeeds as { feeds?: Array<{ datafeedId: string; referenceId: string; date: string }> } | undefined)?.feeds;
+    const newest = new Map<string, string>();
+    for (const feed of [...(Array.isArray(feeds) ? feeds : [])]
+      .filter(feed => typeof feed?.datafeedId === "string" && /^\d+_FULL_\d{8}$/.test(feed.datafeedId) &&
+        typeof feed.referenceId === "string" && /^\d{8}$/.test(feed.date)).sort((a, b) => b.date.localeCompare(a.date))) {
+      if (!newest.has(feed.referenceId)) newest.set(feed.referenceId, feed.datafeedId);
+      if (newest.size === 4) break;
+    }
+    scan.feeds = [...newest.values()].map(id => ({ id, offset: 0 }));
+  }
+  const read = async (feed: FeedCursor) => {
+    const data = await shopeeRequest(credentials, feedPage, { id: feed.id, offset: feed.offset, limit: pageSize }, request);
+    const page = data.getItemFeedData as { rows?: unknown; pageInfo?: { hasMore?: boolean; limit?: number } } | undefined;
+    if (!Array.isArray(page?.rows) || typeof page.pageInfo?.hasMore !== "boolean") return false;
+    indexFeedPhotos(page.rows, scan.photos);
+    const reportedLimit = Number(page.pageInfo.limit);
+    feed.offset += Number.isInteger(reportedLimit) && reportedLimit > 0 && reportedLimit <= pageSize ? reportedLimit : pageSize;
+    return page.pageInfo.hasMore;
+  };
+  for (let pass = 0; pass < 2 && !budget.aborted && scan.photos.size < 16_000 && (scan.feeds?.length ?? 0); pass++) {
+    const current: FeedCursor[] = scan.feeds ?? [];
+    const results = await Promise.allSettled(current.map(read));
+    scan.feeds = current.filter((_, index) => {
+      const result = results[index];
+      return result.status === "rejected" || result.value;
+    });
+    if (results.some(result => result.status === "rejected")) break;
+  }
+}
+
 export function createAffiliatePhotoIndex(fetcher: typeof fetch = fetch) {
-  const cache = new Map<string, { until: number; index: Promise<Map<string, string[]>> }>();
+  const cache = new Map<string, FeedScan>();
   return async (connectionId: string, credentials: ShopeeCredentials, shopId: string, itemId: string) => {
     const now = Date.now();
-    for (const [id, entry] of cache) if (entry.until <= now) cache.delete(id);
-    const cached = cache.get(connectionId);
-    if (cached) return (await cached.index.catch(() => new Map<string, string[]>())).get(`${shopId}:${itemId}`) ?? [];
-
-    const index = (async () => {
-      const budget = AbortSignal.timeout(8_000);
-      const request: typeof fetch = (input, init) => fetcher(input, {
-        ...init, signal: init?.signal ? AbortSignal.any([init.signal, budget]) : budget,
-      });
-      const data = await shopeeRequest(credentials, listFeeds, {}, request);
-      const feeds = (data.listItemFeeds as { feeds?: Array<{ datafeedId: string; referenceId: string; date: string }> } | undefined)?.feeds;
-      const newest = new Map<string, string>();
-      for (const feed of [...(Array.isArray(feeds) ? feeds : [])]
-        .filter(feed => typeof feed?.datafeedId === "string" && /^\d+_FULL_\d{8}$/.test(feed.datafeedId) &&
-          typeof feed.referenceId === "string" && /^\d{8}$/.test(feed.date))
-        .sort((a, b) => b.date.localeCompare(a.date))) {
-        if (!newest.has(feed.referenceId)) newest.set(feed.referenceId, feed.datafeedId);
-        if (newest.size === 4) break;
-      }
-      const read = async (id: string, offset: number) => {
-        const result = await shopeeRequest(credentials, feedPage, { id, offset, limit: pageSize }, request);
-        return result.getItemFeedData as { rows?: unknown; pageInfo?: { hasMore?: boolean } } | undefined;
-      };
-      const batches = await Promise.all([...newest.values()].map(async id => {
-        const first = await read(id, 0).catch(() => undefined);
-        const second = first?.pageInfo?.hasMore && !budget.aborted ? await read(id, pageSize).catch(() => undefined) : undefined;
-        return [first?.rows, second?.rows];
-      }));
-      const photos = new Map<string, string[]>();
-      for (const batch of batches) for (const rows of batch) indexFeedPhotos(rows, photos);
-      return photos;
-    })();
-    if (cache.size >= 8) cache.delete(cache.keys().next().value!);
-    const entry = { until: now + cacheForMs, index };
-    cache.set(connectionId, entry);
-    try {
-      const photos = await index;
-      if (!photos.size) entry.until = now + 60_000;
-      return photos.get(`${shopId}:${itemId}`) ?? [];
-    } catch {
-      entry.until = now + 60_000;
-      return [];
+    const key = `${shopId}:${itemId}`;
+    for (const [id, entry] of cache) if (entry.until <= now && !entry.pending) cache.delete(id);
+    let scan = cache.get(connectionId);
+    if (!scan) {
+      if (cache.size >= 4) cache.delete(cache.keys().next().value!);
+      scan = { until: now + cacheForMs, nextProbe: 0, photos: new Map(), feeds: null };
+      cache.set(connectionId, scan);
     }
+    const known = scan.photos.get(key);
+    if (known) return known;
+    if (!scan.pending && now >= scan.nextProbe && scan.photos.size < 16_000 && scan.feeds?.length !== 0) {
+      const current = scan;
+      scan.nextProbe = now + 60_000;
+      scan.pending = advanceFeedScan(scan, credentials, fetcher).catch(() => {}).finally(() => { current.pending = undefined; });
+    }
+    await scan.pending;
+    return scan.photos.get(key) ?? [];
   };
 }
