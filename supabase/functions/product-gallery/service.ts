@@ -1,4 +1,3 @@
-import { observedListingPhotos } from "./observed-listings.ts";
 import { approvedPhoto, discoverPhotos, GalleryError, readPhoto, type GalleryProduct } from "./gallery.ts";
 
 export interface GalleryDependencies {
@@ -42,8 +41,7 @@ export function createGalleryHandler(deps: GalleryDependencies) {
           campaign && product.platform === "shopee" && deps.affiliatePhotos
             ? deps.affiliatePhotos(user, id, product).catch(() => []) : Promise.resolve([]),
         ]);
-        const observed = campaign && listing.source === "cover" ? observedListingPhotos(product.shopId, product.itemId) : undefined;
-        const urls = campaign ? [...new Set([...(cover ? [cover] : []), ...listing.urls, ...(observed?.urls ?? []), ...affiliate])] : listing.urls;
+        const urls = campaign ? [...new Set([...(cover ? [cover] : []), ...listing.urls, ...affiliate])] : listing.urls;
         const photos: { path: string; primary?: boolean; bytes?: number; source?: string }[] = [];
         const hashes = new Set<string>();
         let bytesTotal = 0, failed = 0, approved = 0;
@@ -60,7 +58,7 @@ export function createGalleryHandler(deps: GalleryDependencies) {
             if (bytesTotal + image.bytes.length > 30 * 1024 * 1024) { failed++; continue; }
             const url = batch[index];
             const primary = url === cover || photos.length === 0;
-            const source = url === cover ? "catalog" : listing.urls.includes(url) ? "listing" : observed?.urls.includes(url) ? "observed-listing" : "affiliate-feed";
+            const source = url === cover ? "catalog" : listing.urls.includes(url) ? "listing" : "affiliate-feed";
             const path = `${user}/inputs/gallery-${id}-${image.hash}.${image.ext}`;
             try {
               await deps.store(path, image.bytes, image.mime);
@@ -70,11 +68,11 @@ export function createGalleryHandler(deps: GalleryDependencies) {
           }
         }
         if (!photos.length) throw new GalleryError(422, "gallery_unavailable", "Não foi possível carregar fotos deste anúncio. Selecione as fotos salvas no seu dispositivo para analisar.");
-        const source = sources.has("listing") ? "listing" : sources.has("observed-listing") ? "observed-listing" : sources.has("affiliate-feed") ? "affiliate-feed" : "cover";
+        const source = sources.has("listing") ? "listing" : sources.has("affiliate-feed") ? "affiliate-feed" : "cover";
         const counts = { listingCandidates: listing.candidates ?? 0, listingUrls: listing.source === "listing" ? listing.urls.length : 0,
           feedUrls: affiliate.length, validatedFiles: approved, stored: photos.length };
         if (campaign) console.info(JSON.stringify({ event: "shopee_listing_gallery", shopId: product.shopId, itemId: product.itemId, source, ...counts }));
-        return { photos, source, details: listing.details, counts, observedAt: observed?.observedAt, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
+        return { photos, source, details: listing.details, counts, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
       })();
       pending.set(key, task);
       try { return json(await task); } finally { pending.delete(key); }
