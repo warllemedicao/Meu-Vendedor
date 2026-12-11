@@ -4,7 +4,7 @@ import { approvedPhoto } from "./gallery.ts";
 const listFeeds = "{listItemFeeds(feedMode:FULL){feeds{datafeedId referenceId date}}}";
 const feedPage = "query Photos($id:String!,$offset:Int!,$limit:Int!){getItemFeedData(datafeedId:$id,offset:$offset,limit:$limit){rows{columns}pageInfo{hasMore limit}}}";
 const pageSize = 500;
-const maxIndexedProducts = 160_000;
+const maxIndexedProducts = 32_000;
 const cacheForMs = 15 * 60_000;
 
 export function indexFeedPhotos(rows: unknown, index: Map<string, string[]>) {
