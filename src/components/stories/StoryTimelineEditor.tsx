@@ -261,10 +261,11 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const warmAudio = sortLane(timeline.clips, "audio").filter(clip => activeAudio.includes(clip) || (clip.position > cursor && clip.position <= cursor + 2));
 
   useEffect(() => {
-    if (!playing) { setBuffering(false); return; }
+    if (!playing) return;
     let previous = performance.now();
     let lastPaint = 0;
-    let wasBuffering = false;
+    // Reconcile buffering on the first playback frame, including after pause.
+    let wasBuffering: boolean | undefined;
     let frame = 0;
     function advance(now: number) {
       const elapsed = Math.min(.1, (now - previous) / 1000);
