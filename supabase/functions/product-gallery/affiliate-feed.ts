@@ -4,6 +4,7 @@ import { approvedPhoto } from "./gallery.ts";
 const listFeeds = "{listItemFeeds(feedMode:FULL){feeds{datafeedId referenceId date}}}";
 const feedPage = "query Photos($id:String!,$offset:Int!,$limit:Int!){getItemFeedData(datafeedId:$id,offset:$offset,limit:$limit){rows{columns}pageInfo{hasMore limit}}}";
 const pageSize = 500;
+const maxIndexedProducts = 160_000;
 const cacheForMs = 15 * 60_000;
 
 export function indexFeedPhotos(rows: unknown, index: Map<string, string[]>) {
@@ -14,7 +15,7 @@ export function indexFeedPhotos(rows: unknown, index: Map<string, string[]>) {
       const values = JSON.parse(row.columns);
       if (typeof values?.product_link !== "string") continue;
       const link = new URL(values.product_link);
-      if (link.protocol !== "https:" || link.hostname !== "shopee.com.br" || link.username || link.password || link.port) continue;
+      if (link.protocol !== "https:" || !["shopee.com.br", "www.shopee.com.br"].includes(link.hostname) || link.username || link.password || link.port) continue;
       const ids = link.pathname.match(/^\/(?:product|opaanlp)\/(\d{1,20})\/(\d{1,20})\/?$/) ??
         link.pathname.match(/-i\.(\d{1,20})\.(\d{1,20})\/?$/);
       if (!ids) continue;
@@ -65,7 +66,7 @@ async function advanceFeedScan(scan: FeedScan, credentials: ShopeeCredentials, f
     feed.offset += Number.isInteger(reportedLimit) && reportedLimit > 0 && reportedLimit <= pageSize ? reportedLimit : pageSize;
     return page.pageInfo.hasMore;
   };
-  for (let pass = 0; pass < 2 && !budget.aborted && scan.photos.size < 16_000 && (scan.feeds?.length ?? 0); pass++) {
+  for (let pass = 0; pass < 8 && !budget.aborted && scan.photos.size < maxIndexedProducts && (scan.feeds?.length ?? 0); pass++) {
     const current: FeedCursor[] = scan.feeds ?? [];
     const results = await Promise.allSettled(current.map(read));
     scan.feeds = current.filter((_, index) => {
@@ -89,10 +90,10 @@ export function createAffiliatePhotoIndex(fetcher: typeof fetch = fetch) {
       cache.set(connectionId, scan);
     }
     const known = scan.photos.get(key);
-    if (known) return known;
+    if (known && known.length > 1) return known;
     if (!scan.pending && now >= scan.nextProbe && scan.photos.size < 16_000 && scan.feeds?.length !== 0) {
       const current = scan;
-      scan.nextProbe = now + 60_000;
+      scan.nextProbe = now + 5_000;
       scan.pending = advanceFeedScan(scan, credentials, fetcher).catch(() => {}).finally(() => { current.pending = undefined; });
     }
     await scan.pending;
