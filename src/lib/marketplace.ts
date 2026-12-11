@@ -1,7 +1,13 @@
 "use client";
 import { getSupabase } from "@/lib/supabase/client";
-import type { MarketplaceConnectionStatus, MarketplaceProduct } from "@/types/marketplace";
-export async function marketplaceAction(action:"connect"|"sync"|"disconnect"|"generate_link"|"browse_products"|"status",payload:Record<string,unknown>={}) {
+import type { MarketplaceConnectionStatus, MarketplaceProduct, ShopeeOffer, ShopeePerformanceReport } from "@/types/marketplace";
+type MarketplaceAction = "connect" | "sync" | "disconnect" | "generate_link" | "browse_products" | "status";
+type MarketplaceResult = { productsCount?: number; url?: string; message?: string; products?: MarketplaceProduct[]; page?: number; hasNextPage?: boolean; searchFallback?: boolean; fetchedAt?: string } & Partial<MarketplaceConnectionStatus>;
+
+export function marketplaceAction(action: "shopee_offers", payload: Record<string, unknown>): Promise<{ offers: ShopeeOffer[]; hasNextPage: boolean }>;
+export function marketplaceAction(action: "shopee_performance", payload: Record<string, unknown>): Promise<ShopeePerformanceReport>;
+export function marketplaceAction(action: MarketplaceAction, payload?: Record<string, unknown>): Promise<MarketplaceResult>;
+export async function marketplaceAction(action: MarketplaceAction | "shopee_offers" | "shopee_performance", payload: Record<string, unknown> = {}) {
   const client=getSupabase();if(!client)throw new Error("A conexão com o banco não está configurada.");
   const {data:{session}}=await client.auth.getSession();
   if(!session)throw new Error("Entre na sua conta para continuar.");
@@ -17,7 +23,7 @@ export async function marketplaceAction(action:"connect"|"sync"|"disconnect"|"ge
     throw new Error(message);
   }
   if(data?.error)throw new Error(typeof data.error.message==="string"?data.error.message:"Operação não concluída.");
-  return data as {productsCount?:number;url?:string;message?:string;products?:MarketplaceProduct[];page?:number;hasNextPage?:boolean;searchFallback?:boolean;fetchedAt?:string}&Partial<MarketplaceConnectionStatus>;
+  return data;
 }
 export function displayDate(value:string|null):string {
   return value?new Date(value).toLocaleString("pt-BR"):"Ainda não realizada";

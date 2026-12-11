@@ -3,10 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-test("connected Shopee catalog is placed inside the marketplace-filtered exploration", () => {
+test("Shopee has its own workspace while public exploration and Mercado Livre retain their routes", () => {
   const page = read("src/components/marketplace/ProductsWorkspace.tsx");
-  assert.ok(page.includes("connectedShopeeCatalog={connected ? <ProductCatalog /> : undefined}"));
-  assert.ok(!page.includes('<section aria-label="Produtos da conta Shopee">'));
+  const shopee = read("src/components/marketplace/ShopeeWorkspace.tsx");
+  assert.ok(page.includes('market === "shopee" && <ShopeeWorkspace'));
+  assert.ok(page.includes("<PublicProductCatalog excludeShopee />"));
+  assert.ok(page.includes("showMercadoLivre && <MercadoLivreWorkspace"));
+  assert.ok(shopee.includes('["Produtos", "Ofertas", "Performance"]'));
+  assert.ok(shopee.includes("connected ? <ProductCatalog shopeeStyle />"));
 });
 
 test("marketplace filters are collapsed by default and do not cover results while scrolling", () => {

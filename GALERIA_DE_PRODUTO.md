@@ -80,3 +80,13 @@ Evidência sanitizada: tests/results/2026-11-10-affiliate-feed-images-live.json.
 O editor de divulgação consulta `product-gallery` ao abrir um produto da conta. O modo de campanha reaproveita a conexão de afiliados e busca fotos dos feeds FULL. O índice local da função consulta até duas páginas de 500 registros de cada um dos quatro feeds mais recentes por referência e pode ser reutilizado por 15 minutos na mesma instância. O Explorer da Shopee não oferece filtro por item nessa operação. A correspondência exige o ID da loja e o ID do anúncio no link do próprio produto. Quando o feed não cobre o item, a função tenta a página do anúncio com a mesma exigência de identidade.
 
 A capa do catálogo tem prioridade. Fotos adicionais podem ser desmarcadas antes da análise ou adicionadas a partir do dispositivo. A análise aceita até três fotos do produto. No Flow, as referências continuam limitadas a três, incluindo a foto do personagem quando selecionado. Anúncios fora da parte indexada do feed, com acesso indisponível ou sem referências adicionais elegíveis podem retornar apenas a capa. A galeria completa do aplicativo Shopee depende da fonte.
+
+## Ampliação da Shopee em Produtos
+
+A Shopee ganhou navegação própria para Produtos, Ofertas e Performance. O catálogo conectado usa lotes incrementais de até cinco páginas, cursor no banco por conexão e a única operação agendada já existente. O lote inicial testa 50 produtos por página e pode usar 20 quando necessário; o tamanho efetivo fica associado ao cursor. A listagem pública continua sendo uma vitrine separada da consulta autenticada.
+
+Na galeria, buscas sucessivas podem avançar no índice temporário dos feeds dentro da mesma instância. Na página pública do anúncio, só são aceitos redirecionamentos HTTPS com os mesmos IDs de loja e item. A função mantém a capa quando não consegue confirmar outras imagens.
+
+O Explorer brasileiro exige o código de validação para `validatedReport`. O relatório por período usa `conversionReport`; a comissão validada é consultada separadamente, e não é apresentada como paga. Ofertas utilizam os links retornados por `shopeeOfferV2` e não atribuem produtos a campanhas sem confirmação oficial.
+
+Fontes: [Explorer oficial brasileiro](https://open-api.affiliate.shopee.com.br/explorer/v2) e [Central de Afiliados Shopee](https://affiliate.shopee.com.br/).

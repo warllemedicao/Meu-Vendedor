@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { IntegrationError, validateCredentials, fetchShopeeProducts, generateShopeeLink, fetchShopeePage, validateBrowseQuery } from "./_shared/shopee.ts";
+import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyncCursor, type ShopeeCredentials, generateShopeeLink, fetchShopeePage, validateBrowseQuery } from "./_shared/shopee.ts";
+import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
@@ -60,20 +61,26 @@ async function perform(action:string,userId:string,body:Record<string,unknown>) 
       return {disconnected:true,message:"Conexão e credenciais removidas do Meu Vendedor. A revogação da chave na Shopee é feita no portal oficial."};
     }
     const key=await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
-    if(action==="connect") {
-      const credentials=validateCredentials(body);
-      const products=await fetchShopeeProducts(credentials);
-      const encrypted=await encryptCredentials(credentials,key,userId);
-      const id=checked(await db.rpc("mv_publish_shopee_sync",{p_user_id:userId,p_lock_id:lockId,p_products:products,p_credentials:encrypted,p_started_at:started}));
-      return {connectionId:id,productsCount:products.length,syncedAt:new Date().toISOString()};
+    if (action === "connect" || action === "sync") {
+      const connecting = action === "connect";
+      if (!connecting && !connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee antes de continuar.", 409);
+      const credentials = connecting ? validateCredentials(body) : await credentialsFor(connection!.id, userId, key);
+      const progress = connecting ? null : checked(await db.from("mv_shopee_catalog_progress")
+        .select("next_page,page_size,page_signature").eq("connection_id", connection!.id).maybeSingle());
+      const cursor = progress ? { page: progress.next_page, limit: progress.page_size, previous: progress.page_signature } : initialSyncCursor;
+      const batch = await fetchShopeeSyncBatch(credentials, cursor, fetch, connecting ? 1 : 5);
+      const connectionId = checked(await db.rpc("mv_save_shopee_catalog_batch", {
+        p_user_id: userId, p_lock_id: lockId, p_products: batch.products,
+        p_credentials: connecting ? await encryptCredentials(credentials, key, userId) : null,
+        p_next_page: batch.cursor?.page ?? null, p_page_size: batch.cursor?.limit ?? null,
+        p_page_signature: batch.cursor?.previous ?? null, p_started_at: started,
+      }));
+      console.info(JSON.stringify({ event: "shopee_catalog_batch", page: cursor.page, pageSize: batch.pageSize,
+        pages: batch.pages, distinct: batch.products.length, hasNextPage: Boolean(batch.cursor), repeated: batch.repeated, elapsedMs: Date.now() - Date.parse(started) }));
+      return { connectionId, productsCount: batch.products.length, syncedAt: new Date().toISOString() };
     }
-    if(!connection)throw new IntegrationError("not_connected","Conecte sua conta Shopee antes de continuar.",409);
-    const credentials=await credentialsFor(connection.id,userId,key);
-    if(action==="sync") {
-      const products=await fetchShopeeProducts(credentials);
-      checked(await db.rpc("mv_publish_shopee_sync",{p_user_id:userId,p_lock_id:lockId,p_products:products,p_started_at:started}));
-      return {productsCount:products.length,syncedAt:new Date().toISOString()};
-    }
+    if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee antes de continuar.", 409);
+    const credentials = await credentialsFor(connection.id, userId, key);
     if(action==="generate_link") {
       if(typeof body.productId!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.productId))throw new IntegrationError("invalid_product","Selecione um produto válido.",400);
       const product=checked(await db.from("mv_products").select("id,title,product_url,offer_ends_at,synced_at,in_latest_sync").eq("id",body.productId).eq("connection_id",connection.id).eq("user_id",userId).maybeSingle());
@@ -118,9 +125,16 @@ Deno.serve(async(request:Request) => {
     if(error || !user)throw new IntegrationError("unauthorized","Sua sessão expirou. Entre novamente.",401);
     const body=await readLimitedObject(request);
     if(body.platform!=="shopee")throw new IntegrationError("not_implemented","Esta plataforma ainda depende de integração e liberação próprias.",400);
-    if(!["connect","sync","disconnect","generate_link","browse_products","status"].includes(String(body.action)))throw new IntegrationError("invalid_action","Operação inválida.",400);
+    if(!["connect","sync","disconnect","generate_link","browse_products","status","shopee_offers","shopee_performance"].includes(String(body.action)))throw new IntegrationError("invalid_action","Operação inválida.",400);
     if(body.action === "status") return reply(await connectionStatus(user.id));
     if(body.action === "browse_products") return reply(await browse(user.id, body));
+    if (body.action === "shopee_offers" || body.action === "shopee_performance") {
+      const connection = await getConnection(user.id);
+      if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee.", 409);
+      const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
+      const credentials: ShopeeCredentials = await credentialsFor(connection.id, user.id, key);
+      return reply(await (body.action === "shopee_offers" ? fetchOffers(credentials, body) : fetchPerformance(credentials, body)));
+    }
     return reply(await perform(String(body.action),user.id,body));
   } catch(error) {
     if(error instanceof IntegrationError)return reply({error:{code:error.code,message:error.message}},error.status);
