@@ -2,13 +2,21 @@ name: Deploy isolated Chromium browser to Modal
 
 on:
   workflow_dispatch:
+  push:
+    branches: [feat/produtos-robo-flow-isolamento]
+    paths:
+      - 'produtos_robo_flow/**'
+      - '.github/workflows/deploy-private-browser-modal.yml'
 
 permissions:
   contents: read
 
 jobs:
   deploy-browser:
-    if: github.ref == 'refs/heads/feat/navegador-proprio-chromium'
+    if: github.ref == 'refs/heads/feat/produtos-robo-flow-isolamento'
+    concurrency:
+      group: produtos-robo-flow-modal
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: production
@@ -18,10 +26,18 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate Python source
-        run: python -m compileall -q browser-service
+        run: python -m compileall -q produtos_robo_flow
+      - name: Install locked test dependencies
+        run: python -m pip install -r produtos_robo_flow/requirements.txt
+      - name: Validate private API security and lifecycle
+        run: python -m unittest discover -s produtos_robo_flow/tests -v
+      - name: Validate product browser Docker image
+        run: docker build -t mv-prod-flow:ci produtos_robo_flow
       - name: Install Modal
+        if: github.event_name == 'workflow_dispatch'
         run: python -m pip install modal==1.3.5
       - name: Require deploy credentials
+        if: github.event_name == 'workflow_dispatch'
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -31,7 +47,30 @@ jobs:
             exit 1
           }
       - name: Deploy private browser (requires Modal secret mv-private-browser-control)
+        if: github.event_name == 'workflow_dispatch'
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-        run: modal deploy browser-service/modal_app.py
+        run: modal deploy produtos_robo_flow/modal_app.py
+      - name: Smoke test deployed browser access protection
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MV_BROWSER_URL: https://warllemedicao--meu-vendedor-private-browser-browser-gateway.us-east.modal.run
+        run: |
+          python - <<'PY'
+          import os, time, urllib.request, urllib.error
+          endpoint = os.environ["MV_BROWSER_URL"] + "/health"
+          for attempt in range(6):
+              try:
+                  with urllib.request.urlopen(endpoint, timeout=45) as response:
+                      raise SystemExit(f"Unexpected public access: HTTP {response.status}")
+              except urllib.error.HTTPError as exc:
+                  if exc.code == 401:
+                      print("PASS: private health endpoint rejects unauthenticated requests")
+                      break
+                  raise SystemExit(f"Unexpected HTTP status: {exc.code}")
+              except (TimeoutError, OSError) as exc:
+                  if attempt == 5:
+                      raise SystemExit(f"Browser endpoint unreachable: {type(exc).__name__}")
+                  time.sleep(10)
+          PY
