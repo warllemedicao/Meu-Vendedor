@@ -26,3 +26,13 @@ test('alternativa Groq usa modelo multimodal documentado e inclui foto, não só
   return Response.json({choices:[{message:{content:JSON.stringify(content)}}]});
  });assert.equal(result.provider,'groq-vision');
 });
+
+test('Fotos complementares seguem a principal e duplicatas não chegam ao provedor', async () => {
+ const extra = {bytes: new Uint8Array([4, 5, 6]), mime: 'image/jpeg'};
+ await analyzeCampaignImage({...input, additional: [input, extra]}, {gemini: 'test'}, async (_, init) => {
+  const parts = JSON.parse(init.body).contents[0].parts;
+  assert.match(parts[0].text, /primeira foto é a referência principal/);
+  assert.deepEqual(parts.slice(1).map(part => part.inlineData.data), ['AQID', 'BAUG']);
+  return Response.json({candidates: [{content: {parts: [{text: JSON.stringify(content)}]}}]});
+ });
+});

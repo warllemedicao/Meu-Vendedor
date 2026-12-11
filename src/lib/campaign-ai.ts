@@ -10,17 +10,24 @@ export async function campaignInvoke(name: string, body: Record<string, unknown>
   if (data?.error) throw new Error(data.error.message ?? "Não foi possível preparar esta etapa.");
   return data;
 }
-export async function analyzeProductCampaign(product: CampaignProduct, userId: string, notes: string, seconds: number, file?: File): Promise<CampaignAnalysis> {
+export async function analyzeProductCampaign(product: CampaignProduct, userId: string, notes: string, seconds: number, file?: File, additionalPhotos: readonly File[] = [], gallery?: { primary?: string; additional: string[] }): Promise<CampaignAnalysis> {
   const client = getSupabase(); if (!client) throw new Error("Entre na conta para analisar a foto.");
-  let imagePath: string | undefined;
-  if (file) {
+  const storage = client.storage.from("mv-video-assets");
+  async function uploadPhoto(file: File) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Use uma foto JPEG, PNG ou WebP de até 10 MB.");
     const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-    imagePath = `${userId}/inputs/campaign-${crypto.randomUUID()}.${extension}`;
-    const { error } = await client.storage.from("mv-video-assets").upload(imagePath, file, { contentType: file.type, upsert: false });
+    const imagePath = `${userId}/inputs/campaign-${crypto.randomUUID()}.${extension}`;
+    const { error } = await storage.upload(imagePath, file, { contentType: file.type, upsert: false });
     if (error) throw new Error("Não foi possível salvar a foto para análise.");
+    return imagePath;
   }
-  const data = await campaignInvoke("campaign-content", { productId: product.owned ? product.id : undefined, title: product.title, imagePath, notes, seconds });
+  const imagePath = file ? await uploadPhoto(file) : gallery?.primary;
+  const remaining = 2 - (gallery?.additional.length ?? 0);
+  const additionalImagePaths = [...(gallery?.additional ?? []), ...await Promise.all(additionalPhotos.slice(0, remaining).map(uploadPhoto))];
+  const data = await campaignInvoke("campaign-content", {
+    productId: product.owned ? product.id : undefined, title: product.title, imagePath, notes, seconds,
+    ...(additionalImagePaths.length ? { additionalImagePaths } : {}),
+  });
   if (typeof data?.speech !== "string" || typeof data?.caption !== "string" || !Array.isArray(data?.hashtags) || !Array.isArray(data?.benefits)) throw new Error("A análise não retornou roteiro e publicação válidos.");
   return data as CampaignAnalysis;
 }

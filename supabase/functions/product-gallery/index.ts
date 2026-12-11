@@ -1,11 +1,26 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
+import { createAffiliatePhotoIndex } from "./affiliate-feed.ts";
+import { decryptCredentials, encryptionKey } from "../marketplace/_shared/credentials.ts";
+import { validateCredentials } from "../marketplace/_shared/shopee.ts";
 import { createGalleryHandler } from "./service.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const auth = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false } });
 const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const storage = admin.storage.from("mv-video-assets");
+const affiliatePhotoIndex = createAffiliatePhotoIndex();
 Deno.serve(createGalleryHandler({
+  affiliatePhotos: async (owner, productId, product) => {
+    const { data: row, error } = await admin.from("mv_products").select("connection_id")
+      .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee").maybeSingle();
+    if (error || !row) return [];
+    const { data: secret, error: secretError } = await admin.from("mv_connection_secrets").select("encrypted_value")
+      .eq("connection_id", row.connection_id).maybeSingle();
+    if (secretError || !secret) return [];
+    const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
+    const credentials = validateCredentials(await decryptCredentials(secret.encrypted_value, key, owner));
+    return affiliatePhotoIndex(row.connection_id, credentials, product.shopId, product.itemId);
+  },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {
     const { data, error } = await admin.from("mv_products").select("platform_id,shop_id,item_id,title,image_url").eq("user_id", owner).eq("id", id).maybeSingle();

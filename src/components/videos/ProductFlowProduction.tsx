@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { selectFlowProductReferences } from "@/lib/product-campaign-photos";
 import { getSupabase } from "@/lib/supabase/client";
 import { affiliateUrlValid } from "@/lib/product-campaign";
 import { publicationShareTargets, sharePublication, type PublicationShareTarget } from "@/lib/publication-share";
@@ -74,9 +75,10 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, productLink, productTitle, trackingView, onNext, onVideoReady }: {
+export function ProductFlowProduction({ prompt, productPhoto, additionalProductPhotos = [], presenterPhoto, productLink, productTitle, trackingView, onNext, onVideoReady }: {
   prompt: string;
   productPhoto: string | File | null;
+  additionalProductPhotos?: readonly File[];
   presenterPhoto?: string | null;
   productLink: string;
   productTitle: string;
@@ -271,7 +273,18 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
       if (!productPhoto) throw new Error("Selecione uma imagem do produto antes de gerar.");
       if (!prompt.trim() || prompt.length > 12000)
         throw new Error("O prompt excede o limite de segurança da integração (12.000 caracteres). Revise o texto antes de gerar.");
-      const images = await Promise.all([reference(productPhoto), ...(presenterPhoto ? [reference(presenterPhoto)] : [])]);
+      const required = await Promise.all([reference(productPhoto), ...(presenterPhoto ? [reference(presenterPhoto)] : [])]);
+      const seen = new Set(required.map(image => image.data));
+      const supplemental = [];
+      const capacity = presenterPhoto ? 1 : 2;
+      for (const source of additionalProductPhotos) {
+        if (supplemental.length === capacity) break;
+        const image = await reference(source);
+        if (seen.has(image.data)) continue;
+        seen.add(image.data);
+        supplemental.push(image);
+      }
+      const images = selectFlowProductReferences(required[0], supplemental, required[1]);
       if (images.reduce((sum, item) => sum + item.data.length, 0) > 3_300_000)
         throw new Error("As referências excederam o limite do robô; escolha imagens menores.");
       if (abort.signal.aborted) return;
@@ -432,6 +445,13 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
               <div className="absolute -inset-6 scale-110 blur-xl motion-safe:animate-pulse" style={{ background: "radial-gradient(ellipse at 28% 24%, #8396b7 0%, transparent 46%), radial-gradient(ellipse at 75% 72%, #695f88 0%, transparent 55%), linear-gradient(155deg, #303d50, #151d2c)" }} />
               <div className="absolute -inset-4 blur-lg motion-safe:animate-pulse" style={{ background: "radial-gradient(ellipse at 58% 38%, rgba(226,232,240,.32), transparent 38%), radial-gradient(ellipse at 37% 83%, rgba(80,113,135,.48), transparent 45%)", animationDelay: "900ms", animationDuration: "3.5s" }} />
               <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/5" />
+            </div>
+            <div aria-hidden="true" className="absolute top-2 left-2 grid size-9 place-items-center rounded-full bg-slate-950/80 text-white">
+              <svg viewBox="0 0 36 36" className="absolute inset-0 size-full -rotate-90 fill-none">
+                <circle cx="18" cy="18" r="15" className="stroke-white/25" strokeWidth="1.5" />
+                <circle cx="18" cy="18" r="15" pathLength="100" className="stroke-white motion-safe:transition-[stroke-dasharray] motion-safe:duration-500" strokeWidth="1.5" strokeLinecap="round" strokeDasharray={`${percent} 100`} />
+              </svg>
+              <span className="text-[10px] leading-none font-semibold tabular-nums">{percent}%</span>
             </div>
           </div>
           <p role="status" className="text-xs text-muted">{phase === "preparing" ? "Preparando vídeo…" : phase === "downloading" ? "Finalizando…" : "Gerando vídeo…"}</p>

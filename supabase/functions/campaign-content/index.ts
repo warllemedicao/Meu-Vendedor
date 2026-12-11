@@ -28,6 +28,12 @@ Deno.serve(async request => {
     if (![6, 7, 8, 10].includes(Number(body.seconds)) || typeof body.notes !== "string" || body.notes.length > 1500) return reply({ error: { message: "Revise duração e detalhes do produto." } }, 400);
     let title = typeof body.title === "string" ? body.title.slice(0, 500) : "";
     let path = body.imagePath;
+    const isOwnPhoto = (value: unknown): value is string =>
+      typeof value === "string" && new RegExp(`^${owner}/inputs/[A-Za-z0-9._-]+\\.(jpg|jpeg|png|webp)$`).test(value);
+    const additionalPaths = body.additionalImagePaths ?? [];
+    if (!Array.isArray(additionalPaths) || additionalPaths.length > 2 || !additionalPaths.every(isOwnPhoto)) {
+      return reply({ error: { message: "Selecione até duas fotos adicionais da sua conta." } }, 400);
+    }
     const productId = body.productId;
     let product: { platform_id: string; image_url: string | null; title: string } | null = null;
     if (productId) {
@@ -45,17 +51,23 @@ Deno.serve(async request => {
         upload: async (path, bytes, mime) => { const { error } = await storage.upload(path, bytes, { contentType: mime, upsert: false }); if (error) throw error; },
       }); path = imported.path;
     }
-    if (typeof path !== "string" || !new RegExp(`^${owner}/inputs/[A-Za-z0-9._-]+\\.(jpg|jpeg|png|webp)$`).test(path)) return reply({ error: { message: "Envie a foto do produto para a área privada da sua conta." } }, 400);
-    const { data: image, error } = await storage.download(path);
-    if (error || !image || image.size > 10 * 1024 * 1024 || image.size < 16) return reply({ error: { message: "Não foi possível carregar a foto privada do produto." } }, 422);
-    const bytes = new Uint8Array(await image.arrayBuffer());
-    const mime = bytes[0] === 255 && bytes[1] === 216 ? "image/jpeg" : [137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b) ? "image/png" : new TextDecoder().decode(bytes.slice(0,4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8,12)) === "WEBP" ? "image/webp" : null;
-    if (!mime) return reply({ error: { message: "Use uma foto JPEG, PNG ou WebP válida." } }, 422);
+    if (!isOwnPhoto(path)) return reply({ error: { message: "Envie a foto do produto para a área privada da sua conta." } }, 400);
+    const primary = await readPhoto(path, 10 * 1024 * 1024);
+    const additional = await Promise.all([...new Set<string>(additionalPaths)].filter(item => item !== path).map(item => readPhoto(item, 2 * 1024 * 1024)));
     for (const [id, until] of busy) if (until < Date.now()) busy.delete(id);
-    const content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), bytes, mime }, { gemini: Deno.env.get("PROD_CAMPANHA_GEMINI_API_KEY"), openrouter: Deno.env.get("OPENROUTER_API_KEY"), groq: Deno.env.get("GROQ_API_KEY") });
+    const content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, { gemini: Deno.env.get("PROD_CAMPANHA_GEMINI_API_KEY"), openrouter: Deno.env.get("OPENROUTER_API_KEY"), groq: Deno.env.get("GROQ_API_KEY") });
     return reply({ ...content, imagePath: path });
   } catch (error) {
     if (error instanceof VideoJobError || error instanceof IntegrationError) return reply({ error: { message: error.message } }, error.status);
     return reply({ error: { message: "Não foi possível analisar a foto agora. Tente novamente ou revise o roteiro manualmente." } }, 503);
   } finally { if (locked && owner) busy.delete(owner); }
 });
+
+async function readPhoto(path: string, maxBytes: number) {
+  const { data: image, error } = await storage.download(path);
+  if (error || !image || image.size > maxBytes || image.size < 16) throw new VideoJobError(422, "invalid_reference", "Não foi possível carregar a foto privada do produto.");
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  const mime = bytes[0] === 255 && bytes[1] === 216 ? "image/jpeg" : [137,80,78,71,13,10,26,10].every((b,i)=>bytes[i]===b) ? "image/png" : new TextDecoder().decode(bytes.slice(0,4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8,12)) === "WEBP" ? "image/webp" : null;
+  if (!mime) throw new VideoJobError(422, "invalid_reference", "Use uma foto JPEG, PNG ou WebP válida.");
+  return { bytes, mime };
+}

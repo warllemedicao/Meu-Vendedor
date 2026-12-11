@@ -74,3 +74,9 @@ Dois URLs de um mesmo item da amostra foram baixados: JPEGs 1024×1024 com hashe
 **Estado da implementação:** esses feeds ainda não alimentam o seletor de imagens do Meu Vendedor. Não foi alterado código do aplicativo nesta investigação. A próxima integração deve indexar/consultar os feeds de forma limitada e associar rigorosamente loja/item e conta, usando product_link para conferir a identidade; não varrer feeds inteiros em cada clique nem associar só por título. Campos adicionais podem mostrar variantes diferentes e exigem revisão humana antes do vídeo.
 
 Evidência sanitizada: tests/results/2026-11-10-affiliate-feed-images-live.json. Credenciais permaneceram no backend. Diagnóstico temporário encerrado na versão 4/HTTP410. Não foram gerados links, imagens, vídeos, GPU ou posts.
+
+## Campanhas Shopee em Produtos
+
+O editor de divulgação consulta `product-gallery` ao abrir um produto da conta. O modo de campanha reaproveita a conexão de afiliados e busca fotos dos feeds FULL. O índice local da função consulta até duas páginas de 500 registros de cada um dos quatro feeds mais recentes por referência e pode ser reutilizado por 15 minutos na mesma instância. O Explorer da Shopee não oferece filtro por item nessa operação. A correspondência exige o ID da loja e o ID do anúncio no link do próprio produto. Quando o feed não cobre o item, a função tenta a página do anúncio com a mesma exigência de identidade.
+
+A capa do catálogo tem prioridade. Fotos adicionais podem ser desmarcadas antes da análise ou adicionadas a partir do dispositivo. A análise aceita até três fotos do produto. No Flow, as referências continuam limitadas a três, incluindo a foto do personagem quando selecionado. Anúncios fora da parte indexada do feed, com acesso indisponível ou sem referências adicionais elegíveis podem retornar apenas a capa. A galeria completa do aplicativo Shopee depende da fonte.

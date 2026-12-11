@@ -23,7 +23,7 @@ function parseJson(text: string): unknown {
 function normalizeTitle(s: string) { return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
 
 /** Parse only the requested product's structured gallery, never unrelated <img> or recommendation cards. */
-export function listingPhotos(html: string, product: GalleryProduct): string[] {
+export function listingPhotos(html: string, product: GalleryProduct, strict = false): string[] {
   const found = new Set<string>(); let visited = 0;
   const add = (v: unknown) => {
     if (Array.isArray(v)) { v.slice(0, 20).forEach(add); return; }
@@ -42,7 +42,7 @@ export function listingPhotos(html: string, product: GalleryProduct): string[] {
     try { const url = new URL(canonical); exactUrl = url.hostname === "shopee.com.br" && (url.pathname === `/product/${product.shopId}/${product.itemId}` || url.pathname.endsWith(`-i.${product.shopId}.${product.itemId}`)); } catch { /* Missing canonical URL. */ }
     const exactTitle = typeof obj.name === "string" && normalizeTitle(obj.name) === normalizeTitle(product.title);
     const declaredIdentity = obj.itemid !== undefined || obj.itemId !== undefined || obj.shopid !== undefined || obj.shopId !== undefined;
-    if (exactItem || types.includes("Product") && (exactUrl || !canonical && !declaredIdentity && exactTitle)) {
+    if (exactItem || types.includes("Product") && (exactUrl || !strict && !canonical && !declaredIdentity && exactTitle)) {
       add(obj.images); add(obj.image); add(obj.image_urls); add(obj.imageUrls);
     }
     for (const [key, child] of Object.entries(obj)) {
@@ -69,14 +69,14 @@ async function bounded(response: Response, limit: number): Promise<Uint8Array> {
   finally { await reader.cancel(); }
   const bytes = new Uint8Array(total); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; } return bytes;
 }
-export async function discoverPhotos(product: GalleryProduct, fetcher: typeof fetch = fetch): Promise<{ urls: string[]; source: "listing" | "cover"; warning?: string }> {
+export async function discoverPhotos(product: GalleryProduct, fetcher: typeof fetch = fetch, strict = false): Promise<{ urls: string[]; source: "listing" | "cover"; warning?: string }> {
   if (product.platform !== "shopee" || !/^\d{1,20}$/.test(product.shopId) || !/^\d{1,20}$/.test(product.itemId)) throw new GalleryError(422, "unsupported_source", "A busca de fotos está disponível para anúncios Shopee do seu catálogo.");
   const cover = approvedPhoto(product.imageUrl);
   const fallback = { urls: cover ? [cover] : [], source: "cover" as const, warning: "Neste acesso ao anúncio, só conseguimos importar a foto principal. O anúncio pode ter outras fotos: abra-o na Shopee, salve as imagens desejadas e use Analisar fotos do dispositivo." };
   try {
     const response = await fetcher(`https://shopee.com.br/product/${product.shopId}/${product.itemId}`, { headers: { Accept: "text/html", "User-Agent": "MeuVendedor/1.0 product-gallery" }, redirect: "manual", signal: AbortSignal.timeout(12000) });
     const html = new TextDecoder().decode(await bounded(response, 3 * 1024 * 1024));
-    const urls = listingPhotos(html, product);
+    const urls = listingPhotos(html, product, strict);
     return urls.length ? { urls, source: "listing" } : fallback;
   } catch { return fallback; }
 }
