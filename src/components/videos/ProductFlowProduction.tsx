@@ -204,16 +204,27 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
 
   async function verifyEditor(signal?: AbortSignal) {
     let stage = "aguardando página";
-    for (let attempt = 0; attempt < 6; attempt++) {
-      if (signal?.aborted) throw new Error("Verificação interrompida.");
+    let recovered = false;
+    const checkSignal = signal ?? new AbortController().signal;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (checkSignal.aborted) throw new Error("Verificação interrompida.");
       try {
         const result = await call("ready");
+        if (checkSignal.aborted) throw new Error("Verificação interrompida.");
         if (result.ready === true) return;
         stage = result.stage ?? "editor não preparado";
+        // Recovery is restricted to confirmed absent Chrome, BEFORE stage.
+        // Never replay a generation command or change the selected profile.
+        if (stage === "chrome_not_running" && !recovered) {
+          recovered = true;
+          await call("start", { purpose: "flow" });
+          if (checkSignal.aborted) throw new Error("Verificação interrompida.");
+        }
       } catch (reason) {
+        if (checkSignal.aborted) throw new Error("Verificação interrompida.");
         stage = reason instanceof Error ? reason.message : "conexão indisponível";
       }
-      if (attempt < 5) await delay(2000, signal ?? new AbortController().signal);
+      if (attempt < 9) await delay(2000, checkSignal);
     }
     throw new Error("O Google Flow não confirmou prontidão (" + stage + "). Nenhuma geração foi solicitada.");
   }
@@ -236,11 +247,8 @@ export function ProductFlowProduction({ prompt, productPhoto, presenterPhoto, pr
     setPhase("starting"); setError("");
     try {
       await call("start", { purpose: "flow" });
-      // The established Redes control does not require a running flag from start.
-      // Confirm operation with a separate status request instead of treating
-      // an absent optional field as an error.
-      const status = await call("status");
-      if (status.running !== true) throw new Error("O Chrome de Produtos não confirmou a execução.");
+      // Readiness confirms Chrome and the actual Flow control; recover only
+      // if the backend explicitly reports that Chrome is no longer running.
       await verifyEditor();
       setPhase("ready");
     } catch (reason) { await collectEvents(); fail(reason); }
