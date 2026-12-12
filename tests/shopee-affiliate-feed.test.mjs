@@ -62,3 +62,27 @@ test("Campaign gallery keeps the catalog cover first, accepts authorized feed ph
   assert.equal(result.source, "affiliate-feed");
   assert.deepEqual(result.photos.map(photo => photo.primary), [true, false]);
 });
+
+test("Feed discovery includes more than four references and accepts numeric reference IDs", async () => {
+  const seen = [];
+  const read = createAffiliatePhotoIndex(async (_, options) => {
+    const { query, variables } = JSON.parse(options.body);
+    if (query.includes("listItemFeeds")) return Response.json({ data: { listItemFeeds: { feeds: Array.from({length:5}, (_, i) => ({ datafeedId: (i+1)+"_FULL_20261211", referenceId:i+1, date:"20261211" })) } } });
+    seen.push(variables.id);
+    return Response.json({ data:{ getItemFeedData:{ rows:variables.id.startsWith("5_")?[row("https://shopee.com.br/product/10/1")]:[],pageInfo:{hasMore:false} } } });
+  });
+  assert.deepEqual(await read("connection", {appId:"test",secret:"test-key"}, "10","1"), [first,second]);
+  assert.equal(seen.length,5);
+});
+
+test("Feed query retries without optional limit field when provider rejects it", async () => {
+  let retries=0;
+  const read=createAffiliatePhotoIndex(async (_,options)=>{
+    const {query}=JSON.parse(options.body);
+    if(query.includes("listItemFeeds")) return Response.json({data:{listItemFeeds:{feeds:[{datafeedId:"1_FULL_20261211",referenceId:"1",date:"20261211"}]}}});
+    if(query.includes("hasMore limit")) {retries++;return Response.json({errors:[{message:"Unknown field limit"}]});}
+    return Response.json({data:{getItemFeedData:{rows:[row("https://shopee.com.br/product/10/1")],pageInfo:{hasMore:false}}}});
+  });
+  assert.deepEqual(await read("connection",{appId:"test",secret:"test-key"},"10","1"),[first,second]);
+  assert.equal(retries,1);
+});

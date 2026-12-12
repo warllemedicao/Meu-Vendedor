@@ -6,6 +6,7 @@ on:
       - main
       - fix/ml-scroll-normal-20261203
       - feat/shopee-pagina-comercial
+      - fix/shopee-feed-diagnostics
   workflow_dispatch:
     inputs:
       frontend_only:

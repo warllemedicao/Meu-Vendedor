@@ -51,17 +51,24 @@ async function advanceFeedScan(scan: FeedScan, credentials: ShopeeCredentials, f
     const newest = new Map<string, string>();
     for (const feed of [...(Array.isArray(feeds) ? feeds : [])]
       .filter(feed => typeof feed?.datafeedId === "string" && /^\d+_FULL_\d{8}$/.test(feed.datafeedId) &&
-        typeof feed.referenceId === "string" && /^\d{8}$/.test(feed.date)).sort((a, b) => b.date.localeCompare(a.date))) {
-      if (!newest.has(feed.referenceId)) newest.set(feed.referenceId, feed.datafeedId);
-      if (newest.size === 4) break;
+        ["string", "number"].includes(typeof feed.referenceId) && /^\d{8}$/.test(String(feed.date))).sort((a, b) => String(b.date).localeCompare(String(a.date)))) {
+      if (!newest.has(String(feed.referenceId))) newest.set(String(feed.referenceId), feed.datafeedId);
+      
     }
     scan.feeds = [...newest.values()].map(id => ({ id, offset: 0 }));
   }
   const read = async (feed: FeedCursor) => {
-    const data = await shopeeRequest(credentials, feedPage, { id: feed.id, offset: feed.offset, limit: pageSize }, request);
+    let data;
+    try {
+      data = await shopeeRequest(credentials, feedPage, { id: feed.id, offset: feed.offset, limit: pageSize }, request);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "provider_rejected") throw error;
+      data = await shopeeRequest(credentials, feedPage.replace("hasMore limit", "hasMore"), { id: feed.id, offset: feed.offset, limit: pageSize }, request);
+    }
     const page = data.getItemFeedData as { rows?: unknown; pageInfo?: { hasMore?: boolean; limit?: number } } | undefined;
-    if (!Array.isArray(page?.rows) || typeof page.pageInfo?.hasMore !== "boolean") return false;
+    if (!Array.isArray(page?.rows) || typeof page.pageInfo?.hasMore !== "boolean") throw new Error("invalid_feed_page");
     indexFeedPhotos(page.rows, scan.photos);
+    console.info("shopee_feed_scan", JSON.stringify({ offset: feed.offset, rows: page.rows.length, hasMore: page.pageInfo.hasMore, indexed: scan.photos.size }));
     const reportedLimit = Number(page.pageInfo.limit);
     feed.offset += Number.isInteger(reportedLimit) && reportedLimit > 0 && reportedLimit <= pageSize ? reportedLimit : pageSize;
     return page.pageInfo.hasMore;
@@ -73,7 +80,10 @@ async function advanceFeedScan(scan: FeedScan, credentials: ShopeeCredentials, f
       const result = results[index];
       return result.status === "rejected" || result.value;
     });
-    if (results.some(result => result.status === "rejected")) break;
+    if (results.some(result => result.status === "rejected")) {
+      console.warn("shopee_feed_scan_incomplete", JSON.stringify({ failed: results.filter(result => result.status === "rejected").length, remaining: scan.feeds.length }));
+      break;
+    }
   }
 }
 
@@ -91,10 +101,10 @@ export function createAffiliatePhotoIndex(fetcher: typeof fetch = fetch) {
     }
     const known = scan.photos.get(key);
     if (known && known.length > 1) return known;
-    if (!scan.pending && now >= scan.nextProbe && scan.photos.size < 16_000 && scan.feeds?.length !== 0) {
+    if (!scan.pending && now >= scan.nextProbe && scan.photos.size < maxIndexedProducts && scan.feeds?.length !== 0) {
       const current = scan;
       scan.nextProbe = now + 5_000;
-      scan.pending = advanceFeedScan(scan, credentials, fetcher).catch(() => {}).finally(() => { current.pending = undefined; });
+      scan.pending = advanceFeedScan(scan, credentials, fetcher).catch((error: unknown) => { console.warn("shopee_feed_scan_error", (error as { code?: string })?.code ?? "scan_failed"); }).finally(() => { current.pending = undefined; });
     }
     await scan.pending;
     return scan.photos.get(key) ?? [];
