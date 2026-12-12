@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogOptions, verifyCatalogOffers } from '../supabase/functions/marketplace/_shared/catalog-search.ts';
+import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers } from '../supabase/functions/marketplace/_shared/catalog-search.ts';
 import { createVideoDatabase } from './helpers/video-db.mjs';
 import { shopeeOfferPresentation } from '../src/lib/shopee-product-summary.ts';
 
@@ -37,6 +37,15 @@ test('validates grouped identities with one official GraphQL request and ignores
   assert.equal(priority.filtered,false);
 });
 
+test('switches between multiple photos by default and exactly one known photo', () => {
+  const defaults = catalogOptions({ catalog: true, singlePhoto: false });
+  const single = catalogOptions({ catalog: true, singlePhoto: true });
+  assert.equal(defaults.filtered, true);
+  assert.equal(single.filtered, true);
+  assert.deepEqual([0, 1, 2, 9].map(count => matchesKnownPhotos(defaults.photoMode, count)), [false, false, true, true]);
+  assert.deepEqual([0, 1, 2, 9].map(count => matchesKnownPhotos(single.photoMode, count)), [false, true, false, false]);
+});
+
 test('searches complementary feeds with AND filters, verifies RPC privileges, and respects ownership', async () => {
   const db=await createVideoDatabase();
   const owner='11111111-1111-4111-8111-111111111111';
@@ -59,7 +68,15 @@ test('searches complementary feeds with AND filters, verifies RPC privileges, an
     const meta=(await db.query("select * from public.mv_shopee_card_content($1,$2,array['11:22'])",[owner,connection])).rows[0];
     assert.equal(meta.images,2);
     assert.equal(meta.additional,true);
+    const named = async (user,single,offset=0) => (await db.query(
+      "select * from public.mv_shopee_discover_named_images($1,$2,'aspirador gaabor',$3,false,false,'content',$4,1)",
+      [user,connection,single,offset])).rows;
+    assert.deepEqual(await named(owner,false),[{shop_id:'11',item_id:'22'}]);
+    assert.deepEqual(await named(owner,true),[{shop_id:'11',item_id:'23'}]);
+    assert.deepEqual(await named(owner,true,1),[]);
+    assert.deepEqual(await named(stranger,true),[]);
     await db.exec("set role authenticated");
+    await assert.rejects(named(owner,true),/permission denied/);
     await assert.rejects(discover(owner,false,false),/permission denied/);
   } finally { await db.close(); }
 });

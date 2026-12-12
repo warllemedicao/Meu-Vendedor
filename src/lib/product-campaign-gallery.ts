@@ -18,11 +18,11 @@ export type ProductGallery = {
 
 const mimeByExtension: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp" };
 
-export async function loadCampaignGallery(productId: string, userId: string, signal: AbortSignal): Promise<ProductGallery> {
+export async function loadCampaignGallery(productId: string, userId: string, signal: AbortSignal, refresh = false): Promise<ProductGallery> {
   const client = getSupabase();
   if (!client) throw new Error("Conexão indisponível.");
   const { data, error } = await client.functions.invoke("product-gallery", {
-    body: { productId, purpose: "campaign" },
+    body: { productId, purpose: "campaign", ...(refresh ? { refresh: true } : {}) },
     signal,
     timeout: 40_000,
   });

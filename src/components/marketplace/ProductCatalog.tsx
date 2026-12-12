@@ -24,7 +24,7 @@ export function ProductCatalog({discovery=false,view="products",shopeeStyle=fals
 }
 type View = "offers" | "products" | "dashboard" | "trends" | "top10";
 // Coalescência evita duas consultas idênticas na montagem em Strict Mode.
-const noFilters = { photos: false, description: false, technical: false };
+const noFilters = { singlePhoto: false, description: false, technical: false };
 type ContentFilters = typeof noFilters;
 const pendingPages = new Map<string, Promise<Awaited<ReturnType<typeof marketplaceAction>>>>();
 function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback: boolean, catalog: boolean, filters: ContentFilters) {
@@ -46,8 +46,8 @@ function UserProducts({userId,connectionId,discovery,view,shopeeStyle,promotiona
     {shopeeStyle && <button type="button" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(v=>!v)} className="rounded-md border border-[#EE4D2D] px-4 py-2 text-sm text-[#b93620]">{favoritesOnly ? "Ver catálogo" : "♡ Meus produtos"}</button>}
     {shopeeStyle && !favoritesOnly && <fieldset className="flex flex-wrap gap-3 text-sm">
       <legend className="sr-only">Filtrar conteúdo</legend>
-      <button type="button" aria-pressed={!Object.values(filters).some(Boolean)} className="rounded-md border border-border px-2 py-1 aria-pressed:bg-accent-soft" onClick={()=>setFilters(noFilters)}>Todos os produtos</button>
-      {([["photos","Com fotos adicionais"],["description","Com descrição comercial"],["technical","Com informações técnicas"]] as const).map(([field,label])=>
+      <button type="button" aria-pressed={!Object.values(filters).some(Boolean)} className="rounded-md border border-border px-2 py-1 aria-pressed:bg-accent-soft" onClick={()=>setFilters(noFilters)}>Limpar filtros</button>
+      {([["singlePhoto","Somente produtos com uma foto"],["description","Com descrição comercial"],["technical","Com informações técnicas"]] as const).map(([field,label])=>
         <label key={field} className="flex items-center gap-1"><input type="checkbox" checked={filters[field]} onChange={event=>setFilters(previous=>({...previous,[field]:event.target.checked}))}/>{label}</label>)}
     </fieldset>}
     {!shopeeStyle && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDiscounts} onChange={e=>setOnlyDiscounts(e.target.checked)}/>Somente com desconto informado nas páginas carregadas</label>}
@@ -108,7 +108,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
       const signature = pageKey(data.products);
       setProducts(old=>[...new Map([...old,...data.products!].map(p=>[p.external_id,p])).values()]);
       if (searchFallback) setFallbackScans(value => value + 1);
-      setCatalogPartial(Boolean(data.catalogPartial));setPage(page+1);setHasNext(data.hasNextPage && (!signature || signature !== previousPageIds.current));setUpdated(data.fetchedAt??null);
+      setCatalogPartial(Boolean(data.catalogPartial));setPage(page+1);setHasNext(data.hasNextPage && (shopeeStyle || !signature || signature !== previousPageIds.current));setUpdated(data.fetchedAt??null);
       previousPageIds.current = signature;
     }catch(failure){if(active.current)setError(failure instanceof Error?failure.message:"Não foi possível carregar mais produtos.");}
     finally{lock.current=false;if(active.current)setLoading(false);}
@@ -163,7 +163,7 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
     void loadProductCommercialDetails(product.id, request.signal).then(result => {
       if (!request.signal.aborted) setCommercialDetails(result);
     }).catch(() => {});
-    void loadCampaignGallery(product.id, ownerId, request.signal).then(result => {
+    void loadCampaignGallery(product.id, ownerId, request.signal, attempt > 0).then(result => {
       if (!request.signal.aborted) setGallery(result);
     }).catch(() => { if (!request.signal.aborted) setGallery({ photos: [], incomplete: true }); });
     return () => request.abort();

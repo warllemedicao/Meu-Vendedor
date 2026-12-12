@@ -124,6 +124,33 @@ test("gallery serves authenticated official details without requesting a retail 
   assert.equal(result.counts.validatedFiles, 8);
 });
 
+test("Shopee gallery reuses stored CDN images and retries failed data", async () => {
+  const productId = "00000000-0000-0000-0000-000000000001";
+  let downloads = 0;
+  let badPhoto = true;
+  let writes = 0;
+  const gallery = createGalleryHandler({
+    authenticate: async () => "owner",
+    findProduct: async () => ({ platform: "shopee", shopId: "11", itemId: "22", title: "Teste", imageUrl: cover }),
+    affiliateContent: async () => ({ ...mergeFeedContent([{ photos: [{ url: cover + "2", source: "affiliate-feed" }] }]), catalogStatus: "available" }),
+    store: async (_path, _bytes, _mime, uploadFirst) => { assert.equal(uploadFirst, true); writes++; },
+    fetcher: async url => {
+      downloads++;
+      if (url !== cover && badPhoto) return new Response("indisponível", { status: 503 });
+      return new Response(Uint8Array.from([255,216,255,url === cover ? 1 : 2,...new Array(20).fill(0)]));
+    },
+  });
+  const open = async () => (await gallery(new Request("http://localhost/", { method: "POST", body: JSON.stringify({
+    purpose: "campaign", productId,
+  }) }))).json();
+  assert.equal((await open()).failed, 1);
+  badPhoto = false;
+  assert.equal((await open()).photos.length, 2);
+  assert.equal((await open()).photos.length, 2);
+  assert.equal(downloads, 3);
+  assert.equal(writes, 2);
+});
+
 test("transactional FULL and DELTA cursors isolate membership, preserve partial fields and reject replays", async () => {
   const db = await createVideoDatabase();
   const owner = "11111111-1111-4111-8111-111111111111";
