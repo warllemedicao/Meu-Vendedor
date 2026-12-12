@@ -51,6 +51,8 @@ test("validates identity and ignores malformed descriptions, duplicate images an
   assert.equal(parse({}).content.photos.length, 1);
   assert.equal(parse({}).content.description, undefined);
   assert.equal(parse({ description: "Só texto " + secondary }).content.photos.length, 1);
+  assert.equal(parse({ description: "  A\u0000 B\ud800 👍  " }).content.originalDescription, "  A� B� 👍  ");
+  assert.equal(parse({ description: "  A\u0000 B\ud800 👍  " }).content.description, "  A� B� 👍  ");
   assert.equal(parse({ description: "Só texto" }).content.description, "Só texto");
   assert.equal(parse({ model_names: "Azul, marinho" }).content.models, undefined);
   assert.equal(parse({ itemid: "99" }), undefined);
