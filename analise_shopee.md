@@ -566,3 +566,11 @@ A função `product-gallery` v136 usa páginas de até 250 linhas e reduz para 1
 Na interface publicada, a busca normal por **caneca personalizada** com os filtros de fotos adicionais e descrição passou de 12 para 33 cards após o carregamento de mais páginas. O anúncio **Caneca Personalizada Promovida A Bisavó**, loja `1490269163`, item `22798541910`, foi exibido após confirmação pela V2. A oferta retornou **R$ 29,60**, **16%** de comissão e estimativa de **R$ 4,74**. O popup exibiu duas imagens verificadas, descrição e preço anterior de **R$ 54,99**.
 
 A execução desta etapa foi limitada à integração Shopee e ao popup de Produtos. Os PRs #73 e #74 são ancestrais das alterações. Foram aprovados 10 testes focados na Shopee e 556 verificações automatizadas de regressão no repositório.
+
+### 18.3 Revalidação após a publicação do PR #75
+
+Em 12/12/2026, às 18h09 de São Paulo, a pesquisa autenticada por **aspirador gaabor**, com o filtro **Com fotos adicionais**, exibiu o anúncio da loja `1856312126`, item `58273937065`. A consulta V2 atualizou a oferta às 18h09min23s e confirmou o preço de **R$ 158,00**, a comissão de **6%** e a estimativa de **R$ 9,48**. O card indicou oito referências, e o popup confirmou **oito imagens verificadas**, descrição do vendedor e variações **127 V** e **220 V**. Em uma abertura, a confirmação da galeria levou mais de 16 segundos e apareceu na leitura seguinte.
+
+Na consulta ao Supabase às 18h08, sete dos oito cursores FULL/DELTA estavam completos. A carga DELTA ainda ativa havia avançado até o offset **47.650**. As duas conexões estavam sem erro registrado na última execução. A publicação do código ficou no [PR #75](https://github.com/warllemedicao/Meu-Vendedor/pull/75), com validação e publicação do frontend aprovadas no [GitHub Actions](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49021842134).
+
+A revalidação foi limitada à pesquisa e ao popup de Produtos. Foram executados os 10 testes focados na integração Shopee.
