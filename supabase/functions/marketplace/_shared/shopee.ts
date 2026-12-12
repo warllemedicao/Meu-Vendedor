@@ -70,7 +70,7 @@ export async function shopeeRequest(credentials: ShopeeCredentials, query: strin
     const text = await response.text();
     if (text.length > 4_000_000) throw new Error();
     // Identificadores Int64 não podem perder precisão ao passar pelo JSON do JavaScript.
-    payload = JSON.parse(text.replace(/"(itemId|shopId|sales|conversionId|modelId|collectionId|categoryId)"\s*:\s*(\d+)/g, '"$1":"$2"'));
+    payload = JSON.parse(text.replace(/"(itemId|shopId|sales|conversionId|modelId|collectionId|categoryId|referenceId)"\s*:\s*(\d+)/g, '"$1":"$2"'));
   } catch { throw new IntegrationError("invalid_response", "A Shopee retornou uma resposta inválida."); }
   if (payload.errors?.some(error => typeof error === "object" && error !== null && (error as { extensions?: { code?: number } }).extensions?.code === 10000)) throw new IntegrationError("provider_system_error", "A Shopee está com uma falha interna nesta consulta. As demais ofertas continuam disponíveis.", 503);
   if (payload.errors?.length || !payload.data) throw new IntegrationError("provider_rejected", "A Shopee não autorizou a operação ou os dados solicitados. Confira o acesso à Open API.", 422);

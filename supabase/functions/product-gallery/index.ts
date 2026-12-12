@@ -1,25 +1,22 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { createAffiliatePhotoIndex } from "./affiliate-feed.ts";
-import { decryptCredentials, encryptionKey } from "../marketplace/_shared/credentials.ts";
-import { validateCredentials } from "../marketplace/_shared/shopee.ts";
+import { mergeFeedContent, type FeedContent } from "./feed-content.ts";
+import { createFeedWorker } from "./feed-worker.ts";
 import { createGalleryHandler } from "./service.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const auth = createClient(url, Deno.env.get("SUPABASE_ANON_KEY")!, { auth: { persistSession: false } });
 const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const storage = admin.storage.from("mv-video-assets");
-const affiliatePhotoIndex = createAffiliatePhotoIndex();
-Deno.serve(createGalleryHandler({
-  affiliatePhotos: async (owner, productId, product) => {
-    const { data: row, error } = await admin.from("mv_products").select("connection_id")
-      .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee").maybeSingle();
-    if (error || !row) return [];
-    const { data: secret, error: secretError } = await admin.from("mv_connection_secrets").select("encrypted_value")
-      .eq("connection_id", row.connection_id).maybeSingle();
-    if (secretError || !secret) return [];
-    const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
-    const credentials = validateCredentials(await decryptCredentials(secret.encrypted_value, key, owner));
-    return affiliatePhotoIndex(row.connection_id, credentials, product.shopId, product.itemId);
+const feedWorker = createFeedWorker(admin);
+const gallery = createGalleryHandler({
+  affiliateContent: async (owner, productId, product) => {
+    const { data: row, error } = await admin.from("mv_products").select("connection_id,mv_connections!inner(status)")
+      .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee").eq("mv_connections.status", "connected").maybeSingle();
+    if (error || !row) return mergeFeedContent([]);
+    const { data: entries, error: readError } = await admin.from("mv_shopee_feed_items").select("content")
+      .eq("connection_id", row.connection_id).eq("shop_id", product.shopId).eq("item_id", product.itemId)
+      .order("feed_day", { ascending: false }).order("updated_at", { ascending: false }).order("reference_id");
+    return mergeFeedContent(readError ? [] : entries.map(entry => entry.content as FeedContent));
   },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {
@@ -39,4 +36,16 @@ Deno.serve(createGalleryHandler({
       if (!concurrent || concurrent.size > 5 * 1024 * 1024 || await hash(new Uint8Array(await concurrent.arrayBuffer())) !== expected) throw error;
     }
   },
-}));
+});
+Deno.serve(async request => {
+  if (request.method === "POST" && !request.headers.has("origin") && !request.headers.has("authorization")) {
+    const input = await request.text();
+    if (input.length <= 128) {
+      let lease: unknown;
+      try { lease = JSON.parse(input)?.feedSyncLease; } catch { /* Handled by gallery authentication. */ }
+      if (typeof lease === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(lease)) return feedWorker(lease);
+    }
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  return gallery(request);
+});

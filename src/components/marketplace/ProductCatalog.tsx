@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { getSupabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/auth/AuthProvider";
-import { loadCampaignGallery, type ProductGallery } from "@/lib/product-campaign-gallery";
+import { loadCampaignGallery, loadProductCommercialDetails, type ProductGallery } from "@/lib/product-campaign-gallery";
 import { ShopeeListingGallery } from "./ShopeeListingGallery";
 import { ProductCampaign } from "@/components/videos/ProductCampaign";
 import { useMarketplace } from "./MarketplaceProvider";
@@ -131,6 +131,7 @@ const noPhotos: ProductGallery["photos"] = [];
 function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:MarketplaceProduct;onClose:()=>void;discovery:boolean;shopeeStyle:boolean}) {
   const { user } = useAuth();
   const [gallery, setGallery] = useState<ProductGallery | null>(null);
+  const [commercialDetails, setCommercialDetails] = useState<ProductGallery["details"]>();
   const ownerId = user?.id;
   const [favorite,setFavorite]=useState<boolean|null>(null);
   const [favoriteBusy,setFavoriteBusy]=useState(false);
@@ -140,30 +141,46 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
   useEffect(() => {
     if (!ownerId || !shopeeStyle) return;
     const request = new AbortController();
+    void loadProductCommercialDetails(product.id, request.signal).then(result => {
+      if (!request.signal.aborted) setCommercialDetails(result);
+    }).catch(() => {});
     void loadCampaignGallery(product.id, ownerId, request.signal).then(result => {
       if (!request.signal.aborted) setGallery(result);
     }).catch(() => { if (!request.signal.aborted) setGallery({ photos: [] }); });
     return () => request.abort();
   }, [ownerId, product.id, shopeeStyle]);
-  const details = gallery?.details;
+  const details = gallery?.details ?? commercialDetails;
   const title = details?.name || product.title;
   const [launchRequest,setLaunchRequest]=useState(0);
   const [busy,setBusy]=useState(false);const [url,setUrl]=useState("");const [error,setError]=useState("");const [notice,setNotice]=useState("");
   async function generate(){if(busy || (shopeeStyle && gallery === null))return;if(url){setLaunchRequest(value=>value+1);return;}setBusy(true);setError("");setNotice("");try{const result=await marketplaceAction("generate_link",{productId:product.id});if(!result.url)throw new Error("Nenhum link foi retornado.");setUrl(result.url);setNotice("Link gerado e salvo.");}catch(err){setError(err instanceof Error?err.message:"Não foi possível gerar o link.");if(!shopeeStyle)setLaunchRequest(value=>value+1);}finally{setBusy(false);}}
   async function copy(){try{await navigator.clipboard.writeText(url);setNotice("Link copiado.");}catch{setNotice("Selecione o link e copie manualmente.");}}
   async function share(){if(!navigator.share){await copy();return;}try{await navigator.share({title:product.title,url});}catch(err){if(!(err instanceof Error&&err.name==="AbortError"))setNotice("Não foi possível abrir o compartilhamento. Você pode copiar o link.");}}
-  if (shopeeStyle) return <ProductCampaign hideLauncher launchRequest={1} onClose={onClose} managedGallery={gallery} product={{id:product.id,title,platform:"Shopee",imageUrl:product.image_url,productUrl:product.product_url,price:product.price_min!=null||product.price_max!=null?shopeeProductSummary(product).price:undefined,owned:true}} productCard={({generateLink,busy,affiliateUrl})=><div className="space-y-4">
+  if (shopeeStyle) return <ProductCampaign hideLauncher launchRequest={1} onClose={onClose} managedGallery={gallery ? { ...gallery, details } : null} product={{id:product.id,title,platform:"Shopee",imageUrl:product.image_url,productUrl:product.product_url,price:product.price_min!=null||product.price_max!=null?shopeeProductSummary(product).price:undefined,owned:true}} productCard={({generateLink,busy,affiliateUrl})=><div className="space-y-4">
     <div className="grid gap-6 rounded-lg border border-[#EE4D2D]/40 bg-surface p-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:p-6">
       <div className="space-y-3"><ShopeeListingGallery title={title} cover={product.image_url} photos={gallery?.photos ?? noPhotos}/><button type="button" aria-pressed={favorite===true} disabled={favorite===null||favoriteBusy} onClick={()=>void toggleFavorite()} className="flex w-full items-center justify-center gap-2 rounded-md border border-[#EE4D2D] px-4 py-2 text-[#b93620] disabled:opacity-50"><span aria-hidden="true">{favorite?"♥":"♡"}</span>{favorite?"Favoritado":"Favoritar"}</button>{favoriteError&&<p role="alert" className="text-sm text-danger">{favoriteError}</p>}</div>
       <div className="min-w-0 space-y-4">
         <h2 className="text-xl font-semibold">{title}</h2>
-        <div className="flex flex-wrap items-center gap-3 text-sm">{product.rating!=null&&<span className="text-[#b93620]">★ {product.rating}</span>}<span>{shopeeProductSummary(product).sales} vendidos (API)</span></div><div className="rounded-md bg-[#EE4D2D]/10 p-4"><p className="text-3xl font-semibold text-[#b93620] dark:text-[#ff927b]">{shopeeProductSummary(product).price}</p>{Number(product.discount_percent)>0&&<p className="text-sm text-[#b93620]">{product.discount_percent}% de desconto informado</p>}</div><dl className="space-y-3 text-sm"><div><dt className="text-muted">Frete</dt><dd>Não confirmado</dd></div><div><dt className="text-muted">Parcelamento</dt><dd>Não confirmado</dd></div><div><dt className="text-muted">Comissão</dt><dd className="text-lg font-semibold text-[#b93620]">{shopeeProductSummary(product).commission}</dd></div></dl>
-        {gallery === null ? <p role="status" className="text-sm text-muted">Buscando fotos e detalhes do anúncio…</p> : gallery.photos.length <= 1 ? <p className="text-xs text-muted">Somente a capa foi recuperada neste acesso.</p> : null}
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {details?.shopName || product.shop_name ? <span>{product.shop_name || details?.shopName}</span> : null}
+          {(product.rating ?? details?.rating) != null && <span className="text-[#b93620]">★ {product.rating ?? details?.rating}</span>}
+          {product.sales != null && <span>{shopeeProductSummary(product).sales} vendidos</span>}
+        </div>
+        <div className="rounded-md bg-[#EE4D2D]/10 p-4">
+          {details?.originalPrice != null && <p className="text-sm text-muted">Preço original no catálogo {formatShopeePrice(details.originalPrice)}</p>}
+          <p className="text-3xl font-semibold text-[#b93620] dark:text-[#ff927b]">
+            {product.price_min != null || product.price_max != null || details?.promotionalPrice == null
+              ? shopeeProductSummary(product).price : formatShopeePrice(details.promotionalPrice)}
+          </p>
+          {Number(product.discount_percent ?? details?.discount) > 0 && <p className="text-sm text-[#b93620]">{product.discount_percent ?? details?.discount}% de desconto informado</p>}
+        </div>
+        <dl className="text-sm"><dt className="text-muted">Comissão</dt><dd className="text-lg font-semibold text-[#b93620]">{shopeeProductSummary(product).commission}</dd></dl>
+        {gallery === null && <p role="status" className="text-sm text-muted">Carregando imagens adicionais…</p>}
         {!affiliateUrl && <button type="button" disabled={busy} onClick={()=>void generateLink()} className="w-full rounded-md bg-[#EE4D2D] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Gerando link…" : "Gerar link e criar divulgação"}</button>}
         
       </div>
     </div>
-    {(details?.description || details?.specifications?.length || details?.variations?.length) && <section className="space-y-3 rounded-lg border border-[#EE4D2D]/30 bg-surface p-5"><h3 className="font-semibold">Descrição e especificações</h3>{details.description && <p className="whitespace-pre-wrap text-sm">{details.description}</p>}{[...(details.specifications ?? []), ...(details.variations ?? [])].map((value,index)=><p key={index} className="text-sm">{value}</p>)}</section>}
+    {details && <ShopeeCommercialDetails details={details}/>}
   </div>}/>;
   return <section aria-label={`Ficha de ${product.title}`} className="rounded-xl border border-primary bg-surface p-5">
     <div className="flex items-start justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2><button type="button" onClick={onClose} className="shrink-0 text-sm text-muted underline">Fechar ficha</button></div>
@@ -188,4 +205,34 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
     </div>
     <ProductCampaign managedGallery={shopeeStyle ? gallery : undefined} hideLauncher={!discovery} launchRequest={launchRequest} product={{id:product.id,title,platform:"Shopee",imageUrl:product.image_url,productUrl:product.product_url,price:product.price_min!=null||product.price_max!=null?shopeeProductSummary(product).price:undefined,owned:true}} initialAffiliateUrl={url}/>
   </section>;
+}
+
+const formatShopeePrice = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+function ShopeeCommercialDetails({ details }: { details: NonNullable<ProductGallery["details"]> }) {
+  const categories = details.categories?.flatMap(category => category.name ? [category.name] : []);
+  return <div className="space-y-2">
+    {details.description && <details className="rounded-lg border border-border p-4">
+      <summary className="cursor-pointer font-medium">Descrição do vendedor</summary>
+      <p className="mt-3 whitespace-pre-wrap break-words text-sm">{details.description}</p>
+      {details.conflictingVoltage && <p className="mt-3 text-sm text-muted">A descrição cita uma voltagem diferente das opções anunciadas.</p>}
+    </details>}
+    {!!details.specifications?.length && <details className="rounded-lg border border-border p-4">
+      <summary className="cursor-pointer font-medium">Características técnicas</summary>
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">{details.specifications.map((value, index) => <li key={index}>{value}</li>)}</ul>
+    </details>}
+    {!!details.variations?.length && <details className="rounded-lg border border-border p-4">
+      <summary className="cursor-pointer font-medium">Variações</summary>
+      <ul className="mt-3 flex flex-wrap gap-2 text-sm">{details.variations.map((value, index) => <li key={index} className="rounded-md border border-border px-3 py-1">{value}</li>)}</ul>
+    </details>}
+    {(Boolean(categories?.length) || details.condition || details.shopRating != null || details.likes != null) && <details className="rounded-lg border border-border p-4">
+      <summary className="cursor-pointer font-medium">Mais informações</summary>
+      <dl className="mt-3 grid gap-2 text-sm">
+        {!!categories?.length && <div><dt className="font-medium">Categoria</dt><dd>{categories.join(" / ")}</dd></div>}
+        {details.condition && <div><dt className="font-medium">Condição</dt><dd>{details.condition}</dd></div>}
+        {details.shopRating != null && <div><dt className="font-medium">Avaliação da loja</dt><dd>{details.shopRating}</dd></div>}
+        {details.likes != null && <div><dt className="font-medium">Favoritos na Shopee</dt><dd>{details.likes}</dd></div>}
+      </dl>
+    </details>}
+  </div>;
 }

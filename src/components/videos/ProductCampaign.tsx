@@ -38,13 +38,14 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
   const setSpeech = (value: string) => setSpeechEdit({ source: initialSpeech, value });
   const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photo, setPhoto] = useState<File>();
   const [additionalPhotos, setAdditionalPhotos] = useState<File[]>([]);
-  const [localGallery, setGallery] = useState<CampaignGalleryPhoto[]>([]);
-  const gallery = managedGallery?.photos ?? localGallery;
-  const [excludedPhotos, setExcludedPhotos] = useState<string[]>([]);
+  const [localGallery, setGallery] = useState<ProductGallery>({ photos: [] });
+  const gallery = managedGallery?.photos ?? localGallery.photos;
+  const [photoSelections, setPhotoSelections] = useState<Record<string, boolean>>({});
+  const selected = (item: CampaignGalleryPhoto) => photoSelections[item.path] ?? item.source !== "description";
   const [galleryLoading, setGalleryLoading] = useState(false);
   const galleryRequest = useRef<AbortController | null>(null);
   const catalogCover = gallery.find(item => item.primary);
-  const selectedGalleryPhotos = gallery.filter(item => !item.primary && !excludedPhotos.includes(item.path));
+  const selectedGalleryPhotos = gallery.filter(item => !item.primary && selected(item));
   const flowPhotos = [...selectedGalleryPhotos.map(item => item.file), ...additionalPhotos];
   const [showPrompt, setShowPrompt] = useState(false);
   const [scene, setScene] = useState("Ambiente coerente com o produto e iluminação natural");
@@ -73,7 +74,7 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
     setGalleryLoading(true);
     try {
       const result = await loadCampaignGallery(product.id, user.id, request.signal);
-      if (!request.signal.aborted) setGallery(result.photos);
+      if (!request.signal.aborted) setGallery(result);
     } catch { /* References are optional; the catalog image remains available. */ }
     finally { if (!request.signal.aborted) setGalleryLoading(false); }
   }
@@ -142,10 +143,14 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   async function analyze() {
     if (!user || busy || managedGallery === null || galleryLoading) return; setBusy(true); setError(""); setNotice("");
     try {
-      const details = managedGallery?.details;
+      const details = managedGallery?.details ?? localGallery.details;
       const verifiedContext = [
-        notes, product.price ? `Preço informado pelo catálogo: ${product.price}` : "",
-        details?.description, ...(details?.specifications ?? []), ...(details?.variations ?? []),
+        "Use somente características explícitas. Omita dados ambíguos, alegações sem confirmação e unidades ausentes.",
+        details?.variations?.length ? `Variações anunciadas • ${details.variations.slice(0, 16).join(", ")}` : "",
+        ...(details?.advertisingSpecifications ?? []).slice(0, 8),
+        product.price ? `Preço informado pelo catálogo • ${product.price}` : "",
+        notes.trim().slice(0, 400),
+        details?.advertisingDescription ? `Texto do vendedor • ${details.advertisingDescription}` : "",
       ].filter(Boolean).join("\n").slice(0, 1500);
       const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024).slice(0, 2);
       const value = await analyzeProductCampaign(product, user.id, compact ? verifiedContext : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
@@ -175,8 +180,8 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
             {gallery.some(item => !item.primary) && <fieldset className="flex flex-wrap gap-2">
               <legend className="mb-2 text-sm">Fotos do anúncio</legend>
               {gallery.filter(item => !item.primary).map((item, index) =>
-                <GalleryPhoto key={item.path} photo={item.file} label={`Foto adicional ${index + 1}`} checked={!excludedPhotos.includes(item.path)}
-                  onChange={checked => setExcludedPhotos(current => checked ? current.filter(path => path !== item.path) : [...current, item.path])} />
+                <GalleryPhoto key={item.path} photo={item.file} label={item.source === "description" ? `Imagem informativa ${index + 1}` : `Foto adicional ${index + 1}`} checked={selected(item)}
+                  onChange={checked => setPhotoSelections(current => ({ ...current, [item.path]: checked }))} />
               )}
             </fieldset>}
             <label className="block text-sm">{hasCatalogPhoto ? "Mais fotos do mesmo anúncio (opcional)" : "Fotos do produto"}

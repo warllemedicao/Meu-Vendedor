@@ -1,3 +1,4 @@
+import { mergeFeedContent } from "./feed-content.ts";
 import { approvedPhoto, discoverPhotos, GalleryError, readPhoto, type GalleryProduct } from "./gallery.ts";
 
 export interface GalleryDependencies {
@@ -5,7 +6,7 @@ export interface GalleryDependencies {
   findProduct(userId: string, productId: string): Promise<GalleryProduct | null>;
   store(path: string, bytes: Uint8Array, mime: string): Promise<void>;
   fetcher?: typeof fetch;
-  affiliatePhotos?(userId: string, productId: string, product: GalleryProduct): Promise<string[]>;
+  affiliateContent?(userId: string, productId: string, product: GalleryProduct): Promise<ReturnType<typeof mergeFeedContent>>;
 }
 const allowedOrigins = new Set(["https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev", "http://localhost:3000", "http://localhost:4173"]);
 export function createGalleryHandler(deps: GalleryDependencies) {
@@ -26,28 +27,33 @@ export function createGalleryHandler(deps: GalleryDependencies) {
       if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) return json({ error: "invalid_product", message: "Selecione um produto do seu catálogo." }, 400);
       const product = await deps.findProduct(user, id); if (!product) return json({ error: "product_not_found", message: "O produto não foi encontrado nesta conta." }, 404);
       const campaign = body?.purpose === "campaign";
-      const key = `${user}:${id}:${campaign ? "campaign" : "gallery"}`;
+      const key = `${user}:${id}:${body?.purpose === "details" ? "details" : campaign ? "campaign" : "gallery"}`;
       if (pending.has(key)) return json(await pending.get(key));
       const now = Date.now();
       for (const [owner, times] of recent) if (now - times[times.length - 1] >= 20000) recent.delete(owner);
-      const bucket = `${user}:${campaign ? "campaign" : "gallery"}`;
+      const bucket = `${user}:${body?.purpose === "details" ? "details" : campaign ? "campaign" : "gallery"}`;
       const requests = (recent.get(bucket) ?? []).filter(time => now - time < 20000);
-      if (requests.length >= (campaign ? 3 : 1)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
+      if (requests.length >= (campaign || body?.purpose === "details" ? 7 : 1)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
       recent.set(bucket, [...requests, now]);
       const task = (async () => {
         const cover = approvedPhoto(product.imageUrl);
-        const [listing, affiliate] = await Promise.all([
-          discoverPhotos(product, deps.fetcher, campaign),
-          campaign && product.platform === "shopee" && deps.affiliatePhotos
-            ? deps.affiliatePhotos(user, id, product).catch(() => []) : Promise.resolve([]),
-        ]);
-        const urls = campaign ? [...new Set([...(cover ? [cover] : []), ...listing.urls, ...affiliate])] : listing.urls;
+        const affiliate = product.platform === "shopee" && deps.affiliateContent
+          ? await deps.affiliateContent(user, id, product).catch(() => mergeFeedContent([]))
+          : mergeFeedContent([]);
+        if (body?.purpose === "details" && product.platform === "shopee") {
+          return { photos: [], details: affiliate.details, source: "affiliate-feed" };
+        }
+        const listing = product.platform === "shopee"
+          ? { urls: cover ? [cover] : [], source: "cover" as const, details: affiliate.details, candidates: 0, warning: undefined }
+          : await discoverPhotos(product, deps.fetcher, campaign);
+        const urls = [...new Set([...listing.urls, ...affiliate.photos.map(photo => photo.url)])];
+        const origins = new Map(affiliate.photos.map(photo => [photo.url, photo.source]));
         const photos: { path: string; primary?: boolean; bytes?: number; source?: string }[] = [];
         const hashes = new Set<string>();
         let bytesTotal = 0, failed = 0, approved = 0;
         const deadline = Date.now() + 30_000;
         const sources = new Set<string>();
-        for (let cursor = 0; cursor < Math.min(urls.length, 12) && Date.now() < deadline; cursor += 3) {
+        for (let cursor = 0; cursor < urls.length && Date.now() < deadline; cursor += 3) {
           const batch = urls.slice(cursor, cursor + 3);
           const images = await Promise.allSettled(batch.map(url => readPhoto(url, deps.fetcher)));
           for (const [index, result] of images.entries()) {
@@ -58,7 +64,7 @@ export function createGalleryHandler(deps: GalleryDependencies) {
             if (bytesTotal + image.bytes.length > 30 * 1024 * 1024) { failed++; continue; }
             const url = batch[index];
             const primary = url === cover || photos.length === 0;
-            const source = url === cover ? "catalog" : listing.urls.includes(url) ? "listing" : "affiliate-feed";
+            const source = url === cover ? "catalog" : origins.get(url) ?? "listing";
             const path = `${user}/inputs/gallery-${id}-${image.hash}.${image.ext}`;
             try {
               await deps.store(path, image.bytes, image.mime);
@@ -67,10 +73,10 @@ export function createGalleryHandler(deps: GalleryDependencies) {
             } catch { failed++; }
           }
         }
-        if (!photos.length) throw new GalleryError(422, "gallery_unavailable", "Não foi possível carregar fotos deste anúncio. Selecione as fotos salvas no seu dispositivo para analisar.");
-        const source = sources.has("listing") ? "listing" : sources.has("affiliate-feed") ? "affiliate-feed" : "cover";
+        if (!photos.length && product.platform !== "shopee") throw new GalleryError(422, "gallery_unavailable", "Não foi possível carregar fotos deste anúncio. Selecione as fotos salvas no seu dispositivo para analisar.");
+        const source = sources.has("listing") ? "listing" : sources.has("affiliate-feed") || sources.has("description") ? "affiliate-feed" : "cover";
         const counts = { listingCandidates: listing.candidates ?? 0, listingUrls: listing.source === "listing" ? listing.urls.length : 0,
-          feedUrls: affiliate.length, validatedFiles: approved, stored: photos.length };
+          feedUrls: affiliate.photos.length, validatedFiles: approved, stored: photos.length };
         if (campaign) console.info(JSON.stringify({ event: "shopee_listing_gallery", shopId: product.shopId, itemId: product.itemId, source, ...counts }));
         return { photos, source, details: listing.details, counts, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
       })();
