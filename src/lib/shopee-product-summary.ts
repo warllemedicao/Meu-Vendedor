@@ -22,3 +22,20 @@ export function shopeeProductSummary(product: MarketplaceProduct) {
     commission: commissionParts.join(" · ") || unavailable,
   };
 }
+
+export function shopeeOfferPresentation(product: MarketplaceProduct, original?: number, promotional?: number) {
+  const valid = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const source = [product.price_min, product.price_max].filter(valid).sort((a,b)=>a-b);
+  const current = source[0] ?? (valid(promotional) ? promotional : undefined);
+  const upper = source.length > 1 && source[1] > source[0] ? source[1] : undefined;
+  const previous = upper == null && valid(original) && valid(promotional) && current != null &&
+    Math.abs(promotional - current) < 0.005 && original > current ? currency.format(original) : undefined;
+  const commissionRate = valid(product.commission_rate) ? percent.format(product.commission_rate) : unavailable;
+  const commissionEstimate = valid(product.commission_estimate) ? currency.format(product.commission_estimate) : undefined;
+  // Uma coincidência aritmética não prova a base usada pela Shopee.
+  return {
+    current: current == null ? unavailable : currency.format(current),
+    upper: upper == null ? undefined : currency.format(upper),
+    previous, commissionRate, commissionEstimate,
+  };
+}

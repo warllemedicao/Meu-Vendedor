@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { catalogOptions, verifyCatalogOffers } from '../supabase/functions/marketplace/_shared/catalog-search.ts';
+import { createVideoDatabase } from './helpers/video-db.mjs';
+import { shopeeOfferPresentation } from '../src/lib/shopee-product-summary.ts';
+
+test('shows V2 range separately and strikes only a corroborated catalog price', () => {
+  const p = {price_min:29.99,price_max:55.9,commission_rate:.16,commission_estimate:4.8};
+  const range=shopeeOfferPresentation(p,55.9,29.99);
+  assert.match(range.current,/29,99/);
+  assert.match(range.upper,/55,90/);
+  assert.equal(range.previous,undefined);
+  assert.equal(range.commissionRate,'16%');
+  assert.match(range.commissionEstimate,/4,80/);
+  assert.match(shopeeOfferPresentation({...p,price_max:29.99},55.9,29.99).previous,/55,90/);
+  assert.equal(shopeeOfferPresentation({...p,price_max:29.99},55.9,27).previous,undefined);
+});
+
+test('validates grouped identities with one official GraphQL request and ignores other shops', async () => {
+  const base={productName:'Produto teste',productLink:'https://shopee.com.br/product/11/22',sales:4};
+  const ids=[{shop_id:'11',item_id:'22'},{shop_id:'11',item_id:'23'}];
+  let requests=0;
+  const found=await verifyCatalogOffers({appId:'test',secret:'secret'},ids,async (url,init)=>{
+    requests++;
+    assert.equal(url,'https://open-api.affiliate.shopee.com.br/graphql');
+    const {query}=JSON.parse(init.body);
+    assert.match(query,/offer0:productOfferV2\(itemId:22,shopId:11/);
+    assert.match(query,/offer1:productOfferV2\(itemId:23,shopId:11/);
+    return Response.json({data:{offer0:{nodes:[{...base,shopId:'11',itemId:'22'}]},offer1:{nodes:[{...base,shopId:'99',itemId:'23'}]}}});
+  });
+  assert.equal(requests,1);
+  assert.deepEqual(found.map(row=>row.external_id),['11:22']);
+  assert.equal(catalogOptions({catalog:true,photos:true,description:true}).filtered,true);
+  assert.equal(catalogOptions({photos:true}).filtered,false);
+});
+
+test('searches complementary feeds with AND filters, verifies RPC privileges, and respects ownership', async () => {
+  const db=await createVideoDatabase();
+  const owner='11111111-1111-4111-8111-111111111111';
+  const stranger='11111111-1111-4111-8111-111111111112';
+  const connection='22222222-2222-4222-8222-222222222222';
+  try {
+    await db.exec(`insert into auth.users values ('${owner}'),('${stranger}');
+    insert into public.mv_connections(id,user_id,platform_id,status) values ('${connection}','${owner}','shopee','connected');
+    insert into public.mv_shopee_feed_sync(connection_id) values ('${connection}');
+    insert into public.mv_shopee_feed_cursors(connection_id,datafeed_id,reference_id,mode,feed_day) values ('${connection}','feed','r','FULL','2026-12-12');
+    insert into public.mv_shopee_feed_items(connection_id,reference_id,shop_id,item_id,datafeed_id,feed_day,content) values
+      ('${connection}','r','11','22','feed','2026-12-12','{"title":"Aspirador Gaabor","description":"Aspirador vertical","photos":[{"url":"https://cf.shopee.com.br/file/a"},{"url":"https://cf.shopee.com.br/file/b"}],"attributes":[{"value":"650W"}]}'),
+      ('${connection}','r','11','23','feed','2026-12-12','{"description":"Aspirador Gaabor portátil","photos":[{"url":"https://cf.shopee.com.br/file/a"}]}');
+    insert into public.mv_products(connection_id,user_id,platform_id,external_id,shop_id,item_id,title,image_url,product_url)
+      values ('${connection}','${owner}','shopee','11:22','11','22','Aspirador','https://cf.shopee.com.br/file/a','https://shopee.com.br/product/11/22');`);
+    const discover=async (user,photos,tech,offset=0)=>(await db.query("select * from public.mv_shopee_discover($1,$2,'aspirador gaabor',$3,true,$4,'content',$5,1)",[user,connection,photos,tech,offset])).rows;
+    assert.deepEqual(await discover(owner,true,true),[{shop_id:'11',item_id:'22'}]);
+    assert.deepEqual(await discover(owner,false,false,1),[{shop_id:'11',item_id:'23'}]);
+    assert.deepEqual(await discover(stranger,false,false),[]);
+    const meta=(await db.query("select * from public.mv_shopee_card_content($1,$2,array['11:22'])",[owner,connection])).rows[0];
+    assert.equal(meta.images,2);
+    assert.equal(meta.additional,true);
+    await db.exec("set role authenticated");
+    await assert.rejects(discover(owner,false,false),/permission denied/);
+  } finally { await db.close(); }
+});

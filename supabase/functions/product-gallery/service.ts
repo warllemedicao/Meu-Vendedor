@@ -6,7 +6,7 @@ export interface GalleryDependencies {
   findProduct(userId: string, productId: string): Promise<GalleryProduct | null>;
   store(path: string, bytes: Uint8Array, mime: string): Promise<void>;
   fetcher?: typeof fetch;
-  affiliateContent?(userId: string, productId: string, product: GalleryProduct): Promise<ReturnType<typeof mergeFeedContent>>;
+  affiliateContent?(userId: string, productId: string, product: GalleryProduct): Promise<ReturnType<typeof mergeFeedContent> & { catalogStatus?: "available" | "syncing" | "absent" }>;
 }
 const allowedOrigins = new Set(["https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev", "http://localhost:3000", "http://localhost:4173"]);
 export function createGalleryHandler(deps: GalleryDependencies) {
@@ -37,11 +37,11 @@ export function createGalleryHandler(deps: GalleryDependencies) {
       recent.set(bucket, [...requests, now]);
       const task = (async () => {
         const cover = approvedPhoto(product.imageUrl);
-        const affiliate = product.platform === "shopee" && deps.affiliateContent
-          ? await deps.affiliateContent(user, id, product).catch(() => mergeFeedContent([]))
+        const affiliate: Awaited<ReturnType<NonNullable<GalleryDependencies["affiliateContent"]>>> = product.platform === "shopee" && deps.affiliateContent
+          ? await deps.affiliateContent(user, id, product)
           : mergeFeedContent([]);
         if (body?.purpose === "details" && product.platform === "shopee") {
-          return { photos: [], details: affiliate.details, source: "affiliate-feed" };
+          return { photos: [], details: affiliate.details, source: "affiliate-feed", catalogStatus: affiliate.catalogStatus };
         }
         const listing = product.platform === "shopee"
           ? { urls: cover ? [cover] : [], source: "cover" as const, details: affiliate.details, candidates: 0, warning: undefined }
@@ -78,7 +78,7 @@ export function createGalleryHandler(deps: GalleryDependencies) {
         const counts = { listingCandidates: listing.candidates ?? 0, listingUrls: listing.source === "listing" ? listing.urls.length : 0,
           feedUrls: affiliate.photos.length, validatedFiles: approved, stored: photos.length };
         if (campaign) console.info(JSON.stringify({ event: "shopee_listing_gallery", shopId: product.shopId, itemId: product.itemId, source, ...counts }));
-        return { photos, source, details: listing.details, counts, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
+        return { photos, source, catalogStatus: affiliate.catalogStatus, details: listing.details, counts, checkedAt: new Date().toISOString(), listingUrl: `https://shopee.com.br/product/${product.shopId}/${product.itemId}`, productTitle: product.title, warning: photos.length <= 1 ? listing.warning : undefined, failed };
       })();
       pending.set(key, task);
       try { return json(await task); } finally { pending.delete(key); }
