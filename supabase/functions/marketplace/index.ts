@@ -49,7 +49,7 @@ async function browse(userId: string, body: Record<string, unknown>) {
   browseCache.set(cacheKey, { expires: Date.now() + 10000, pending });
   try { return await pending; } catch (error) { browseCache.delete(cacheKey); throw error; }
 }
-async function perform(action:string,userId:string,body:Record<string,unknown>) {
+async function perform(action:string,userId:string,body:Record<string,unknown>, enrollFeed = false) {
   const lockId=crypto.randomUUID();
   const acquired=checked(await db.rpc("mv_acquire_connector_lock",{p_user_id:userId,p_lock_id:lockId}));
   if(!acquired)throw new IntegrationError("operation_busy","Existe uma operação em andamento ou muito recente. Aguarde alguns segundos.",429);
@@ -75,6 +75,12 @@ async function perform(action:string,userId:string,body:Record<string,unknown>) 
         p_next_page: batch.cursor?.page ?? null, p_page_size: batch.cursor?.limit ?? null,
         p_page_signature: batch.cursor?.previous ?? null, p_started_at: started,
       }));
+      if (enrollFeed) {
+        const { error } = await db.from("mv_shopee_feed_sync").upsert({ connection_id: connectionId }, {
+          onConflict: "connection_id", ignoreDuplicates: true,
+        });
+        if (error) console.warn("shopee_feed_enrollment_failed");
+      }
       console.info(JSON.stringify({ event: "shopee_catalog_batch", page: cursor.page, pageSize: batch.pageSize,
         pages: batch.pages, distinct: batch.products.length, hasNextPage: Boolean(batch.cursor), repeated: batch.repeated, elapsedMs: Date.now() - Date.parse(started) }));
       return { connectionId, productsCount: batch.products.length, syncedAt: new Date().toISOString() };
@@ -135,7 +141,7 @@ Deno.serve(async(request:Request) => {
       const credentials: ShopeeCredentials = await credentialsFor(connection.id, user.id, key);
       return reply(await (body.action === "shopee_offers" ? fetchOffers(credentials, body) : fetchPerformance(credentials, body)));
     }
-    return reply(await perform(String(body.action),user.id,body));
+    return reply(await perform(String(body.action),user.id,body,true));
   } catch(error) {
     if(error instanceof IntegrationError)return reply({error:{code:error.code,message:error.message}},error.status);
     const id=crypto.randomUUID();console.error(JSON.stringify({code:"internal_error",correlationId:id}));

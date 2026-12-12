@@ -499,3 +499,9 @@ Conclusão: comprovada a recuperação de oito imagens válidas com pixels disti
 - Arquivos principais em `supabase/functions/product-gallery`, `src/components/marketplace`, `src/components/videos/ProductCampaign.tsx`, `src/lib/product-campaign-gallery.ts` e `tests/shopee-affiliate-feed.test.mjs`.
 - Validação local inicial com 552 testes aprovados, verificação TypeScript do frontend e das funções, lint com zero erros e build estático completo. O teste Gaabor usa dados da consulta histórica e verifica duas referências dedicadas e seis da descrição. Os testes do banco cobrem integridade dos cursores, sobreposição, FULL, DELTA e permissões.
 - Migration aplicada no Supabase e Edge Function `product-gallery` v132 publicada. Os resultados de sincronização autenticada, mídia em produção e interface devem constar no registro de validação depois da execução.
+
+### 17.1 Ativação por conta e validação em produção
+
+- A migration `20261212140118_shopee_affiliate_feed_enrollment.sql` restringe o agendamento às conexões habilitadas por uma ação autenticada de conectar ou verificar a própria conta. A função `marketplace` v157 registra essa habilitação. A rotina pré-existente de ofertas e o cron de enriquecimento seguem independentes.
+- Um disparo inicial foi interrompido porque o agendamento selecionava conexões já cadastradas sem distinguir a conta desta validação. A migration removeu o cache derivado desse disparo. A execução seguinte foi habilitada exclusivamente pela sessão autenticada desta validação.
+- Na sessão autenticada, a verificação da conexão atualizou 250 ofertas. A busca pelo URL exato encontrou o Gaabor com preço de R$ 158,00, uma venda, comissão de 6% e estimativa de R$ 9,48. O primeiro lote do enriquecimento reconheceu os quatro catálogos FULL e DELTA e gravou 2.999 associações até o offset 3.000 do primeiro FULL.

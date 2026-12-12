@@ -130,7 +130,10 @@ test("transactional FULL and DELTA cursors isolate membership, preserve partial 
   try {
     await db.exec(`insert into auth.users values ('${owner}');
       insert into public.mv_connections(id, user_id, platform_id, status) values ('${connection}', '${owner}', 'shopee', 'connected');
-      insert into public.mv_shopee_feed_sync(connection_id, lease, lease_until, started_at) values ('${connection}', '${lease}', now()+interval '1 hour', now());
+      insert into public.mv_connection_secrets(connection_id, encrypted_value) values ('${connection}', 'fixture');`);
+    const dispatch = await db.query("select public.mv_dispatch_shopee_feed_sync('https://example.invalid') as scheduled");
+    assert.equal(dispatch.rows[0].scheduled, false);
+    await db.exec(`      insert into public.mv_shopee_feed_sync(connection_id, lease, lease_until, started_at) values ('${connection}', '${lease}', now()+interval '1 hour', now());
       insert into public.mv_shopee_feed_cursors(connection_id,datafeed_id,reference_id,mode,feed_day)
       values ('${connection}','a','1','FULL','2026-12-10'), ('${connection}','b','2','FULL','2026-12-10'),
       ('${connection}','d','1','DELTA','2026-12-10'), ('${connection}','n','2','FULL','2026-12-11');`);
