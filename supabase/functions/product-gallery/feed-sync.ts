@@ -55,15 +55,15 @@ export async function listOfficialFeeds(credentials: ShopeeCredentials, fetcher:
 }
 
 const pageQuery = "query Catalog($id:String!,$offset:Int!,$limit:Int!){getItemFeedData(datafeedId:$id,offset:$offset,limit:$limit){rows{columns updateType}pageInfo{offset limit hasMore}}}";
-export async function readOfficialFeedPage(credentials: ShopeeCredentials, cursor: Cursor, fetcher: typeof fetch = fetch) {
-  let limit = 500;
+export async function readOfficialFeedPage(credentials: ShopeeCredentials, cursor: Cursor, fetcher: typeof fetch = fetch, pageSize = 500) {
+  let limit = pageSize;
   let data: Record<string, unknown>;
   const params = () => ({ id: cursor.datafeed_id, offset: cursor.next_offset, limit });
   try {
     data = await shopeeRequest(credentials, pageQuery, params(), fetcher);
   } catch (error) {
     const code = (error as { code?: string }).code;
-    if (code !== "invalid_response") throw error;
+    if (code !== "invalid_response" || limit <= 100) throw error;
     limit = 100;
     data = await shopeeRequest(credentials, pageQuery, params(), fetcher);
   }
@@ -81,6 +81,12 @@ export async function readOfficialFeedPage(credentials: ShopeeCredentials, curso
   if (digest === cursor.last_page_hash) throw new Error("repeated_feed_page");
   const stride = page.rows.length || 1;
   return { rows, digest, next: cursor.next_offset + stride, done: !page.pageInfo.hasMore, rejected: page.rows.length - rows.length };
+}
+
+export function smallerFeedPage(size: number) {
+  if (size > 100) return 100;
+  if (size > 25) return 25;
+  return null;
 }
 
 export function feedRetryMinutes(failures: number, code: string) {

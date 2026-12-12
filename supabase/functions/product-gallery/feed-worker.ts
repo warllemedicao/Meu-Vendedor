@@ -1,14 +1,14 @@
 import { type SupabaseClient } from "npm:@supabase/supabase-js@2.119.0";
 import { decryptCredentials, encryptionKey } from "../marketplace/_shared/credentials.ts";
 import { validateCredentials } from "../marketplace/_shared/shopee.ts";
-import { feedRetryMinutes, listOfficialFeeds, nextFeedCursors, readOfficialFeedPage, type Cursor } from "./feed-sync.ts";
+import { feedRetryMinutes, listOfficialFeeds, nextFeedCursors, readOfficialFeedPage, smallerFeedPage, type Cursor } from "./feed-sync.ts";
 
 export function createFeedWorker(admin: SupabaseClient) {
   return async (lease: string) => {
     const now = new Date().toISOString();
     const { data: job, error: claimError } = await admin.from("mv_shopee_feed_sync")
       .update({ started_at: now }).eq("lease", lease).gt("lease_until", now).is("started_at", null)
-      .select("connection_id,next_probe,failures").maybeSingle();
+      .select("connection_id,next_probe,failures,last_error").maybeSingle();
     if (claimError || !job) return Response.json({ error: "invalid_sync_lease" }, { status: 401 });
 
     let pages = 0, rows = 0, rejected = 0;
@@ -54,8 +54,11 @@ export function createFeedWorker(admin: SupabaseClient) {
       if (recent.error || baseline.error) throw new Error("sync_cursor_read_failed");
       const cursors = [...recent.data, ...baseline.data] as Cursor[];
       let cursor = nextFeedCursors(cursors)[0];
-      while (cursor && pages < 10 && Date.now() + 3_000 < deadline) {
-        const page = await readOfficialFeedPage(credentials, cursor, fetcher);
+      let limit = job.last_error === "sync_page_timeout" || job.last_error === "sync_page_write_failed" ? 100 : 250;
+      let requests = 0;
+      while (cursor && requests < 12 && pages < 10 && Date.now() + 3_000 < deadline) {
+        requests++;
+        const page = await readOfficialFeedPage(credentials, cursor, fetcher, limit);
         const { data: saved, error } = await admin.rpc("mv_apply_shopee_feed_page", {
           p_lease: lease, p_id: cursor.datafeed_id, p_offset: cursor.next_offset, p_next: page.next,
           p_done: page.done, p_hash: page.digest, p_rows: page.rows,
@@ -63,6 +66,14 @@ export function createFeedWorker(admin: SupabaseClient) {
         if (error) {
           const code = /^[A-Z0-9]{5,12}$/.test(error.code) ? error.code : "unknown";
           console.warn(JSON.stringify({ event: "shopee_feed_database_error", code, offset: cursor.next_offset }));
+          if (code === "57014") {
+            const smaller = smallerFeedPage(limit);
+            if (smaller !== null && requests < 12 && Date.now() + 5_000 < deadline) {
+              limit = smaller;
+              continue;
+            }
+            throw new Error("sync_page_timeout");
+          }
           throw new Error("sync_page_write_failed");
         }
         if (!saved) throw new Error("sync_cursor_conflict");
