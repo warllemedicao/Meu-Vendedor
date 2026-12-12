@@ -3,6 +3,7 @@ import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyn
 import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
+import { fetchRankedShopeePage, rankedOptions } from "./_shared/ranked-browse.ts";
 import { approvedPhoto } from "../product-gallery/gallery.ts";
 import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
@@ -51,19 +52,22 @@ async function browse(userId: string, body: Record<string, unknown>) {
   const options = catalogOptions(body);
   const query = validateBrowseQuery(options.priority ? { ...body, sort: "sales" } : body);
   const exact = shopeeListingIdentity(query.keyword);
+  const ranked = options.active && body.category !== undefined && !exact ? rankedOptions(body, query.page) : null;
   const connection = await getConnection(userId);
   if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query, options]);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options, ranked]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
-    const catalogOnly = options.filtered && options.photoMode !== "single" && !exact;
-    const canDiscover = options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword)) &&
+    const ranking = ranked ? await fetchRankedShopeePage(credentials, query, ranked) : null;
+    const catalogOnly = !ranked && options.filtered && options.photoMode !== "single" && !exact;
+    const canDiscover = !ranked && options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword)) &&
       (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
-    let general = catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
+    let general = ranking ? { ...ranking, page: query.page, hasNextPage: Boolean(ranking.nextCursor) }
+      : catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
       if (!canDiscover) throw error;
       generalUnavailable = true;
       return null;
@@ -132,8 +136,14 @@ async function browse(userId: string, body: Record<string, unknown>) {
     const filtered = enriched.filter(row => matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
       (options.photoMode || !options.photos || row.content?.additional) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
+    if (ranking && query.sort === "sales") {
+      console.info(JSON.stringify({ event: "shopee_catalog_rank", category: body.category, page: query.page,
+        named: Boolean(query.keyword), singlePhoto: options.photoMode === "single", shown: filtered.length,
+        firstSales: filtered[0]?.sales, lastSales: filtered.at(-1)?.sales, fallback: ranking.searchFallback }));
+    }
     return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
-      searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
+      searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt,
+      ...(ranking ? { nextCursor: ranking.nextCursor } : {}) };
   })();
   for (const [id, entry] of browseCache) if (entry.expires <= Date.now()) browseCache.delete(id);
   if (browseCache.size >= 128) browseCache.delete(browseCache.keys().next().value!);
