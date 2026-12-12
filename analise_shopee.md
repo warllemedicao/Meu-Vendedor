@@ -538,3 +538,21 @@ Em 12/12/2026, item `58273937065`, loja `1856312126`. A execução autenticada l
 - Os preços separam o menor valor do teto da faixa. O preço original só aparece riscado quando o valor promocional do feed coincide com o preço único da oferta. A comissão usa a estimativa da Shopee e informa quando a base da estimativa da faixa é desconhecida.
 - A migração `20261212183158_shopee_catalog_discovery.sql` cria o índice textual e as consultas acessíveis exclusivamente pelo serviço, com verificação de titularidade. Edge Functions publicadas nesta etapa: `marketplace` v158 e `product-gallery` v135.
 - Regressão local de 555 testes aprovada. A mudança ficou circunscrita aos arquivos da Shopee e seus testes. Os robôs, a automação do Google Flow e seus contratos permanecem iguais ao estado anterior.
+
+### 18.1 Verificação em produção e ajuste da consulta
+
+A consulta inicial excedeu 10 segundos no banco de produção. A migration `20261212184044_shopee_discovery_query_plan.sql` passou a restringir primeiro os resultados por termo e usar o índice textual. A busca sem termo usa a ordenação indexada pela quantidade de referências. A versão `marketplace` v159 preserva a lista geral ao priorizar conteúdo e mantém as correspondências do índice mesmo em caso de resposta parcial da pesquisa geral.
+
+A consulta de produção com prazo total de 12 segundos recuperou 42 candidatos nos sete termos abaixo, mais seis no modo sem termo. O Gaabor foi encontrado pelo nome, em primeiro lugar no modo que prioriza conteúdo. As chaves registradas são Shop ID:Item ID e provêm do banco de produção. Esta etapa confirma descoberta no catálogo complementar. A elegibilidade V2 atual, carregamento no navegador e vídeo exigem teste na sessão autenticada.
+
+| Termo | Identidades dos seis candidatos |
+|---|---|
+| aspirador gaabor | 1856312126:58273937065, 1542039589:22494215727, 1574084758:18299882246, 1782022476:23694928041, 1782022476:58273262186, 1925728473:22095224458 |
+| caneca personalizada | 1178905054:58261795614, 1287270788:23697972215, 1361314234:22699891383, 1386134438:58204952601, 1658163480:23694642726, 1679548381:43834706998 |
+| fone bluetooth | 1020402982:58262951439, 1210714652:58254368665, 1321227794:21499335427, 1412860792:22194669410, 1441546266:23099495552, 1441546266:23594243197 |
+| hidratante facial | 1141968092:19699076310, 1237076968:22894535890, 1296768672:58221460240, 1306027289:20698269891, 1413389556:23293580005, 1536623405:57304995806 |
+| organizador cozinha | 1044412229:22197690070, 1044412229:58252150544, 1070082309:54816167045, 1183692372:22798992520, 1223641329:58268305253, 1231469825:23597675801 |
+| tênis corrida | 1315853207:23693217013, 1315853207:58267042060, 1335085606:58270864426, 1474553742:23994355799, 1479085997:22394640115, 1617545297:58218745247 |
+| vestido feminino | 1010036107:58269203729, 1034923212:23699445293, 1056405635:45716900179, 1063365470:58264397703, 1072158131:58224445760, 1077665316:53256294416 |
+
+A publicação inicial consta no PR #73 e na execução [49010796058](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49010796058). A análise de cobertura incluiu os quatro cursores concluídos. A cobertura medida é das ofertas gravadas naquela consulta, sujeita ao conjunto de buscas e à atualização do catálogo.

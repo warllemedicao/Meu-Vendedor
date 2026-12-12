@@ -7,7 +7,7 @@ export function catalogOptions(body: Record<string, unknown>) {
   const description = active && body.description === true;
   const technical = active && body.technical === true;
   const priority = active && body.sort === "content";
-  return { active, photos, description, technical, priority, filtered: photos || description || technical || priority };
+  return { active, photos, description, technical, priority, filtered: photos || description || technical };
 }
 
 export async function verifyCatalogOffers(credentials: ShopeeCredentials, candidates: CatalogIdentity[], fetcher: typeof fetch = fetch) {

@@ -59,11 +59,18 @@ async function browse(userId: string, body: Record<string, unknown>) {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
     const catalogOnly = options.filtered && !exact;
-    const general = catalogOnly ? null : await fetchShopeePage(credentials, query);
+    const canDiscover = options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword));
+    let generalUnavailable = false;
+    const general = catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
+      if (!canDiscover) throw error;
+      generalUnavailable = true;
+      return null;
+    });
     const candidatesPerPage = catalogOnly ? 12 : 6;
-    const discover = options.active && !exact && (catalogOnly || Boolean(query.keyword));
+    const discover = canDiscover;
     let catalogNext = false;
     let catalogPartial = false;
+    const indexedMatches = new Set<string>();
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
     if (discover) {
       try {
@@ -75,10 +82,11 @@ async function browse(userId: string, body: Record<string, unknown>) {
         })) as CatalogIdentity[];
         catalogNext = found.length > candidatesPerPage;
         const seen = new Set(general?.products.map(product => product.external_id));
+        if (query.keyword) for (const product of found.slice(0,candidatesPerPage)) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
         verified = await verifyCatalogOffers(credentials, found.slice(0, candidatesPerPage)
           .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
       } catch (error) {
-        if (catalogOnly) throw error;
+        if (catalogOnly || generalUnavailable) throw error;
         catalogPartial = true;
       }
     }
@@ -98,12 +106,14 @@ async function browse(userId: string, body: Record<string, unknown>) {
     });
     const metadata = await cardContent(userId, connection.id, ordered.map(row => row.external_id));
     catalogPartial ||= metadata.partial;
-    const enriched = ordered.map(row => ({ ...row, content: metadata.byId.get(row.external_id), from_catalog: verified.some(product => product.external_id === row.external_id) }));
+    const enriched = ordered.map(row => ({ ...row, content: metadata.byId.get(row.external_id), from_catalog: indexedMatches.has(row.external_id) }));
     if (options.filtered && exact && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
+    if (options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
+      Number(Boolean(b.content?.description)) - Number(Boolean(a.content?.description)));
     const filtered = enriched.filter(row => (!options.photos || row.content?.additional) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
     return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
-      searchFallback: Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
+      searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
   })();
   for (const [id, entry] of browseCache) if (entry.expires <= Date.now()) browseCache.delete(id);
   if (browseCache.size >= 128) browseCache.delete(browseCache.keys().next().value!);
