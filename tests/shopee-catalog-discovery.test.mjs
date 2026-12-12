@@ -32,6 +32,9 @@ test('validates grouped identities with one official GraphQL request and ignores
   assert.deepEqual(found.map(row=>row.external_id),['11:22']);
   assert.equal(catalogOptions({catalog:true,photos:true,description:true}).filtered,true);
   assert.equal(catalogOptions({photos:true}).filtered,false);
+  const priority=catalogOptions({catalog:true,sort:'content'});
+  assert.equal(priority.priority,true);
+  assert.equal(priority.filtered,false);
 });
 
 test('searches complementary feeds with AND filters, verifies RPC privileges, and respects ownership', async () => {
