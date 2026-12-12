@@ -61,7 +61,7 @@ async function browse(userId: string, body: Record<string, unknown>) {
     const catalogOnly = options.filtered && !exact;
     const canDiscover = options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword));
     let generalUnavailable = false;
-    const general = catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
+    let general = catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
       if (!canDiscover) throw error;
       generalUnavailable = true;
       return null;
@@ -74,20 +74,28 @@ async function browse(userId: string, body: Record<string, unknown>) {
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
     if (discover) {
       try {
-        const found = checked(await db.rpc("mv_shopee_discover", {
+        const args = {
           p_owner: userId, p_connection: connection.id, p_term: query.keyword,
           p_photos: options.photos, p_description: options.description, p_technical: options.technical,
           p_sort: options.priority ? "content" : query.sort,
           p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
-        })) as CatalogIdentity[];
+        };
+        const result = await db.rpc("mv_shopee_discover", args);
+        if (result.error?.code === "57014") {
+          throw new IntegrationError("catalog_timeout", "O catálogo complementar demorou para responder.", 503);
+        }
+        const found = checked(result) as CatalogIdentity[];
         catalogNext = found.length > candidatesPerPage;
         const seen = new Set(general?.products.map(product => product.external_id));
         if (query.keyword) for (const product of found.slice(0,candidatesPerPage)) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
         verified = await verifyCatalogOffers(credentials, found.slice(0, candidatesPerPage)
           .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
       } catch (error) {
-        if (catalogOnly || generalUnavailable) throw error;
+        if (catalogOnly && error instanceof IntegrationError && error.code === "catalog_timeout") {
+          general = await fetchShopeePage(credentials, query);
+        } else if (catalogOnly || generalUnavailable) throw error;
         catalogPartial = true;
+        console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : "unexpected" }));
       }
     }
     const order = new Map([...verified, ...(general?.products ?? [])].map(product => [product.external_id, product]));
@@ -107,7 +115,7 @@ async function browse(userId: string, body: Record<string, unknown>) {
     const metadata = await cardContent(userId, connection.id, ordered.map(row => row.external_id));
     catalogPartial ||= metadata.partial;
     const enriched = ordered.map(row => ({ ...row, content: metadata.byId.get(row.external_id), from_catalog: indexedMatches.has(row.external_id) }));
-    if (options.filtered && exact && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
+    if (options.filtered && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
     if (options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
       Number(Boolean(b.content?.description)) - Number(Boolean(a.content?.description)));
     const filtered = enriched.filter(row => (!options.photos || row.content?.additional) &&

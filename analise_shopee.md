@@ -556,3 +556,13 @@ A consulta de produção com prazo total de 12 segundos recuperou 42 candidatos 
 | vestido feminino | 1010036107:58269203729, 1034923212:23699445293, 1056405635:45716900179, 1063365470:58264397703, 1072158131:58224445760, 1077665316:53256294416 |
 
 A publicação inicial consta no PR #73 e na execução [49010796058](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49010796058). A análise de cobertura incluiu os quatro cursores concluídos. A cobertura medida é das ofertas gravadas naquela consulta, sujeita ao conjunto de buscas e à atualização do catálogo.
+
+### 18.2 Estabilidade de Produtos e sincronização FULL/DELTA
+
+Em 12/12/2026, o PostgreSQL cancelava repetidamente gravações de páginas da Shopee com o código `57014`. A migração `20261212202027_shopee_feed_bulk_and_discovery.sql` agrupa escritas de identidades distintas. Eventos repetidos para a mesma identidade continuam na ordem da origem. O cursor e o lote seguem commits atômicos. A descoberta textual seleciona candidatos pelo índice antes de montar os metadados da conexão.
+
+A função `product-gallery` v136 usa páginas de até 250 linhas e reduz para 100 ou 25 após cancelamento da escrita. A tentativa reutiliza o cursor anterior e mantém o limite de chamadas por execução. A função `marketplace` v160 usa a busca oficial V2 como alternativa quando a consulta ao índice excede o tempo, continua aplicando os filtros sobre metadados confirmados e sinaliza resultado parcial.
+
+Na interface publicada, a busca normal por **caneca personalizada** com os filtros de fotos adicionais e descrição passou de 12 para 33 cards após o carregamento de mais páginas. O anúncio **Caneca Personalizada Promovida A Bisavó**, loja `1490269163`, item `22798541910`, foi exibido após confirmação pela V2. A oferta retornou **R$ 29,60**, **16%** de comissão e estimativa de **R$ 4,74**. O popup exibiu duas imagens verificadas, descrição e preço anterior de **R$ 54,99**.
+
+A execução desta etapa foi limitada à integração Shopee e ao popup de Produtos. Os PRs #73 e #74 são ancestrais das alterações. Foram aprovados 10 testes focados na Shopee e 556 verificações automatizadas de regressão no repositório.

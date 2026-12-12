@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseFeedRow, mergeFeedContent } from "../supabase/functions/product-gallery/feed-content.ts";
-import { discoverFeedPlans, nextFeedCursors, readOfficialFeedPage, listOfficialFeeds, feedRetryMinutes } from "../supabase/functions/product-gallery/feed-sync.ts";
+import { discoverFeedPlans, nextFeedCursors, readOfficialFeedPage, listOfficialFeeds, feedRetryMinutes, smallerFeedPage } from "../supabase/functions/product-gallery/feed-sync.ts";
 import { createGalleryHandler } from "../supabase/functions/product-gallery/service.ts";
 import { createVideoDatabase } from "./helpers/video-db.mjs";
 
@@ -164,4 +164,10 @@ test("transactional FULL and DELTA cursors isolate membership, preserve partial 
     await assert.rejects(db.query("select * from public.mv_shopee_feed_items"), /permission denied/);
     await assert.rejects(apply("a", 0, false, "x", []), /permission denied/);
   } finally { await db.close(); }
+});
+
+test("reduz o lote Shopee de forma limitada quando o banco cancela a escrita", () => {
+  assert.equal(smallerFeedPage(250), 100);
+  assert.equal(smallerFeedPage(100), 25);
+  assert.equal(smallerFeedPage(25), null);
 });
