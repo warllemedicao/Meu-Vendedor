@@ -574,3 +574,39 @@ Em 12/12/2026, às 18h09 de São Paulo, a pesquisa autenticada por **aspirador g
 Na consulta ao Supabase às 18h08, sete dos oito cursores FULL/DELTA estavam completos. A carga DELTA ainda ativa havia avançado até o offset **47.650**. As duas conexões estavam sem erro registrado na última execução. A publicação do código ficou no [PR #75](https://github.com/warllemedicao/Meu-Vendedor/pull/75), com validação e publicação do frontend aprovadas no [GitHub Actions](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49021842134).
 
 A revalidação foi limitada à pesquisa e ao popup de Produtos. Foram executados os 10 testes focados na integração Shopee.
+
+## 19. Correções finais da integração Shopee — 12/12/2026
+
+[PR #76](https://github.com/warllemedicao/Meu-Vendedor/pull/76) integrado em `03137fc55ca78a2ffaf433dffb8e4ce0fbeed90b`. O [GitHub Actions](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49030296560) confirmou a validação e a publicação do frontend no Cloudflare. No Supabase, a migração `20261212214517_shopee_named_image_modes` foi aplicada e as funções `marketplace` v161 e `product-gallery` v137 ficaram ativas. O PR descende de #73, #74 e #75.
+
+### Pesquisa e paginação
+
+A busca abre com o filtro de duas ou mais imagens conhecidas por anúncio. A caixa **Somente produtos com uma foto** troca para exatamente uma. Desmarcar restaura duas ou mais e reinicia a paginação. Os filtros de descrição e informações técnicas seguem combináveis. A consulta por nome restringe os candidatos por quantidade antes do limite no índice e confere novamente os anúncios após a oferta oficial V2 e a leitura dos metadados. O contador do card indica referências distintas. O popup verifica os arquivos, deduplica pelo SHA-256 e identifica as imagens informativas do vendedor.
+
+Na tela inicial, sem termo de busca, a amostra mostrou 12 de 12 cards com duas ou mais referências no modo padrão e 20 de 20 com uma no modo marcado. Na busca normal por **fone bluetooth**, foram observados 24 e depois 44 cards no modo de uma foto. Todos os 44 cards tinham uma imagem indicada. Ao desmarcar, surgiram 12 cards com duas ou três imagens. A paginação chegou a 24, todos com duas ou mais.
+
+### Galeria, preços e amostra autenticada
+
+| Busca e anúncio (loja:item) | Imagens verificadas | Preço publicado | Comissão e estimativa | Complemento no popup |
+|---|---:|---|---|---|
+| aspirador gaabor · Aspirador de Pó Vertical Gaabor (`1856312126:58273937065`) | 8 | R$ 158,00, original R$ 319,00 | 6%, R$ 9,48 | Descrição, variações 127 V e 220 V, seis imagens marcadas como informativas |
+| aspirador gaabor · Gaabor Portátil GVCW-M15A (`1782022476:23694928041`) | 2 | R$ 147,99 | 14%, R$ 20,72 | Descrição e seção de variações |
+| caneca personalizada · Caneca Dia das Mães (`1490269163:22393866546`) | 2 | R$ 29,60, original R$ 39,99 | 16%, R$ 4,74 | Descrição e características técnicas |
+| fone bluetooth · Fone Handsfree (`1314013169:58254761147`) | 3 | R$ 26,98 a R$ 46,95 | 6%, R$ 1,62 | Descrição e características técnicas |
+| fone bluetooth · Fones D6/D5 (`1006215031:44177930656`) | 1 | R$ 20,85 a R$ 26,30 | 13%, R$ 2,71 | Mensagem de sincronização e, após o DELTA, de ausência no catálogo. A oferta continuou visível. |
+
+A V2 confirmou as cinco identidades nos registros de oferta atualizados pela busca publicada em 12/12. O preço original aparece riscado quando os dados complementares corroboram o preço promocional. Nos anúncios com faixa, os extremos vêm da V2 e a comissão estimada é identificada em campo próprio.
+
+No Gaabor de oito imagens, o intervalo entre clicar em **Ver produto** e a confirmação no popup foi de **4,80 s na primeira abertura** e **4,15 s na reabertura**. Os logs registraram **3.136 ms** e **752 ms** no backend, respectivamente, com **8/8** arquivos reaproveitados na segunda abertura e zero falhas. O registro anterior para o mesmo anúncio superava 16 s. O cache dura até dez minutos por instância, conta e anúncio. As gravações ocorrem em lotes concorrentes e o botão **Tentar novamente** força nova verificação. A abertura ainda depende da rede e do armazenamento para entregar as imagens ao navegador.
+
+O popup dos Fones D6/D5 mostrou “Catálogo complementar em sincronização” durante o DELTA. Depois de concluídos os oito cursores, a mesma oferta mostrou “Anúncio sem correspondência no catálogo complementar”. A oferta, a faixa de preços e a comissão continuaram visíveis. O teste automatizado simulou uma imagem com HTTP 503, confirmou a resposta parcial e depois confirmou a recuperação da imagem na nova tentativa. A mensagem de falha temporária e o botão de repetição estão ligados a esse estado no frontend. Nenhuma falha foi induzida na interface publicada.
+
+### Cobertura medida
+
+Após a sincronização, às 19h24 de São Paulo, o cruzamento por conexão, loja e anúncio encontrou **378 de 2.709 ofertas gravadas** com correspondência no catálogo complementar (14,0%). A distribuição foi de **366 com duas ou mais imagens** (13,5%), **2.343 com uma**, **376 com descrição** e **125 com atributos técnicos**. O índice complementar continha **219.052 identidades por conexão**. O denominador representa ofertas já gravadas pelo Meu Vendedor. Os 219.052 registros de identidade do índice ainda precisam passar pela consulta V2 quando apresentados na busca.
+
+### Sincronização e testes
+
+O Supabase confirmou **4/4 cursores FULL** e **4/4 cursores DELTA** concluídos em 12/12. O último DELTA terminou às **19h23min18s de São Paulo**. O timeout de gravação detectado às 18h43 foi recuperado pela rotina existente. Na verificação final, as duas conexões estavam com zero falhas ativas e sem último erro registrado.
+
+Foram aprovados **34 testes focados na Shopee**, a checagem de tipos do frontend e das Edge Functions e o lint dos arquivos alterados. O pipeline confirmou o build e a publicação. A validação autenticada parou no popup **Ver produto**.
