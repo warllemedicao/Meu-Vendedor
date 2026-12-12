@@ -505,3 +505,27 @@ Conclusão: comprovada a recuperação de oito imagens válidas com pixels disti
 - A migration `20261212140118_shopee_affiliate_feed_enrollment.sql` restringe o agendamento às conexões habilitadas por uma ação autenticada de conectar ou verificar a própria conta. A função `marketplace` v157 registra essa habilitação. A rotina pré-existente de ofertas e o cron de enriquecimento seguem independentes.
 - Um disparo inicial foi interrompido porque o agendamento selecionava conexões já cadastradas sem distinguir a conta desta validação. A migration removeu o cache derivado desse disparo. A execução seguinte foi habilitada exclusivamente pela sessão autenticada desta validação.
 - Na sessão autenticada, a verificação da conexão atualizou 250 ofertas. A busca pelo URL exato encontrou o Gaabor com preço de R$ 158,00, uma venda, comissão de 6% e estimativa de R$ 9,48. O primeiro lote do enriquecimento reconheceu os quatro catálogos FULL e DELTA e gravou 2.999 associações até o offset 3.000 do primeiro FULL.
+
+### 17.2 Recuperação de erro no lote real
+
+- O PostgreSQL rejeitou um lote no offset 4.000 com `unsupported Unicode escape sequence`. O cursor permaneceu no início daquele lote.
+- A Edge Function `product-gallery` v133 trata NUL e unidades UTF-16 isoladas em textos antes de gravar JSONB. O teste inclui caracteres inválidos, texto original e um emoji válido. Após nova execução, o cursor passou do offset 4.000 para 9.000 no FULL Brasil e o erro foi limpo.
+- No popup autenticado, o anúncio Óculos de Sol Capri, loja `1386775107`, item `21399546341`, exibiu duas fotos oficiais. A navegação, a ampliação e a desmarcação da foto adicional responderam à interação.
+- Merge da implementação em `5121ee26f2a6ffef1dde4a040238585007740f2f`, PR #71. A validação na Actions aprovou testes, lint, TypeScript e build.
+
+### 17.3 Publicação e teste de campanha
+
+- A execução [48983237822](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/48983237822) concluiu a publicação no Cloudflare. Na ficha publicada do Capri, apareceram descrição, características, informações da loja e preço original do catálogo. No teste com viewport reduzido, o diálogo não apresentou rolagem horizontal.
+- A versão 134 de `product-gallery` intercala referências de catálogo independentes. O FULL Brasil foi concluído com 10.001 linhas lidas. Às 11h14 no horário da Bahia, o DELTA Brasil já havia alcançado o offset 8.000, enquanto o FULL Oficial havia alcançado 20.500.
+- A primeira análise do Capri respondeu HTTP 503. A versão 129 de `campaign-content` passou a registrar códigos HTTP e falhas de transporte em tentativas sem expor o conteúdo da solicitação. Na repetição, Groq processou duas imagens e retornou um roteiro de 87 caracteres exibido no campo de fala do narrador. Esse teste encerrou na geração do roteiro.
+
+### 17.4 Evidência autenticada do Gaabor em produção
+
+Em 12/12/2026, item `58273937065`, loja `1856312126`. A execução autenticada leu o anúncio no FULL Oficial e gravou oito referências. O servidor registrou `feedUrls=8`, `validatedFiles=8`, `stored=8`. A ficha publicada exibiu oito miniaturas, identificou seis como imagens da descrição e decodificou no visualizador a imagem selecionada de 1536 × 245. A capa e a foto adicional são as duas imagens dedicadas. O popup abriu na rota Produtos.
+
+- Oferta V2 a R$ 158,00, comissão de 6% com estimativa de R$ 9,48, uma venda e avaliação 5. O feed apresentou preço original de R$ 319,00, texto do vendedor e variações 127V e 220V.
+- A ficha exibiu o aviso de divergência de voltagem. O texto original permaneceu visível ao abrir a descrição. O trecho ambíguo sobre 10V ficou fora do contexto publicitário preparado pelo parser.
+- O Meu Vendedor gerou o link oficial de afiliado e confirmou o salvamento em Meus links. O compartilhamento externo e a renderização de vídeo não fizeram parte do teste real.
+- A primeira solicitação do Gaabor, com três referências, chegou aos provedores e terminou sem roteiro. O diagnóstico registrou resposta HTTP 200 do OpenRouter sem saída utilizável, HTTP 429 da Groq e tempo de espera excedido no Gemini. A segunda, com a capa e uma imagem informativa selecionada, gerou pelo OpenRouter uma fala de 84 caracteres sem a voltagem ambígua.
+- Na medição do banco às 11h18 na Bahia, havia 35.499 associações persistidas, o FULL Brasil estava concluído, o FULL Oficial no offset 25.500 e o DELTA Brasil no offset 12.000. A cobertura integral prossegue via agendamento. Os testes automatizados também exercitam a retomada, as operações NEW, UPDATE e DELETE e o isolamento por conexão.
+- Regressão automatizada com 552 testes aprovados. Lint sem erros, com 33 avisos fora do código alterado. As três tabelas da integração permanecem com RLS e acessíveis somente pelo backend de serviço.

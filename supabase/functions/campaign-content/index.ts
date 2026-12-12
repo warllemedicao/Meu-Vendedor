@@ -55,7 +55,27 @@ Deno.serve(async request => {
     const primary = await readPhoto(path, 10 * 1024 * 1024);
     const additional = await Promise.all([...new Set<string>(additionalPaths)].filter(item => item !== path).map(item => readPhoto(item, 2 * 1024 * 1024)));
     for (const [id, until] of busy) if (until < Date.now()) busy.delete(id);
-    const content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, { gemini: Deno.env.get("PROD_CAMPANHA_GEMINI_API_KEY"), openrouter: Deno.env.get("OPENROUTER_API_KEY"), groq: Deno.env.get("GROQ_API_KEY") });
+    const providers = { gemini: Deno.env.get("PROD_CAMPANHA_GEMINI_API_KEY"), openrouter: Deno.env.get("OPENROUTER_API_KEY"), groq: Deno.env.get("GROQ_API_KEY") };
+    const attempts: { host: string; status?: number; error?: string }[] = [];
+    const trackedFetch: typeof fetch = async (url, options) => {
+      const host = new URL(String(url)).hostname;
+      try {
+        const response = await fetch(url, options);
+        attempts.push({ host, status: response.status });
+        return response;
+      } catch (error) {
+        attempts.push({ host, error: error instanceof DOMException && error.name === "TimeoutError" ? "timeout" : "transport" });
+        throw error;
+      }
+    };
+    let content;
+    try {
+      content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, providers, trackedFetch);
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "campaign_vision_unavailable", attempts, imageCount: 1 + additional.length }));
+      throw error;
+    }
+    console.info(JSON.stringify({ event: "campaign_vision_ready", provider: content.provider, imageCount: 1 + additional.length }));
     return reply({ ...content, imagePath: path });
   } catch (error) {
     if (error instanceof VideoJobError || error instanceof IntegrationError) return reply({ error: { message: error.message } }, error.status);

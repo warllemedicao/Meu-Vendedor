@@ -60,12 +60,19 @@ export function createFeedWorker(admin: SupabaseClient) {
           p_lease: lease, p_id: cursor.datafeed_id, p_offset: cursor.next_offset, p_next: page.next,
           p_done: page.done, p_hash: page.digest, p_rows: page.rows,
         });
-        if (error || !saved) throw new Error("sync_cursor_conflict");
+        if (error) {
+          const code = /^[A-Z0-9]{5,12}$/.test(error.code) ? error.code : "unknown";
+          console.warn(JSON.stringify({ event: "shopee_feed_database_error", code, offset: cursor.next_offset }));
+          throw new Error("sync_page_write_failed");
+        }
+        if (!saved) throw new Error("sync_cursor_conflict");
         cursor.next_offset = page.next;
         cursor.last_page_hash = page.digest;
         if (page.done) cursor.completed_at = new Date().toISOString();
         pages++; rows += page.rows.length; rejected += page.rejected;
-        cursor = nextFeedCursors(cursors)[0];
+        const ready = nextFeedCursors(cursors);
+        const reference = cursor.reference_id;
+        cursor = ready.find(candidate => candidate.reference_id !== reference) ?? ready[0];
       }
       await finish({ failures: 0, last_error: null, next_run: cursor ? new Date().toISOString() : new Date(Date.now() + 30 * 60_000).toISOString() });
       console.info(JSON.stringify({ event: "shopee_feed_sync", pages, rows, rejected, pending: Boolean(cursor) }));

@@ -34,8 +34,13 @@ function identifier(value: unknown): string | undefined {
   return (typeof value === "string" || typeof value === "number") && /^\d{1,20}$/.test(String(value)) ? String(value) : undefined;
 }
 
+function databaseText(value: string) {
+  // PostgreSQL JSONB rejects NULs and isolated UTF-16 surrogate code units.
+  return value.replace(/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "�");
+}
+
 function text(value: unknown, max = 500): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
+  return typeof value === "string" && value.trim() ? databaseText(value.trim().slice(0, max)) : undefined;
 }
 
 function decimal(value: unknown, max = 1e12): number | undefined {
@@ -101,7 +106,8 @@ export function parseFeedRow(value: unknown, mode: "FULL" | "DELTA"): FeedRow | 
   const operation = mode === "FULL" ? "FULL" : row.updateType;
   if (!ids || typeof operation !== "string" || !["FULL", "NEW", "UPDATE", "DELETE"].includes(operation) || (mode === "DELTA" && operation === "FULL")) return;
   if (operation === "DELETE") return { ...ids, operation, content: {} };
-  const originalDescription = text(values.description, 300_000);
+  const originalDescription = typeof values.description === "string" && values.description.trim()
+    ? databaseText(values.description.slice(0, 300_000)) : undefined;
   const { description, images } = descriptionParts(originalDescription);
   const photos = new Map<string, CatalogPhoto>();
   const add = (value: unknown, source: CatalogPhoto["source"]) => {
