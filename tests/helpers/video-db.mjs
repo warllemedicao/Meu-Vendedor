@@ -10,9 +10,12 @@ export async function createVideoDatabase(){
         $$begin delete from cron.job where jobid=$1; return found; end$$;
       create function cron.schedule(text,text,text) returns bigint language plpgsql as
         $$declare created bigint; begin insert into cron.job(jobname,schedule,command) values($1,$2,$3) returning jobid into created; return created; end$$;`);
+  await db.exec(`create schema net;
+    create function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds integer)
+    returns bigint language sql as $$select 1::bigint$$;`);
   const directory=new URL('../../supabase/migrations/',import.meta.url);
   // PGlite does not bundle pg_cron; its dedicated test stubs that extension.
-  for(const file of (await readdir(directory)).filter(name=>name.endsWith('.sql')&&name!=='20261112180100_publication_scheduler_cron.sql').sort()) await db.exec(await readFile(new URL(file,directory),'utf8'));
+  for(const file of (await readdir(directory)).filter(name=>name.endsWith('.sql')&&name!=='20261112180100_publication_scheduler_cron.sql').sort()) await db.exec((await readFile(new URL(file,directory),'utf8')).replace(/^create extension if not exists pg_net;$/m,''));
   return db;
  }catch(error){await db.close();throw error;}
 }
