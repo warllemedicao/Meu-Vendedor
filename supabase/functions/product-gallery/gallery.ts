@@ -144,9 +144,9 @@ export async function discoverPhotos(product: GalleryProduct, fetcher: typeof fe
     return listing.urls.length ? { ...listing, source: "listing" } : { ...fallback, details: listing.details, candidates: listing.candidates };
   } catch { return fallback; }
 }
-export async function readPhoto(url: string, fetcher: typeof fetch = fetch) {
+export async function readPhoto(url: string, fetcher: typeof fetch = fetch, timeout = 12000) {
   let current = approvedPhoto(url); if (!current) throw new Error("invalid_photo_source");
-  const signal = AbortSignal.timeout(12000);
+  const signal = AbortSignal.timeout(timeout);
   for (let hop = 0; hop < 3; hop++) {
     const response: Response = await fetcher(current, { redirect: "manual", signal, headers: { Accept: "image/jpeg,image/png,image/webp" } });
     if ([301, 302, 303, 307, 308].includes(response.status)) {

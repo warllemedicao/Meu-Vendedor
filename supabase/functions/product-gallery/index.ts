@@ -23,7 +23,8 @@ const gallery = createGalleryHandler({
     const { data: syncing, error: syncError } = await admin.from("mv_shopee_feed_cursors").select("datafeed_id")
       .eq("connection_id", row.connection_id).is("completed_at", null)
       .gte("feed_day", new Date(Date.now() - 86400000).toISOString().slice(0, 10)).limit(1);
-    return { ...content, catalogStatus: !syncError && syncing.length ? "syncing" as const : "absent" as const };
+    if (syncError) throw syncError;
+    return { ...content, catalogStatus: syncing.length ? "syncing" as const : "absent" as const };
   },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {
@@ -31,14 +32,18 @@ const gallery = createGalleryHandler({
     if (error) throw error;
     return data ? { platform: data.platform_id, shopId: data.shop_id, itemId: data.item_id, title: data.title, imageUrl: data.image_url, productUrl: data.product_url } : null;
   },
-  store: async (path, bytes, mime) => {
+  store: async (path, bytes, mime, tryUploadFirst) => {
+    const upload = () => storage.upload(path, bytes, { contentType: mime, upsert: false, cacheControl: "3600" });
+    const first = tryUploadFirst ? await upload() : null;
+    if (first && !first.error) return;
     const { data: existing } = await storage.download(path);
     const hash = async (input: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(input))), v => v.toString(16).padStart(2, "0")).join("");
     const expected = path.match(/-([a-f0-9]{64})\./)![1];
     if (existing && existing.size <= 5 * 1024 * 1024 && await hash(new Uint8Array(await existing.arrayBuffer())) === expected) return;
     if (existing) throw new Error("cached_photo_mismatch");
-    const { error } = await storage.upload(path, bytes, { contentType: mime, upsert: false, cacheControl: "3600" });
+    const { error } = first ?? await upload();
     if (error) {
+      if (first) throw error;
       const { data: concurrent } = await storage.download(path);
       if (!concurrent || concurrent.size > 5 * 1024 * 1024 || await hash(new Uint8Array(await concurrent.arrayBuffer())) !== expected) throw error;
     }

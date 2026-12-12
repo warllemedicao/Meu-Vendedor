@@ -3,11 +3,20 @@ import { BROWSE_QUERY, IntegrationError, normalizeProduct, shopeeRequest, type S
 export type CatalogIdentity = { shop_id: string; item_id: string };
 export function catalogOptions(body: Record<string, unknown>) {
   const active = body.catalog === true;
-  const photos = active && body.photos === true;
+  const photoMode = active && typeof body.singlePhoto === "boolean"
+    ? body.singlePhoto ? "single" : "multiple"
+    : null;
+  const photos = active && (photoMode === "multiple" || body.photos === true);
   const description = active && body.description === true;
   const technical = active && body.technical === true;
   const priority = active && body.sort === "content";
-  return { active, photos, description, technical, priority, filtered: photos || description || technical };
+  return { active, photoMode, photos, description, technical, priority, filtered: photoMode !== null || photos || description || technical };
+}
+
+export function matchesKnownPhotos(mode: ReturnType<typeof catalogOptions>["photoMode"], count: number) {
+  if (mode === "single") return count === 1;
+  if (mode === "multiple") return count >= 2;
+  return true;
 }
 
 export async function verifyCatalogOffers(credentials: ShopeeCredentials, candidates: CatalogIdentity[], fetcher: typeof fetch = fetch) {

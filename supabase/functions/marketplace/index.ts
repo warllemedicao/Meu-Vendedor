@@ -3,7 +3,8 @@ import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyn
 import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
-import { catalogOptions, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
+import { approvedPhoto } from "../product-gallery/gallery.ts";
+import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
 
@@ -58,8 +59,9 @@ async function browse(userId: string, body: Record<string, unknown>) {
   const pending = (async () => {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
-    const catalogOnly = options.filtered && !exact;
-    const canDiscover = options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword));
+    const catalogOnly = options.filtered && options.photoMode !== "single" && !exact;
+    const canDiscover = options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword)) &&
+      (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
     let general = catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
       if (!canDiscover) throw error;
@@ -76,11 +78,13 @@ async function browse(userId: string, body: Record<string, unknown>) {
       try {
         const args = {
           p_owner: userId, p_connection: connection.id, p_term: query.keyword,
-          p_photos: options.photos, p_description: options.description, p_technical: options.technical,
+          p_description: options.description, p_technical: options.technical,
           p_sort: options.priority ? "content" : query.sort,
           p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
         };
-        const result = await db.rpc("mv_shopee_discover", args);
+        const result = options.photoMode && query.keyword
+          ? await db.rpc("mv_shopee_discover_named_images", { ...args, p_single: options.photoMode === "single" })
+          : await db.rpc("mv_shopee_discover", { ...args, p_photos: options.photos });
         if (result.error?.code === "57014") {
           throw new IntegrationError("catalog_timeout", "O catálogo complementar demorou para responder.", 503);
         }
@@ -114,11 +118,19 @@ async function browse(userId: string, body: Record<string, unknown>) {
     });
     const metadata = await cardContent(userId, connection.id, ordered.map(row => row.external_id));
     catalogPartial ||= metadata.partial;
-    const enriched = ordered.map(row => ({ ...row, content: metadata.byId.get(row.external_id), from_catalog: indexedMatches.has(row.external_id) }));
+    const enriched = ordered.map(row => {
+      const content = metadata.byId.get(row.external_id);
+      const knownImages = content?.images ?? Number(Boolean(approvedPhoto(row.image_url)));
+      return { ...row, content: content ?? (options.photoMode ? {
+        external_id: row.external_id, images: knownImages, additional: false, description: false,
+        technical: false, original_price: null, promotional_price: null,
+      } : undefined), from_catalog: indexedMatches.has(row.external_id) };
+    });
     if (options.filtered && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
     if (options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
       Number(Boolean(b.content?.description)) - Number(Boolean(a.content?.description)));
-    const filtered = enriched.filter(row => (!options.photos || row.content?.additional) &&
+    const filtered = enriched.filter(row => matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
+      (options.photoMode || !options.photos || row.content?.additional) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
     return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
       searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
