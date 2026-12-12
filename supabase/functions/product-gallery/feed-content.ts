@@ -3,6 +3,7 @@ import { approvedPhoto } from "./gallery.ts";
 type RecordValue = Record<string, unknown>;
 export type CatalogPhoto = { url: string; source: "affiliate-feed" | "description" };
 export type FeedContent = {
+  title?: string;
   description?: string;
   originalDescription?: string;
   photos?: CatalogPhoto[];
@@ -124,7 +125,7 @@ export function parseFeedRow(value: unknown, mode: "FULL" | "DELTA"): FeedRow | 
     return id || name ? [{ id, name }] : [];
   });
   return { ...ids, operation, content: {
-    originalDescription, description, photos: photos.size ? [...photos.values()] : undefined,
+    title: text(values.title), originalDescription, description, photos: photos.size ? [...photos.values()] : undefined,
     attributes: attributesFrom(values.global_item_attributes), models: modelsFrom(values),
     categories: categories.length ? categories : undefined,
     originalPrice: decimal(values.price), promotionalPrice: decimal(values.sale_price),
@@ -148,6 +149,7 @@ export function mergeFeedContent(sources: FeedContent[]) {
   }
   const commercial = { ...fields };
   delete commercial.originalDescription;
+  delete commercial.title;
   delete commercial.photos;
   const variations = fields.models?.map(model => model.name);
   const specifications = fields.attributes?.map(attribute => attribute.name ? `${attribute.name} • ${attribute.value}` : attribute.value);

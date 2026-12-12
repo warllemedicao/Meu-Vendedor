@@ -9,6 +9,7 @@ import { ShopeeListingGallery } from "./ShopeeListingGallery";
 import { ProductCampaign } from "@/components/videos/ProductCampaign";
 import { useMarketplace } from "./MarketplaceProvider";
 import { displayDate,marketplaceAction } from "@/lib/marketplace";
+import { ShopeeCommercialPrice } from "./ShopeeCommercialPrice";
 import { ShopeeProductFacts } from "./ShopeeProductFacts";
 import { shopeeProductSummary } from "@/lib/shopee-product-summary";
 import type { MarketplaceProduct } from "@/types/marketplace";
@@ -23,30 +24,40 @@ export function ProductCatalog({discovery=false,view="products",shopeeStyle=fals
 }
 type View = "offers" | "products" | "dashboard" | "trends" | "top10";
 // Coalescência evita duas consultas idênticas na montagem em Strict Mode.
+const noFilters = { photos: false, description: false, technical: false };
+type ContentFilters = typeof noFilters;
 const pendingPages = new Map<string, Promise<Awaited<ReturnType<typeof marketplaceAction>>>>();
-function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback = false) {
-  const key = JSON.stringify([userId, connectionId, keyword, sort, page, fallback]);
+function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback: boolean, catalog: boolean, filters: ContentFilters) {
+  const key = JSON.stringify([userId, connectionId, keyword, sort, page, fallback, catalog, filters]);
   const existing = pendingPages.get(key); if (existing) return existing;
-  const pending = marketplaceAction("browse_products", { keyword, sort, page, fallback });
+  const pending = marketplaceAction("browse_products", { keyword, sort, page, fallback, catalog, ...filters });
   pendingPages.set(key, pending);
   void pending.finally(() => { if (pendingPages.get(key) === pending) pendingPages.delete(key); }).catch(() => {});
   return pending;
 }
 function UserProducts({userId,connectionId,discovery,view,shopeeStyle,promotional}:{userId:string;connectionId:string;discovery:boolean;view:View;shopeeStyle:boolean;promotional:boolean}) {
   const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState("sales");
+  const [filters,setFilters]=useState(noFilters);
   const [onlyDiscounts,setOnlyDiscounts]=useState(false);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
   useEffect(() => { const timer = setTimeout(() => setQuery(keyword.trim()), 450); return () => clearTimeout(timer); }, [keyword]);
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2"><option value="sales">Mais vendidos</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option></select></label></div>
+    <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2"><option value="sales">Mais vendidos</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option>{shopeeStyle && !favoritesOnly && <option value="content">Priorizar conteúdo complementar</option>}</select></label></div>
     {shopeeStyle && <button type="button" aria-pressed={favoritesOnly} onClick={()=>setFavoritesOnly(v=>!v)} className="rounded-md border border-[#EE4D2D] px-4 py-2 text-sm text-[#b93620]">{favoritesOnly ? "Ver catálogo" : "♡ Meus produtos"}</button>}
+    {shopeeStyle && !favoritesOnly && <fieldset className="flex flex-wrap gap-3 text-sm">
+      <legend className="sr-only">Filtrar conteúdo</legend>
+      <button type="button" aria-pressed={!Object.values(filters).some(Boolean)} className="rounded-md border border-border px-2 py-1 aria-pressed:bg-accent-soft" onClick={()=>setFilters(noFilters)}>Todos os produtos</button>
+      {([["photos","Com fotos adicionais"],["description","Com descrição comercial"],["technical","Com informações técnicas"]] as const).map(([field,label])=>
+        <label key={field} className="flex items-center gap-1"><input type="checkbox" checked={filters[field]} onChange={event=>setFilters(previous=>({...previous,[field]:event.target.checked}))}/>{label}</label>)}
+    </fieldset>}
     {!shopeeStyle && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyDiscounts} onChange={e=>setOnlyDiscounts(e.target.checked)}/>Somente com desconto informado nas páginas carregadas</label>}
-    <ShopeeResults key={JSON.stringify([query,sort,view,favoritesOnly])} userId={userId} connectionId={connectionId} keyword={query} sort={sort} discovery={discovery} onlyDiscounts={onlyDiscounts || promotional} favoritesOnly={favoritesOnly} view={view} shopeeStyle={shopeeStyle}/>
+    <ShopeeResults key={JSON.stringify([query,sort,view,favoritesOnly,filters])} userId={userId} connectionId={connectionId} keyword={query} sort={sort} filters={filters} discovery={discovery} onlyDiscounts={onlyDiscounts || promotional} favoritesOnly={favoritesOnly} view={view} shopeeStyle={shopeeStyle}/>
   </div>;
 }
-function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts,view,shopeeStyle,favoritesOnly}:{userId:string;connectionId:string;keyword:string;sort:string;discovery:boolean;onlyDiscounts:boolean;view:View;shopeeStyle:boolean;favoritesOnly:boolean}) {
+function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyDiscounts,view,shopeeStyle,favoritesOnly}:{userId:string;connectionId:string;keyword:string;sort:string;filters:ContentFilters;discovery:boolean;onlyDiscounts:boolean;view:View;shopeeStyle:boolean;favoritesOnly:boolean}) {
   const [products,setProducts]=useState<MarketplaceProduct[]>([]); const [loading,setLoading]=useState(true);
   const [error,setError]=useState(""); const [page,setPage]=useState(0); const [hasNext,setHasNext]=useState(false); const [updated,setUpdated]=useState<string|null>(null);
+  const [catalogPartial,setCatalogPartial]=useState(false);
   const [searchFallback,setSearchFallback]=useState(false);
   const [firstPage, setFirstPage] = useState(1);
   const [fallbackScans, setFallbackScans] = useState(0);
@@ -65,27 +76,29 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
   useEffect(() => {
     active.current=true; let alive=true;
     const load = async () => {
-      if (!favoritesOnly) return browsePage(userId,connectionId,keyword,sort,firstPage,searchFallbackRef.current);
+      if (!favoritesOnly) return browsePage(userId,connectionId,keyword,sort,firstPage,searchFallbackRef.current,shopeeStyle,filters);
       const client=getSupabase(); if(!client) throw new Error("Conexão indisponível.");
       const {data,error}=await client.from("mv_shopee_favorites").select("mv_products(*)").eq("user_id",userId).eq("connection_id",connectionId).order("created_at",{ascending:false}).range(0,999);
       if(error) throw error;
       const rows=(data ?? []).map(row=>row.mv_products as unknown as MarketplaceProduct).filter(p=>p && p.title.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR")));
-      return {products:rows,hasNextPage:false,searchFallback:false,fetchedAt:new Date().toISOString()};
+      const content=await marketplaceAction("shopee_card_content",{ ids: rows.slice(0,150).map(row=>row.external_id) }).catch(()=>null);
+      const byId=new Map(content?.content?.map(row=>[row.external_id,row]));
+      return {products:rows.map(row=>({...row,content:byId.get(row.external_id)})),catalogPartial:!content,hasNextPage:false,searchFallback:false,fetchedAt:new Date().toISOString()};
     };
     void load().then(data=>{
       if(!alive)return;
       if(!Array.isArray(data.products)||typeof data.hasNextPage!=="boolean") throw new Error("A Shopee não retornou uma lista válida.");
       searchFallbackRef.current = Boolean(data.searchFallback);
       previousPageIds.current = pageKey(data.products);
-      setFallbackScans(0);setSearchFallback(searchFallbackRef.current);setProducts(data.products);setPage(firstPage);setHasNext(data.hasNextPage);setUpdated(data.fetchedAt??null);setError("");
+      setCatalogPartial(Boolean(data.catalogPartial));setFallbackScans(0);setSearchFallback(searchFallbackRef.current);setProducts(data.products);setPage(firstPage);setHasNext(data.hasNextPage);setUpdated(data.fetchedAt??null);setError("");
     }).catch(failure=>{if(alive)setError(failure instanceof Error?failure.message:"Não foi possível consultar a Shopee.");}).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;active.current=false;};
-  },[userId,connectionId,keyword,sort,revision,firstPage,favoritesOnly]);
+  },[userId,connectionId,keyword,sort,revision,firstPage,favoritesOnly,shopeeStyle,filters]);
   async function more() {
     if(lock.current || loading || !hasNext)return;
     if (atWindowEnd) { changeWindow(page + 1); return; }
     lock.current=true;setLoading(true);setError("");
-    try{const data=await browsePage(userId,connectionId,keyword,sort,page+1,searchFallback);if(!active.current)return;
+    try{const data=await browsePage(userId,connectionId,keyword,sort,page+1,searchFallback,shopeeStyle,filters);if(!active.current)return;
       if(!Array.isArray(data.products)||typeof data.hasNextPage!=="boolean")throw new Error("A Shopee não retornou uma lista válida.");
       if (data.searchFallback && !searchFallback) {
         searchFallbackRef.current = true;
@@ -95,7 +108,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
       const signature = pageKey(data.products);
       setProducts(old=>[...new Map([...old,...data.products!].map(p=>[p.external_id,p])).values()]);
       if (searchFallback) setFallbackScans(value => value + 1);
-      setPage(page+1);setHasNext(data.hasNextPage && signature !== previousPageIds.current);setUpdated(data.fetchedAt??null);
+      setCatalogPartial(Boolean(data.catalogPartial));setPage(page+1);setHasNext(data.hasNextPage && (!signature || signature !== previousPageIds.current));setUpdated(data.fetchedAt??null);
       previousPageIds.current = signature;
     }catch(failure){if(active.current)setError(failure instanceof Error?failure.message:"Não foi possível carregar mais produtos.");}
     finally{lock.current=false;if(active.current)setLoading(false);}
@@ -107,18 +120,23 @@ function ShopeeResults({userId,connectionId,keyword,sort,discovery,onlyDiscounts
     // Recria a observação quando a página/estado de carregamento muda.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[page,loading,error,hasNext,view,searchFallback,atWindowEnd,fallbackScans,selected,shopeeStyle]);
-  const filtered=products.filter(p=>!searchFallback || `${p.title} ${p.shop_name??""}`.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR"))).filter(p=>favoritesOnly||!onlyDiscounts||(p.discount_percent!==null&&Number(p.discount_percent)>0&&(!p.offer_ends_at || Date.parse(p.offer_ends_at)>Date.parse(updated ?? ""))));
+  const filtered=products.filter(p=>!searchFallback || p.from_catalog || `${p.title} ${p.shop_name??""}`.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR"))).filter(p=>favoritesOnly||!onlyDiscounts||(p.discount_percent!==null&&Number(p.discount_percent)>0&&(!p.offer_ends_at || Date.parse(p.offer_ends_at)>Date.parse(updated ?? ""))));
   const visible=view==="top10"?filtered.slice(0,10):filtered;
   return <div className="space-y-5">
     {view==="dashboard"&&<section aria-label="Resumo do catálogo" className="grid gap-3 sm:grid-cols-3">{[["Produtos carregados",products.length],["Com desconto informado",products.filter(p=>Number(p.discount_percent)>0).length],["Páginas consultadas",page]].map(([label,value])=><div key={label} className="rounded-xl border border-border bg-surface p-4"><p className="text-sm text-muted">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}</section>}
     {(view==="trends"||view==="top10")&&<p className="text-sm text-muted">{view==="top10"?"Até dez produtos dos resultados carregados, conforme a ordenação escolhida.":"Explore o volume de vendas informado. Ainda não há medição de crescimento ao longo do tempo."}</p>}
     {!shopeeStyle && <p className="text-xs text-muted">Consulta automática à Shopee: {displayDate(updated)} · {products.length} produtos carregados. Preço, comissão e elegibilidade são confirmados pela plataforma.</p>}
+    {shopeeStyle && !favoritesOnly && (Object.values(filters).some(Boolean) || sort === "content") && <p className="text-xs text-muted">Resultados do catálogo complementar, com ofertas confirmadas na Shopee a cada página.</p>}
+    {catalogPartial && <p role="status" className="text-sm text-muted">Parte dos dados do catálogo complementar está temporariamente indisponível.</p>}
     {searchFallback&&<p role="status" className="rounded-lg border border-border bg-accent-soft p-3 text-sm">Resultados parciais para “{keyword}”.</p>}
     {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(page)void more();else{setLoading(true);setRevision(x=>x+1);}}} className="underline">Tentar novamente</button></div>}
     {selected&&<ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle={shopeeStyle} onClose={()=>{setSelected(null);if(favoritesOnly)setRevision(v=>v+1);}}/>}
     {visible.length>0&&<>{!shopeeStyle && <p className="text-xs text-muted">{visible.length} produtos exibidos · Shopee</p>}<ul className={shopeeStyle ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>{visible.map(product=><li key={product.id} className={`overflow-hidden rounded-lg border bg-surface ${shopeeStyle ? "border-[#EE4D2D]/40 hover:border-[#EE4D2D]" : "border-border"}`}>
       <div className={shopeeStyle ? "flex aspect-square items-center justify-center bg-white p-1" : "flex h-44 items-center justify-center bg-white p-3"}>{product.image_url?<Image unoptimized loading="lazy" src={product.image_url} alt={product.title} width={240} height={160} className="h-full w-full object-contain"/>:<span className="text-sm text-slate-500">Imagem não fornecida</span>}</div>
-      <div className={shopeeStyle ? "p-2" : "p-4"}><h2 className="line-clamp-2 text-sm font-semibold">{product.title}</h2><ShopeeProductFacts emphasized={shopeeStyle} {...shopeeProductSummary(product)} />{onlyDiscounts && <p className="mt-2 text-xs font-medium text-[#b93620] dark:text-[#ff927b]">{product.discount_percent}% de desconto</p>}<button type="button" onClick={()=>{setSelected(product);if(!shopeeStyle)window.scrollTo({top:0});}} className={shopeeStyle ? "mt-2 w-full rounded-md border border-[#EE4D2D] px-2 py-2 text-sm text-[#b93620] dark:text-[#ff927b]" : "mt-4 w-full rounded-lg border border-border px-3 py-2 text-sm text-primary"}>Ver produto<span className="sr-only">: {product.title}</span></button></div>
+      <div className={shopeeStyle ? "p-2" : "p-4"}><h2 className="line-clamp-2 text-sm font-semibold">{product.title}</h2>{shopeeStyle ? <><ShopeeCommercialPrice product={product}/>{product.content && <p className="mt-2 flex flex-wrap gap-x-2 text-xs text-muted">
+        {product.content.images > 0 && <span>{product.content.images} {product.content.images === 1 ? "imagem indicada" : "imagens indicadas"}</span>}
+        {product.content.description && <span>Descrição</span>}{product.content.technical && <span>Ficha técnica</span>}
+      </p>}</> : <ShopeeProductFacts {...shopeeProductSummary(product)} />}{onlyDiscounts && <p className="mt-2 text-xs font-medium text-[#b93620] dark:text-[#ff927b]">{product.discount_percent}% de desconto</p>}<button type="button" onClick={()=>{setSelected(product);if(!shopeeStyle)window.scrollTo({top:0});}} className={shopeeStyle ? "mt-2 w-full rounded-md border border-[#EE4D2D] px-2 py-2 text-sm text-[#b93620] dark:text-[#ff927b]" : "mt-4 w-full rounded-lg border border-border px-3 py-2 text-sm text-primary"}>Ver produto<span className="sr-only">: {product.title}</span></button></div>
     </li>)}</ul></>}
     {loading&&<p role="status">{page?"Carregando mais produtos da Shopee…":"Atualizando produtos da Shopee…"}</p>}
     {!loading&&!error&&!visible.length&&<p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">{onlyDiscounts?"Nenhum desconto informado nas páginas carregadas. Continue para consultar mais produtos.":searchFallback?"Nenhum produto com esse nome nas páginas carregadas. Continue carregando ou tente outra busca.":"A Shopee não retornou produtos para esta busca. Tente outro nome de produto."}</p>}
@@ -131,6 +149,7 @@ const noPhotos: ProductGallery["photos"] = [];
 function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:MarketplaceProduct;onClose:()=>void;discovery:boolean;shopeeStyle:boolean}) {
   const { user } = useAuth();
   const [gallery, setGallery] = useState<ProductGallery | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [commercialDetails, setCommercialDetails] = useState<ProductGallery["details"]>();
   const ownerId = user?.id;
   const [favorite,setFavorite]=useState<boolean|null>(null);
@@ -146,9 +165,9 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
     }).catch(() => {});
     void loadCampaignGallery(product.id, ownerId, request.signal).then(result => {
       if (!request.signal.aborted) setGallery(result);
-    }).catch(() => { if (!request.signal.aborted) setGallery({ photos: [] }); });
+    }).catch(() => { if (!request.signal.aborted) setGallery({ photos: [], incomplete: true }); });
     return () => request.abort();
-  }, [ownerId, product.id, shopeeStyle]);
+  }, [ownerId, product.id, shopeeStyle, attempt]);
   const details = gallery?.details ?? commercialDetails;
   const title = details?.name || product.title;
   const [launchRequest,setLaunchRequest]=useState(0);
@@ -166,16 +185,15 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
           {(product.rating ?? details?.rating) != null && <span className="text-[#b93620]">★ {product.rating ?? details?.rating}</span>}
           {product.sales != null && <span>{shopeeProductSummary(product).sales} vendidos</span>}
         </div>
-        <div className="rounded-md bg-[#EE4D2D]/10 p-4">
-          {details?.originalPrice != null && <p className="text-sm text-muted">Preço original no catálogo {formatShopeePrice(details.originalPrice)}</p>}
-          <p className="text-3xl font-semibold text-[#b93620] dark:text-[#ff927b]">
-            {product.price_min != null || product.price_max != null || details?.promotionalPrice == null
-              ? shopeeProductSummary(product).price : formatShopeePrice(details.promotionalPrice)}
-          </p>
-          {Number(product.discount_percent ?? details?.discount) > 0 && <p className="text-sm text-[#b93620]">{product.discount_percent ?? details?.discount}% de desconto informado</p>}
+        <ShopeeCommercialPrice product={product} original={details?.originalPrice} promotional={details?.promotionalPrice} large/>
+        <div role="status" className="space-y-1 text-sm text-muted">
+          {gallery === null ? <p>Carregando informações complementares…</p> :
+            gallery.incomplete ? <p>Algumas informações ou imagens estão temporariamente indisponíveis. <button type="button" className="underline" onClick={()=>{setGallery(null);setAttempt(value=>value+1);}}>Tentar novamente</button></p> :
+            gallery.catalogStatus === "syncing" ? <p>Catálogo complementar em sincronização. A oferta já está disponível.</p> :
+            gallery.catalogStatus === "absent" ? <p>Anúncio sem correspondência no catálogo complementar.</p> :
+            gallery.photos.length <= 1 ? <p>{product.image_url || gallery.photos.length ? "Somente uma imagem disponível." : "Imagem indisponível."}</p> :
+            <p>{gallery.photos.length} imagens verificadas.</p>}
         </div>
-        <dl className="text-sm"><dt className="text-muted">Comissão</dt><dd className="text-lg font-semibold text-[#b93620]">{shopeeProductSummary(product).commission}</dd></dl>
-        {gallery === null && <p role="status" className="text-sm text-muted">Carregando imagens adicionais…</p>}
         {!affiliateUrl && <button type="button" disabled={busy} onClick={()=>void generateLink()} className="w-full rounded-md bg-[#EE4D2D] px-5 py-3 font-semibold text-white disabled:opacity-50">{busy ? "Gerando link…" : "Gerar link e criar divulgação"}</button>}
         
       </div>
@@ -206,8 +224,6 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
     <ProductCampaign managedGallery={shopeeStyle ? gallery : undefined} hideLauncher={!discovery} launchRequest={launchRequest} product={{id:product.id,title,platform:"Shopee",imageUrl:product.image_url,productUrl:product.product_url,price:product.price_min!=null||product.price_max!=null?shopeeProductSummary(product).price:undefined,owned:true}} initialAffiliateUrl={url}/>
   </section>;
 }
-
-const formatShopeePrice = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
 function ShopeeCommercialDetails({ details }: { details: NonNullable<ProductGallery["details"]> }) {
   const categories = details.categories?.flatMap(category => category.name ? [category.name] : []);

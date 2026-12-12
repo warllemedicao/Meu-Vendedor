@@ -1,8 +1,8 @@
 "use client";
 import { getSupabase } from "@/lib/supabase/client";
-import type { MarketplaceConnectionStatus, MarketplaceProduct, ShopeeOffer, ShopeePerformanceReport } from "@/types/marketplace";
-type MarketplaceAction = "connect" | "sync" | "disconnect" | "generate_link" | "browse_products" | "status";
-type MarketplaceResult = { productsCount?: number; url?: string; message?: string; products?: MarketplaceProduct[]; page?: number; hasNextPage?: boolean; searchFallback?: boolean; fetchedAt?: string } & Partial<MarketplaceConnectionStatus>;
+import type { MarketplaceConnectionStatus, MarketplaceProduct, ShopeeOffer, ShopeePerformanceReport, ShopeeCardContent } from "@/types/marketplace";
+type MarketplaceAction = "connect" | "sync" | "disconnect" | "generate_link" | "browse_products" | "shopee_card_content" | "status";
+type MarketplaceResult = { productsCount?: number; url?: string; message?: string; products?: MarketplaceProduct[]; page?: number; hasNextPage?: boolean; searchFallback?: boolean; catalogPartial?: boolean; content?: ShopeeCardContent[]; fetchedAt?: string } & Partial<MarketplaceConnectionStatus>;
 
 export function marketplaceAction(action: "shopee_offers", payload: Record<string, unknown>): Promise<{ offers: ShopeeOffer[]; hasNextPage: boolean }>;
 export function marketplaceAction(action: "shopee_performance", payload: Record<string, unknown>): Promise<ShopeePerformanceReport>;

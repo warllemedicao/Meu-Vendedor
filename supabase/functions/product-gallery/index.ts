@@ -12,11 +12,18 @@ const gallery = createGalleryHandler({
   affiliateContent: async (owner, productId, product) => {
     const { data: row, error } = await admin.from("mv_products").select("connection_id,mv_connections!inner(status)")
       .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee").eq("mv_connections.status", "connected").maybeSingle();
-    if (error || !row) return mergeFeedContent([]);
+    if (error) throw error;
+    if (!row) return mergeFeedContent([]);
     const { data: entries, error: readError } = await admin.from("mv_shopee_feed_items").select("content")
       .eq("connection_id", row.connection_id).eq("shop_id", product.shopId).eq("item_id", product.itemId)
       .order("feed_day", { ascending: false }).order("updated_at", { ascending: false }).order("reference_id");
-    return mergeFeedContent(readError ? [] : entries.map(entry => entry.content as FeedContent));
+    if (readError) throw readError;
+    const content = mergeFeedContent(entries.map(entry => entry.content as FeedContent));
+    if (entries.length) return { ...content, catalogStatus: "available" as const };
+    const { data: syncing, error: syncError } = await admin.from("mv_shopee_feed_cursors").select("datafeed_id")
+      .eq("connection_id", row.connection_id).is("completed_at", null)
+      .gte("feed_day", new Date(Date.now() - 86400000).toISOString().slice(0, 10)).limit(1);
+    return { ...content, catalogStatus: !syncError && syncing.length ? "syncing" as const : "absent" as const };
   },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {

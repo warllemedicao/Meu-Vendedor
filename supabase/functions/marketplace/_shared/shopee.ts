@@ -191,7 +191,7 @@ async function readProductPage(
   return { nodes: connection.nodes, pageInfo: connection.pageInfo as { hasNextPage: boolean; limit?: number } };
 }
 
-function shopeeListingIdentity(value: string) {
+export function shopeeListingIdentity(value: string) {
   if (!value.startsWith("https://")) return null;
   try {
     const url = new URL(value);

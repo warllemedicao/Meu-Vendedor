@@ -3,6 +3,8 @@ import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyn
 import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
+import { catalogOptions, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
+import { shopeeListingIdentity } from "./_shared/shopee.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
 
 type Connection = { id:string;user_id:string;platform_id:string;status:"connected"|"error"|"disconnected";last_sync_at:string|null;last_error_code:string|null;sync_scope:string };
@@ -27,22 +29,81 @@ async function credentialsFor(connectionId:string,userId:string,key:CryptoKey) {
   try{if(!row)throw new Error("missing_credentials");return validateCredentials(await decryptCredentials(row.encrypted_value,key,userId));}
   catch{throw new IntegrationError("credentials_unavailable","Reconecte a conta Shopee para atualizar suas credenciais.",409);}
 }
+type CardContent = { external_id: string; images: number; additional: boolean; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null };
+async function cardContent(userId: string, connectionId: string, ids: string[]) {
+  const { data, error } = ids.length ? await db.rpc("mv_shopee_card_content", {
+    p_owner: userId, p_connection: connectionId, p_ids: ids,
+  }) : { data: [], error: null };
+  return { byId: new Map(((data ?? []) as CardContent[]).map(row => [row.external_id, row])), partial: Boolean(error) };
+}
+async function favoriteContent(userId: string, body: Record<string, unknown>) {
+  const connection = await getConnection(userId);
+  if (!connection || !Array.isArray(body.ids)) return { content: [] };
+  const ids = body.ids.filter((id): id is string => typeof id === "string" && /^\d{1,20}:\d{1,20}$/.test(id)).slice(0, 1000);
+  const { byId, partial } = await cardContent(userId, connection.id, ids);
+  if (partial) throw new IntegrationError("storage_error", "Não foi possível buscar os detalhes dos favoritos.");
+  return { content: [...byId.values()] };
+}
+
 const browseCache = new Map<string, { expires: number; pending: Promise<unknown> }>();
 async function browse(userId: string, body: Record<string, unknown>) {
-  const query = validateBrowseQuery(body);
+  const options = catalogOptions(body);
+  const query = validateBrowseQuery(options.priority ? { ...body, sort: "sales" } : body);
+  const exact = shopeeListingIdentity(query.keyword);
   const connection = await getConnection(userId);
   if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query]);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
-    const result = await fetchShopeePage(credentials, query);
+    const catalogOnly = options.filtered && !exact;
+    const general = catalogOnly ? null : await fetchShopeePage(credentials, query);
+    const candidatesPerPage = catalogOnly ? 12 : 6;
+    const discover = options.active && !exact && (catalogOnly || Boolean(query.keyword));
+    let catalogNext = false;
+    let catalogPartial = false;
+    let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
+    if (discover) {
+      try {
+        const found = checked(await db.rpc("mv_shopee_discover", {
+          p_owner: userId, p_connection: connection.id, p_term: query.keyword,
+          p_photos: options.photos, p_description: options.description, p_technical: options.technical,
+          p_sort: options.priority ? "content" : query.sort,
+          p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
+        })) as CatalogIdentity[];
+        catalogNext = found.length > candidatesPerPage;
+        const seen = new Set(general?.products.map(product => product.external_id));
+        verified = await verifyCatalogOffers(credentials, found.slice(0, candidatesPerPage)
+          .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
+      } catch (error) {
+        if (catalogOnly) throw error;
+        catalogPartial = true;
+      }
+    }
+    const order = new Map([...verified, ...(general?.products ?? [])].map(product => [product.external_id, product]));
+    const offers = [...order.values()];
+    if (discover && !options.priority) offers.sort((a,b) => {
+      if (query.sort === "price") return (a.price_min ?? a.price_max ?? Infinity) - (b.price_min ?? b.price_max ?? Infinity);
+      if (query.sort === "commission") return (b.commission_rate ?? -1) - (a.commission_rate ?? -1);
+      const left=BigInt(a.sales ?? "0"), right=BigInt(b.sales ?? "0");
+      return left === right ? 0 : left > right ? -1 : 1;
+    });
     const syncedAt = new Date().toISOString();
-    const products = result.products.length ? checked(await db.from("mv_products").upsert(result.products.map(product => ({ ...product, user_id: userId, connection_id: connection.id, platform_id: "shopee", synced_at: syncedAt, in_latest_sync: true })), { onConflict: "connection_id,external_id" }).select("*")) : [];
-    const ordered = result.products.map(product => (products ?? []).find(row => row.external_id === product.external_id));
-    return { products: ordered, page: result.page, hasNextPage: result.hasNextPage, searchFallback: result.searchFallback, fetchedAt: syncedAt };
+    const products = offers.length ? checked(await db.from("mv_products").upsert(offers.map(product => ({ ...product, user_id: userId, connection_id: connection.id, platform_id: "shopee", synced_at: syncedAt, in_latest_sync: true })), { onConflict: "connection_id,external_id" }).select("*")) : [];
+    const ordered = offers.flatMap(product => {
+      const saved = products?.find(row => row.external_id === product.external_id);
+      return saved ? [saved] : [];
+    });
+    const metadata = await cardContent(userId, connection.id, ordered.map(row => row.external_id));
+    catalogPartial ||= metadata.partial;
+    const enriched = ordered.map(row => ({ ...row, content: metadata.byId.get(row.external_id), from_catalog: verified.some(product => product.external_id === row.external_id) }));
+    if (options.filtered && exact && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
+    const filtered = enriched.filter(row => (!options.photos || row.content?.additional) &&
+      (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
+    return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
+      searchFallback: Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
   })();
   for (const [id, entry] of browseCache) if (entry.expires <= Date.now()) browseCache.delete(id);
   if (browseCache.size >= 128) browseCache.delete(browseCache.keys().next().value!);
@@ -131,8 +192,9 @@ Deno.serve(async(request:Request) => {
     if(error || !user)throw new IntegrationError("unauthorized","Sua sessão expirou. Entre novamente.",401);
     const body=await readLimitedObject(request);
     if(body.platform!=="shopee")throw new IntegrationError("not_implemented","Esta plataforma ainda depende de integração e liberação próprias.",400);
-    if(!["connect","sync","disconnect","generate_link","browse_products","status","shopee_offers","shopee_performance"].includes(String(body.action)))throw new IntegrationError("invalid_action","Operação inválida.",400);
+    if(!["connect","sync","disconnect","generate_link","browse_products","status","shopee_offers","shopee_performance","shopee_card_content"].includes(String(body.action)))throw new IntegrationError("invalid_action","Operação inválida.",400);
     if(body.action === "status") return reply(await connectionStatus(user.id));
+    if(body.action === "shopee_card_content") return reply(await favoriteContent(user.id, body));
     if(body.action === "browse_products") return reply(await browse(user.id, body));
     if (body.action === "shopee_offers" || body.action === "shopee_performance") {
       const connection = await getConnection(user.id);
