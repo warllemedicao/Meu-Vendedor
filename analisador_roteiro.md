@@ -131,3 +131,7 @@ Avaliação: duração textual dentro do intervalo nas duas respostas; contexto 
 | Polos | 2 | — | — | 0,09 s | — | 429 (Retry-After: 957 s) |
 
 Avaliação: quatro respostas válidas; todas entre 18 e 25 palavras; três incluem primeira pessoa, embora duas alternem com interpelação ao público ou abertura impessoal. Três começam com “Chega de”. Persistem linguagem publicitária convencional, pouca variedade, exageros e benefícios não verificados. Amostra insuficiente para atribuir ganho causal exclusivamente ao prompt. Não aprovar para produção ainda. A nova instrução fica registrada como candidata, não como regra acumulada. A API indicou limitação mais longa no fim da rodada; não insistir nesta execução. Função experimental desativada; nenhuma mudança funcional em produção ou acesso a Histórias.
+
+## 10. Teste de experiência natural — 13/12/2026
+
+Substituição exclusiva do terceiro parágrafo: “Crie uma fala em primeira pessoa, como alguém utilizando o produto e compartilhando naturalmente sua experiência durante uma situação cotidiana.” Demais instruções e parâmetros da seção 9 preservados. Planejadas seis chamadas intercaladas com intervalo de 20 segundos e interrupção ao primeiro 429. A primeira chamada real (Gaabor, tentativa 1) retornou HTTP 429 em 0,43 s, Retry-After 386 s. As demais cinco não foram executadas. Nenhuma fala gerada; não há evidência para julgar a qualidade da alteração. Função experimental desativada. Nenhuma mudança funcional em produção ou acesso a Histórias.
