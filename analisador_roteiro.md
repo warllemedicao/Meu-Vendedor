@@ -116,3 +116,18 @@ Seis chamadas reais à Groq com Qwen 3.8 27B, temperatura 0.6, reasoning_effort 
 | Polos | 2 | — | — | 0,08 s | — | 429 |
 
 Avaliação: duração textual dentro do intervalo nas duas respostas; contexto de uso presente; primeira pessoa ausente no Gaabor e parcial no Electrolux; erro de concordância (“essa kit”), promessas absolutas ou não verificadas e linguagem comercial convencional persistem. A amostra é insuficiente para demonstrar ganho da configuração. Os 2000 tokens são teto e não consumo: saídas reais de 30 e 35 tokens. Próximo teste deve respeitar o intervalo de limitação indicado pela API e preservar a configuração antes de alterar o prompt. Sem retentativas nesta rodada. Função experimental desativada após execução. Nenhuma alteração funcional ou acesso ao módulo Histórias.
+
+## 9. Teste de primeira pessoa durante o uso — 13/12/2026
+
+Única mudança na instrução comercial: substituir o terceiro parágrafo por “Crie uma fala publicitária em primeira pessoa, como se o apresentador estivesse utilizando o produto e contando espontaneamente o benefício que ele trouxe para sua rotina.” Demais parágrafos preservados. Qwen 3.8 27B, temperatura 0.6, teto 2000 tokens, reasoning_effort none, system separado de user com título e foto. Seis chamadas reais intercaladas, com pausa de 20 s entre chamadas, sem fallback, revisão ou retentativa. 
+
+| Produto | Tentativa | Fala original | Palavras | Tempo | Tokens entrada/saída | Status |
+|---|---|---|---:|---:|---|---|
+| Gaabor | 1 | Chega de arrastar aspirador pesado. Com esse modelo vertical, limpo a casa toda sem cansaço, e a força da sucção impressiona. | 21 | 2,29 s | 1467/35 | 200 |
+| Electrolux | 1 | Chega de comida estragando no fundo da geladeira! Com esses potes herméticos, minha despensa ficou organizada e os alimentos duram muito mais tempo frescos. | 24 | 0,46 s | 1455/37 | 200 |
+| Polos | 1 | Chega de repetir a mesma camiseta. Com esse kit, você acorda pronto, com estilo e conforto, sem o estresse de escolher o que vestir. | 24 | 0,56 s | 1464/33 | 200 |
+| Gaabor | 2 | Cansada de se cansar limpando? Esse aspirador leve transformou minha faxina. Com sucção forte, limpo tudo em segundos, sem esforço. | 20 | 0,90 s | 1467/35 | 200 |
+| Electrolux | 2 | — | — | 0,09 s | — | 429 (Retry-After: 971 s) |
+| Polos | 2 | — | — | 0,09 s | — | 429 (Retry-After: 957 s) |
+
+Avaliação: quatro respostas válidas; todas entre 18 e 25 palavras; três incluem primeira pessoa, embora duas alternem com interpelação ao público ou abertura impessoal. Três começam com “Chega de”. Persistem linguagem publicitária convencional, pouca variedade, exageros e benefícios não verificados. Amostra insuficiente para atribuir ganho causal exclusivamente ao prompt. Não aprovar para produção ainda. A nova instrução fica registrada como candidata, não como regra acumulada. A API indicou limitação mais longa no fim da rodada; não insistir nesta execução. Função experimental desativada; nenhuma mudança funcional em produção ou acesso a Histórias.
