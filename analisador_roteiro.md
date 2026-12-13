@@ -1,0 +1,103 @@
+# Analisador de roteiro — Produtos Shopee
+
+Data: 13/12/2026. Documento de referência para o desenvolvimento exclusivo do analisador de Produtos. Complementa o histórico de experimentos em `roteiro_produtos.md`; não acumular instruções antigas no prompt ativo.
+
+## 1. Escopo e decisão do responsável
+
+Aproveitar os princípios funcionais observados na análise já concluída de Histórias, sem voltar a consultar, modificar, testar ou publicar aquele módulo. A partir deste registro, trabalhar exclusivamente em Produtos. Não copiar regras narrativas, personagens, memória de episódios, divisão em cenas ou dependências de Histórias. Preservar catálogo/API Shopee, Mercado Livre, Publicações, autenticação, credenciais, robôs e executores de vídeo.
+
+Esta etapa documenta a arquitetura e a metodologia; não modifica código funcional nem produção.
+
+## 2. Evidências da análise anterior
+
+A inspeção já realizada do escritor de Histórias confirmou que o mesmo modelo Qwen usado em Produtos pode ser empregado com uma arquitetura diferente:
+
+| Aspecto | Escritor de Histórias (referência já inspecionada) | Teste anterior de Produtos |
+|---|---|---|
+| Modelo | qwen/qwen3.8-27b | qwen/qwen3.8-27b |
+| Temperatura | 0.6 | padrão da API |
+| Limite de saída | 2000 tokens | 300 tokens |
+| reasoning_effort | none | none |
+| Instrução | system | user, junto aos dados |
+| Dados | mensagem user separada | texto e imagem na mensagem user |
+| Formato criativo | texto livre | fala com 18–25 palavras |
+| Restrições técnicas | adaptação posterior | duração e palavras já na criação |
+
+O adaptador técnico da referência usa GPT-OSS 120B, temperatura 0.1, reasoning_effort low e JSON estruturado. A criação e a adaptação são independentes. O compilador preserva as falas e verifica limites e referências; testes de isolamento impedem que o escritor receba regras de plataformas. A história original é preservada em falhas de adaptação.
+
+Referências da inspeção concluída: creative/escritor.ts, creative/system-prompt.ts, technical/adaptar.ts, technical/prompt.ts, tests/story-creative-isolation.test.mjs, tests/story-literary-first.test.mjs, tests/story-multiprovider.test.mjs, tests/story-situational-dialogue.test.mjs e PR #65. Estes nomes são somente registro de procedência; não autorizam novos acessos ao módulo.
+
+Não foi localizada a íntegra das inferências reais históricas que antecederam a escolha do escritor. Os parâmetros e testes de código são evidência verificável da estrutura, não prova de que esses parâmetros isoladamente causem melhor publicidade.
+
+## 3. Princípios reaproveitáveis
+
+- Isolar a criação comercial das regras técnicas de vídeo.
+- Separar instrução estável dos dados variáveis e imagens do produto.
+- Criar em texto livre, sem JSON ou formatos de plataformas na etapa experimental.
+- Preservar a fala original, inclusive quando a adaptação falhar.
+- Desenvolver ambiente, atuação e demonstração a partir da fala escolhida, não em paralelo sem vínculo.
+- Usar configuração própria de criatividade e, se necessário, outra configuração/modelo para adaptação técnica.
+- Validar limites verificáveis por código, sem transformar toda falha em regra criativa adicional.
+- Manter testes de regressão de isolamento e integridade da fala.
+
+## 4. Arquitetura-alvo exclusiva de Produtos
+
+```text
+Fotos + dados reais do anúncio
+          ↓
+Escritor comercial (criação livre)
+          ↓
+Fala comercial original preservada
+          ↓
+Avaliação editorial e de duração
+          ↓
+Adaptador audiovisual condicionado à fala
+          ↓
+Compilador específico da plataforma
+```
+
+A fala deve apresentar uma situação reconhecível, necessidade ou desejo e o produto como solução, em primeira pessoa, com português brasileiro natural. Não recitar especificações sem propósito, não inventar benefícios, não simular depoimentos reais como comprovados. Não tornar perguntas, gírias, exclamações ou CTA obrigatórios. A direção audiovisual deve mostrar o benefício que a fala comunica, respeitar as referências e evitar contradições. O compilador preserva literalmente a fala aprovada e aplica limites técnicos próprios da plataforma. A separação lógica não implica multiplicar chamadas sem necessidade.
+
+## 5. Próximo experimento controlado
+
+Preservar integralmente a última instrução comercial, sem acrescentar regras. Testar primeiro a configuração inspirada na referência como um conjunto, antes de mudar a instrução. Se houver ganho, isolar variáveis quando necessário; a mudança simultânea de parâmetros não identifica causalidade individual.
+
+- Provedor: Groq; modelo qwen/qwen3.8-27b.
+- Temperatura: 0.6; reasoning_effort: none; max_completion_tokens: 2000 (teto, não meta de consumo).
+- System: instrução comercial abaixo.
+- User: título/dados e foto principal do anúncio, sem outras instruções.
+- Texto livre; sem response_format JSON, diretor, fallback ou reescrita.
+- Mesmas referências dos três anúncios: Gaabor 20541183898, Electrolux 22998524934, polos 58257476749. Duas chamadas independentes por produto; seis chamadas iniciais. Registrar HTTP 429 sem insistência; não substituir silenciosamente modelo ou referências.
+- Medir fala original, palavras, tempo, modelo efetivo, status, tokens se disponíveis e término da geração. Comparar naturalidade, situação concreta, valor comercial, primeira pessoa, fidelidade e duração com a melhor rodada anterior. Não apresentar avaliação editorial como conversão comprovada.
+
+### Instrução comercial vigente para o experimento
+
+> Atue como um especialista em publicidade digital e comportamento do consumidor.
+>
+> Analise as imagens e informações do produto e identifique uma necessidade, dificuldade ou desejo real do consumidor.
+>
+> Crie uma fala publicitária em primeira pessoa, com linguagem espontânea e envolvente, mostrando como o produto pode facilitar ou melhorar uma situação cotidiana.
+>
+> Faça o público se identificar com a situação e sentir vontade de ter o produto.
+>
+> Transforme as características reais do produto em benefícios percebidos pelo consumidor.
+>
+> Retorne somente a fala, em português brasileiro, com 18 a 25 palavras, para um vídeo de 10 segundos.
+
+O intervalo de palavras permanece nesta rodada para evitar modificar também o prompt. Em rodada posterior, se houver motivo, avaliar duração como objetivo criativo e validar adequação separadamente. A contagem de palavras é aproximação, não garantia de duração falada.
+
+## 6. Estado dos experimentos de Produtos
+
+As rodadas anteriores demonstraram boa contextualização em algumas respostas e regressões ao alterar diversas instruções juntas. O limite de palavras reduziu extensão, mas não assegurou naturalidade. No teste direto de 12 chamadas via Supabase, Qwen retornou 2/6 falas e Nemotron 0/6; dez erros 429. Em seguida, 15 chamadas com alternativas: Gemini 3.1 Flash Lite retornou 3/3 falas curtas mas publicitárias convencionais; Gemini 2.5 Flash Lite 0/3 (404); Gemma 4 31B via OpenRouter 0/3 (429); Muse Ember 0/3 com teto 300 (respostas vazias por length), e 2/3 com teto 2000 (21 e 22 palavras, primeira pessoa, situações concretas; polos 429). Esses resultados não demonstram superioridade definitiva de nenhum modelo. O teto e a separação de mensagens precisam ser avaliados sem novas mudanças comerciais.
+
+A função experimental isolada foi desativada, sem alteração no analisador de produção. Não expor credenciais nem usar chaves de outros módulos para contornar limites.
+
+## 7. Sequência de trabalho
+
+1. Validar experimentalmente o escritor comercial com a configuração acima.
+2. Se resultados forem adequados, testar consistência em produtos diferentes; caso contrário, corrigir um ponto por vez preservando a melhor configuração conhecida.
+3. Só depois desenvolver/testar o adaptador audiovisual a partir da fala aprovada e dos fatos visuais.
+4. Integrar o compilador e as validações determinísticas, preservando edição, limites de plataforma e demais fluxos.
+5. Validar regressões e publicar somente no escopo autorizado.
+
+Não gerar vídeos durante testes de fala ou prompt. Não executar auditorias gerais nem reabrir Histórias. Não inserir regras sem necessidade demonstrada. Este documento é a referência de trabalho para o analisador de Produtos; `roteiro_produtos.md` conserva o histórico.
