@@ -95,6 +95,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
       presentation, presenterName: presenter.name, presenterIdentity: presenter.visualIdentity,
       presenterVoice: `${presenter.defaultVoiceGender}, ${presenter.defaultVoiceProfile}`, masterPrompt: finalPrompt,
       continuityBible: presentation === "presenter" ? `${fixedIdentity}\n\n${finalPrompt}` : finalPrompt,
+      ...(compact && !manualPrompt.applied && analysis?.reviewStatus === "reviewed" && analysis.visualDirection && analysis.shortDirection ? { reviewedDirection: { full: analysis.visualDirection, compact: analysis.shortDirection, originalSpeech: analysis.speech } } : {}),
     });
   } catch (failure) { generatorIssue = failure instanceof Error ? failure.message : "Não foi possível preparar as cenas."; }
   const selectedPrompt = generatorPrompts[Math.min(sceneIndex, generatorPrompts.length - 1)] ?? "";
