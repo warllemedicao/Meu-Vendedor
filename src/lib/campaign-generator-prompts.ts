@@ -13,6 +13,7 @@ export interface GeneratorBrief {
   masterPrompt: string;
   continuityBible?: string;
   sceneActions?: string[];
+  reviewedDirection?: { full: string; compact: string; originalSpeech: string };
 }
 export const GENERATOR_LINKS: Record<CampaignGenerator, string> = {
   "youtube-create": "https://support.google.com/youtube/answer/13521789?hl=pt-BR",
@@ -40,9 +41,34 @@ export function splitCampaignSpeech(speech: string, durationSeconds: number, cli
   }
   return segments;
 }
+
+// The reviewed Shopee route is deliberately separate from legacy/manual prompts.
+function compileReviewedPrompt(generator: CampaignGenerator, brief: GeneratorBrief): string {
+  const direction = brief.reviewedDirection!;
+  const speech = normalize(brief.speech);
+  if (!speech) throw new Error("Informe a fala do anúncio.");
+  const limit = generator === "youtube-create" ? YOUTUBE_PROMPT_LIMIT : generator === "dreamina" ? DREAMINA_PROMPT_LIMIT : 12000;
+  const short = generator === "youtube-create";
+  const identity = brief.presentation === "presenter"
+    ? "Apresentador " + (brief.presenterName || "selecionado") + ": preserve rosto, roupa e voz da referência. " + sentence(brief.presenterIdentity || "", short ? 100 : 600) + ". Voz: " + sentence(brief.presenterVoice || "natural", short ? 45 : 160) + "."
+    : "Somente produto, narração externa; sem personagem falando.";
+  const header = "Vídeo vertical 9:16, " + brief.durationSeconds + "s, um único anúncio. " + identity + " Produto: " + sentence(brief.title, short ? 90 : 400) + ". Preserve a referência exata; não invente características.";
+  const visual = normalize(short ? direction.compact : direction.full);
+  // No old dialogue is silently retained when the user edits the script.
+  if (!visual || [direction.originalSpeech, speech].filter(Boolean).some(line => visual.includes(normalize(line)))) {
+    throw new Error("A direção visual contém fala ou está ausente. Analise novamente o produto.");
+  }
+  const action = "\nDireção visual: " + visual;
+  const spoken = '\nFala EXATA em português brasileiro: "' + speech + '". Sem outras falas.';
+  const prompt = header + action + spoken;
+  if (prompt.length > limit) throw new Error("A direção visual e a fala ultrapassam o limite do gerador. Reduza a fala ou analise novamente.");
+  return prompt;
+}
+
 export function buildGeneratorPrompts(generator: CampaignGenerator, brief: GeneratorBrief): string[] {
   if (!Number.isInteger(brief.durationSeconds) || brief.durationSeconds < 1 || brief.durationSeconds > 10) throw new Error("Anúncios devem ter duração de 1 a 10 segundos.");
   if (normalize(brief.speech).split(" ").filter(Boolean).length > Math.max(1, Math.floor(brief.durationSeconds * 2.5))) throw new Error("A fala está longa para um único vídeo curto. Resuma o roteiro antes de gerar o anúncio.");
+  if (brief.reviewedDirection) return [compileReviewedPrompt(generator, brief)];
   const parts = [normalize(brief.speech)];
   return parts.map((speech, index) => {
     const seconds = brief.durationSeconds;
