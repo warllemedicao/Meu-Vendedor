@@ -8,6 +8,7 @@ on:
       - feat/shopee-pagina-comercial
       - fix/shopee-feed-diagnostics
       - feat/roteiro-produtos-base-factual
+      - fix/campaign-review-resilience
   workflow_dispatch:
     inputs:
       frontend_only:
