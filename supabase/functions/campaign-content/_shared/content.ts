@@ -1,3 +1,4 @@
+import { commercialInstruction } from "./commercial-strategy.ts";
 import { productFactsInstruction, type ProductFacts } from "./product-facts.ts";
 export interface CampaignContent { details: string; benefits: string[]; speech: string; caption: string; hashtags: string[]; promptPt: string; promptEn: string; }
 export const contentSchema = { type: "OBJECT", properties: { details: { type: "STRING" }, benefits: { type: "ARRAY", items: { type: "STRING" } }, speech: { type: "STRING" }, caption: { type: "STRING" }, hashtags: { type: "ARRAY", items: { type: "STRING" } }, promptPt: { type: "STRING" }, promptEn: { type: "STRING" } }, required: ["details", "benefits", "speech", "caption", "hashtags", "promptPt", "promptEn"] };
@@ -29,7 +30,7 @@ export async function analyzeCampaignImage(input: VisionImage & { title: string;
     const encoded = encodeImage(image);
     return [encoded.data, encoded] as const;
   })).values()];
-  const instruction = visionInstruction(input.title, input.seconds, input.notes) + (input.productFacts ? productFactsInstruction(input.productFacts) : "") + (images.length > 1
+  const instruction = visionInstruction(input.title, input.seconds, input.notes) + (input.productFacts ? productFactsInstruction(input.productFacts) + "\n" + commercialInstruction(input.title, input.seconds, input.productFacts) : "") + (images.length > 1
     ? "\nA primeira foto é a referência principal. Use as demais apenas como ângulos complementares do mesmo anúncio. Ignore referências que mostrem outro produto ou outra variante."
     : "");
   const chatParts = images.map(({ mime, data }) => ({ type: "image_url", image_url: { url: `data:${mime};base64,${data}` } }));
