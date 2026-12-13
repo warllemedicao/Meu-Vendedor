@@ -4,7 +4,7 @@ import { analyzeCampaignImage } from "../supabase/functions/campaign-content/_sh
 import { normalizeProductFacts } from "../supabase/functions/campaign-content/_shared/product-facts.ts";
 import { validateReviewedCampaign } from "../supabase/functions/campaign-content/_shared/commercial-review.ts";
 const speech="Veja esta caneca. Confira no link!";
-const good={details:"Caneca",benefits:[],speech,caption:"Caneca",hashtags:["#Caneca"],promptPt:"Mostrar caneca. "+speech,promptEn:"Show mug. "+speech};
+const good={visualDirection:"Exibir caneca em close.",shortDirection:"Close na caneca.",details:"Caneca",benefits:[],speech,caption:"Caneca",hashtags:["#Caneca"],promptPt:"Mostrar caneca. "+speech,promptEn:"Show mug. "+speech};
 const input={title:"Caneca",notes:"",seconds:8,bytes:new Uint8Array([1,2,3]),mime:"image/png",productFacts:normalizeProductFacts({})};
 const response=value=>Response.json({choices:[{message:{content:JSON.stringify(value)}}]});
 test("director replaces draft, retains speech and disclosure",async()=>{
