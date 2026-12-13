@@ -135,3 +135,15 @@ Avaliação: quatro respostas válidas; todas entre 18 e 25 palavras; três incl
 ## 10. Teste de experiência natural — 13/12/2026
 
 Substituição exclusiva do terceiro parágrafo: “Crie uma fala em primeira pessoa, como alguém utilizando o produto e compartilhando naturalmente sua experiência durante uma situação cotidiana.” Demais instruções e parâmetros da seção 9 preservados. Planejadas seis chamadas intercaladas com intervalo de 20 segundos e interrupção ao primeiro 429. A primeira chamada real (Gaabor, tentativa 1) retornou HTTP 429 em 0,43 s, Retry-After 386 s. As demais cinco não foram executadas. Nenhuma fala gerada; não há evidência para julgar a qualidade da alteração. Função experimental desativada. Nenhuma mudança funcional em produção ou acesso a Histórias.
+
+## 11. Retomada do teste de experiência natural — 13/12/2026
+
+Mesma instrução e configuração da seção 10, Qwen 3.8 27B, temperatura 0.6, teto 2000 tokens, reasoning_effort none, system separado dos dados e foto em user, intervalo de 20 segundos, interrupção no primeiro 429. Sem fallback, revisão ou retentativas.
+
+| Produto | Tentativa | Fala original | Palavras | Tempo | Tokens entrada/saída | Status |
+|---|---|---|---:|---:|---:|---|
+| Gaabor | 1 | Aquele peso no braço acabou. Agora, com essa sucção forte e leveza, limpo o chão e o sofá sem nem perceber o esforço. | 23 | 1,34 s | 1458/34 | 200 |
+| Electrolux | 1 | Chega de comida estragando na geladeira. Com esses potes herméticos, meus alimentos ficam frescos por muito mais tempo, organizando minha rotina. | 21 | 0,63 s | 1446/34 | 200 |
+| Polos | 1 | — | — | 0,13 s | — | 429 (Retry-After: 588 s) |
+
+As três segundas tentativas não foram executadas. As duas falas contêm primeira pessoa e respeitam o intervalo de palavras, mas permanecem formulações publicitárias convencionais e afirmações de benefício não verificadas. Amostra insuficiente para concluir ganho causal ou aprovar a instrução. Preservar a candidata para avaliação adicional; não adicionar regras cumulativas. Função experimental desativada; nenhuma alteração funcional em produção ou acesso a Histórias.
