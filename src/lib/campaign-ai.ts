@@ -2,7 +2,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { edgeFunctionMessage } from "@/lib/video-submission";
 import type { CampaignProduct } from "./product-campaign";
 import type { CampaignContent } from "../../supabase/functions/campaign-content/_shared/content";
-export type CampaignAnalysis = CampaignContent & { imagePath: string; provider: string; model: string };
+export type CampaignAnalysis = CampaignContent & { imagePath: string; provider: string; model: string; flowPrompt?: string };
 export async function campaignInvoke(name: string, body: Record<string, unknown>) {
   const client = getSupabase(); if (!client) throw new Error("Entre na conta para preparar sua divulgação.");
   const { data, error } = await client.functions.invoke(name, { body, timeout: 80000 });
@@ -10,7 +10,7 @@ export async function campaignInvoke(name: string, body: Record<string, unknown>
   if (data?.error) throw new Error(data.error.message ?? "Não foi possível preparar esta etapa.");
   return data;
 }
-export async function analyzeProductCampaign(product: CampaignProduct, userId: string, notes: string, seconds: number, file?: File, additionalPhotos: readonly File[] = [], gallery?: { primary?: string; additional: string[] }, productContext?: Record<string, unknown>): Promise<CampaignAnalysis> {
+export async function analyzeProductCampaign(product: CampaignProduct, userId: string, notes: string, seconds: number, file?: File, additionalPhotos: readonly File[] = [], gallery?: { primary?: string; additional: string[] }, productContext?: Record<string, unknown>, flowAnalysis = false): Promise<CampaignAnalysis> {
   const client = getSupabase(); if (!client) throw new Error("Entre na conta para analisar a foto.");
   const storage = client.storage.from("mv-video-assets");
   async function uploadPhoto(file: File, maxBytes = 10 * 1024 * 1024) {
@@ -26,6 +26,7 @@ export async function analyzeProductCampaign(product: CampaignProduct, userId: s
   const additionalImagePaths = [...(gallery?.additional ?? []), ...await Promise.all(additionalPhotos.slice(0, remaining).map(file => uploadPhoto(file, 2 * 1024 * 1024)))];
   const data = await campaignInvoke("campaign-content", {
     productId: product.owned ? product.id : undefined, title: product.title, imagePath, notes, seconds,
+    ...(flowAnalysis ? { flowAnalysis: true } : {}),
     ...(productContext ? { productContext } : {}),
     ...(additionalImagePaths.length ? { additionalImagePaths } : {}),
   });
