@@ -175,3 +175,7 @@ Instrução aprovada e parâmetros da seção 12 integralmente preservados. Cham
 | Mochila delivery | — | — | — | — | Não executado |
 
 Uma fala válida em produto inédito. Há contextualização e primeira pessoa, mas abertura pouco natural e promessa absoluta não verificada (“total segurança”). Não modificar a instrução aprovada; amostra ainda incompleta. Nenhuma alteração funcional, nenhum acesso a Histórias. Função experimental encerrada.
+
+## 14. Teste de primeira pessoa integral — 13/12/2026
+
+Após o responsável identificar a pergunta publicitária na fala da mochila, substituiu-se exclusivamente o terceiro parágrafo por: “Crie uma fala inteiramente em primeira pessoa, como alguém utilizando o produto e contando naturalmente sua própria experiência, sem fazer perguntas ao público.” Demais instruções e parâmetros preservados. Planejado teste com mochila executiva, sandália Anabela e ventilador Mondial, intervalo de 20 s. A primeira chamada real (mochila) retornou HTTP 429 em 0,81 s, Retry-After 528 s. Outras duas não executadas. Nenhuma fala retornada; candidata ainda não validada. Função experimental desativada, nenhuma alteração funcional em produção ou acesso a Histórias.
