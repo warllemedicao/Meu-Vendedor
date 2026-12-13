@@ -101,7 +101,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
       presentation, presenterName: presenter.name, presenterIdentity: presenter.visualIdentity,
       presenterVoice: `${presenter.defaultVoiceGender}, ${presenter.defaultVoiceProfile}`, masterPrompt: finalPrompt,
       continuityBible: presentation === "presenter" ? `${fixedIdentity}\n\n${finalPrompt}` : finalPrompt,
-      ...(compact && !manualPrompt.applied && analysis?.reviewStatus === "reviewed" && analysis.visualDirection && analysis.shortDirection ? { reviewedDirection: { full: analysis.visualDirection, compact: analysis.shortDirection, originalSpeech: analysis.speech } } : {}),
+      ...(compact && (product.owned || analysis?.reviewStatus === "reviewed") && !manualPrompt.applied && analysis?.visualDirection && analysis.shortDirection ? { reviewedDirection: { full: analysis.visualDirection, compact: analysis.shortDirection, originalSpeech: analysis.speech } } : {}),
     });
   } catch (failure) { generatorIssue = failure instanceof Error ? failure.message : "Não foi possível preparar as cenas."; }
   const selectedPrompt = generatorPrompts[Math.min(sceneIndex, generatorPrompts.length - 1)] ?? "";
@@ -162,9 +162,17 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
         presentation,
       } : undefined;
       // Prioritize product views over seller infographics, while respecting the user's selection.
-      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024)
+      const references = selectedGalleryPhotos.filter(item => (compact && product.owned) || item.file.size <= 2 * 1024 * 1024)
         .sort((a, b) => Number(a.source === "description") - Number(b.source === "description")).slice(0, Math.max(0, 2 - additionalPhotos.length));
-      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }, productContext); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(value.reviewStatus === "unreviewed" ? "Roteiro inicial recuperado. A revisão automática falhou; confira as características e a fala, depois aprove manualmente." : compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+      const value = await analyzeProductCampaign(product, user.id, notes, seconds, photo, additionalPhotos, {
+        primary: catalogCover?.path, additional: references.map(item => item.path),
+        primaryFile: catalogCover?.file, additionalFiles: references.map(item => item.file),
+      }, productContext);
+      setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null);
+      setNotice(value.reviewStatus === "unreviewed"
+        ? "Roteiro inicial recuperado. A revisão automática falhou; confira as características e a fala, depois aprove manualmente."
+        : compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar.");
+    }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }

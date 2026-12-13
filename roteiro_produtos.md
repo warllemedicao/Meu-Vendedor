@@ -2,7 +2,7 @@
 
 **Data:** 12/12/2026  
 **Escopo:** Produtos → divulgação de produtos, análise multimodal, roteiro comercial e construção de prompt.  
-**Estado:** auditoria estática concluída; arquitetura e melhorias propostas, não implementadas. Este documento não autoriza alteração funcional ou publicação de código.
+**Estado em 13/12/2026:** a seção 17 descreve a implementação e os testes reais mais recentes. As seções anteriores registram a evolução do analisador.
 
 ## 1. Diagnóstico executivo
 
@@ -191,3 +191,38 @@ Implementado `commercial-review.ts` e segunda chamada multimodal editorial para 
 ## 16. Etapa 4 — compilação de prompts revisados
 
 Diretor exige direção visual completa (1800 caracteres) e compacta (220), separadas da fala. Adaptador específico de Shopee revisado compila identidade, produto, direção e fala atual, sem bíblia redundante nem dois idiomas concatenados; YouTube recebe direção compacta e limite 900, Dreamina 4000 e Flow 12000. Caminho manual/legado preservado. Três testes de compilação adicionados, fixtures de revisão atualizadas. Ainda não executados; validação de coerência semântica e áudio real pendente. Alterações de duração/referências/apresentador após análise ainda exigem verificação adicional; não há garantia de ausência de toda fala indireta no texto gerado. Sem publicação.
+
+## 17. Simplificação do analisador Shopee em 13/12/2026
+
+O PR #85 forneceu o contrato enxuto e o orçamento de imagens. A implementação aproveita esse trabalho e corrige a integração com os provedores. Um objeto JSON válido recebido por HTTP 200 ainda precisa conter campos e tipos válidos. Nos testes, respostas anteriores vieram sem texto ou em formato incompatível com o contrato.
+
+- **IA de criação.** Uma chamada lê foto principal, até um ângulo complementar e dados normalizados por origem. Gera descrição, benefícios, fala, legenda, hashtags e uma direção visual. Groq, OpenRouter gratuito e Gemini são as opções de criação. A imagem original segue disponível na galeria. A análise recebe cópias JPEG de até 1024 pixels no maior lado, com qualidade inicial de 85% e orçamento combinado de 2 MiB antes de Base64.
+- **Diretor.** Recebe as observações, os dados do produto e o rascunho em texto. Retorna somente os campos corrigidos. Usa um modelo de texto do Groq separado do modelo visual e pode recorrer ao OpenRouter ou ao Gemini conforme o resultado das tentativas anteriores. O fluxo tem até três tentativas de criação, duas de revisão e orçamento de até 65 segundos. Quando nenhum revisor responde com conteúdo válido, o rascunho fica disponível para revisão manual.
+- **Compilação.** Código reaproveita direção, apresentação e fala editável para produzir um único prompt por plataforma. Para YouTube Create a direção é compactada e o limite é 900 caracteres. Dreamina tem limite de 4000 e Flow, 12000. A aprovação manual permanece na interface existente.
+
+### Evidência do ambiente de produção
+
+No popup **Ver produto** de uma conta comum, a versão v133 retornou que as APIs não conseguiram criar o roteiro do Gaabor. Em uma comparação controlada com as mesmas duas fotos, essa versão criou um rascunho em 20,3 s, via Groq, e a revisão falhou. Na mesma rodada, o OpenRouter respondeu HTTP 200 com término por limite e zero caracteres de texto. Dos 2500 tokens de conclusão, 2498 eram de raciocínio. Os logs também mostraram HTTP 413 e 429 no Groq e falhas HTTP 503 e timeout no Gemini. Em um teste com a implementação inicial do PR #85, o Gaabor ficou sem roteiro após 34,3 s.
+
+Na versão simplificada, o pedido de criação do Gaabor ficou em cerca de 276 kB com as mesmas duas fotos. O pedido de revisão observado ficou entre 2 e 3 kB, sem anexos. A redução de transferência foi maior na revisão. A primeira chamada continua dominada pelas imagens.
+
+### Resultado do candidato em testes controlados
+
+A rodada usou imagens reais de anúncios Shopee, o código candidato para análise e o compilador da aplicação. O cronômetro cobre criação e revisão no backend. Os seis casos retornaram conteúdo marcado como revisado e os três prompts finais. Esse estado indica que houve uma resposta válida do Diretor. O aceite editorial foi conferido separadamente.
+
+| Produto | Duração | Fotos | Tempo | Tokens de criação / revisão | Caracteres em Flow / YouTube / Dreamina |
+|---|---:|---:|---:|---:|---:|
+| Aspirador Gaabor 2 em 1 | 8 s | 2 | 8,38 s | 2702 / 741 | 556 / 556 / 556 |
+| Potes Electrolux | 10 s | 2 | 5,75 s | 2593 / 606 | 514 / 514 / 514 |
+| Kit de polos | 7 s | 1 | 2,24 s | 1920 / 752 | 534 / 534 / 534 |
+| Furadeira Nakasaki | 8 s | 1 | 1,76 s | 1853 / 683 | 568 / 561 / 568 |
+| Fone sem fio M10 | 6 s | 1 | 2,32 s | 1826 / 631 | 537 / 537 / 537 |
+| Escova com dispenser | 10 s | 1 | 1,91 s | 1836 / 692 | 584 / 576 / 584 |
+
+No Gaabor, o tempo caiu de 20,3 s para 8,4 s na comparação controlada com as mesmas referências. A criação usou OpenRouter depois de um 429 do Groq visual. O Diretor usou Groq com sucesso. O mesmo fallback funcionou no Electrolux. Em outras rodadas, o OpenRouter também retornou respostas estruturalmente inadequadas. O Gemini em teste individual não respondeu no limite de 13 s e apresentou HTTP 503 em rodadas anteriores. Os totais da tabela contabilizam as respostas bem-sucedidas medidas, com métricas dos respectivos provedores.
+
+### Aceite e publicação
+
+A revisão do candidato ainda aprovou “este aspirador coleta tudo” no Gaabor e omitiu o convite para conferir o anúncio em parte da amostra. Uma rodada do utensílio previa limpeza em segundos. A última rodada melhorou a direção ao mostrar o acionamento manual do dispenser. A fidelidade comercial e a estabilidade em novas tentativas ainda impedem promover a versão para produção. O frontend e a Edge Function de produção permanecem na versão anterior.
+
+A suíte automatizada passou com 586 testes. Typecheck de frontend e Edge, lint e build estático passaram. O lint registrou 33 avisos já presentes no projeto. A inspeção terminou nos prompts. Nenhum executor foi iniciado e nenhum vídeo foi gerado.
