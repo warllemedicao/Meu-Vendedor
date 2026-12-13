@@ -191,3 +191,90 @@ Implementado `commercial-review.ts` e segunda chamada multimodal editorial para 
 ## 16. Etapa 4 — compilação de prompts revisados
 
 Diretor exige direção visual completa (1800 caracteres) e compacta (220), separadas da fala. Adaptador específico de Shopee revisado compila identidade, produto, direção e fala atual, sem bíblia redundante nem dois idiomas concatenados; YouTube recebe direção compacta e limite 900, Dreamina 4000 e Flow 12000. Caminho manual/legado preservado. Três testes de compilação adicionados, fixtures de revisão atualizadas. Ainda não executados; validação de coerência semântica e áudio real pendente. Alterações de duração/referências/apresentador após análise ainda exigem verificação adicional; não há garantia de ausência de toda fala indireta no texto gerado. Sem publicação.
+
+## 17. Simplificação do analisador Shopee em 13/12/2026
+
+O PR #85 forneceu o contrato enxuto e o orçamento de imagens. A implementação aproveita esse trabalho e corrige a integração com os provedores. Um objeto JSON válido recebido por HTTP 200 ainda precisa conter campos e tipos válidos. Nos testes, respostas anteriores vieram sem texto ou em formato incompatível com o contrato.
+
+- **IA de criação.** Uma chamada lê foto principal, até um ângulo complementar e dados normalizados por origem. Gera descrição, benefícios, fala, legenda, hashtags e uma direção visual. Groq, OpenRouter gratuito e Gemini são as opções de criação. A imagem original segue disponível na galeria. A análise recebe cópias JPEG de até 1024 pixels no maior lado, com qualidade inicial de 85% e orçamento combinado de 2 MiB antes de Base64.
+- **Diretor.** Recebe as observações, os dados do produto e o rascunho em texto. Retorna somente os campos corrigidos. Usa um modelo de texto do Groq separado do modelo visual e pode recorrer ao OpenRouter ou ao Gemini conforme o resultado das tentativas anteriores. O fluxo tem até três tentativas de criação, duas de revisão e orçamento de até 65 segundos. Quando nenhum revisor responde com conteúdo válido, o rascunho fica disponível para revisão manual.
+- **Compilação.** Código reaproveita direção, apresentação e fala editável para produzir um único prompt por plataforma. Para YouTube Create a direção é compactada e o limite é 900 caracteres. Dreamina tem limite de 4000 e Flow, 12000. A aprovação manual permanece na interface existente.
+
+### Evidência do ambiente de produção
+
+No popup **Ver produto** de uma conta comum, a versão v133 retornou que as APIs não conseguiram criar o roteiro do Gaabor. Em uma comparação controlada com as mesmas duas fotos, essa versão criou um rascunho em 20,3 s, via Groq, e a revisão falhou. Na mesma rodada, o OpenRouter respondeu HTTP 200 com término por limite e zero caracteres de texto. Dos 2500 tokens de conclusão, 2498 eram de raciocínio. Os logs também mostraram HTTP 413 e 429 no Groq e falhas HTTP 503 e timeout no Gemini. Em um teste com a implementação inicial do PR #85, o Gaabor ficou sem roteiro após 34,3 s.
+
+Na versão simplificada, o pedido de criação do Gaabor ficou em cerca de 276 kB com as mesmas duas fotos. O pedido de revisão observado ficou entre 2 e 3 kB, sem anexos. A redução de transferência foi maior na revisão. A primeira chamada continua dominada pelas imagens.
+
+### Resultado do candidato em testes controlados
+
+A rodada usou imagens reais de anúncios Shopee, o código candidato para análise e o compilador da aplicação. O cronômetro cobre criação e revisão no backend. Os seis casos retornaram conteúdo marcado como revisado e os três prompts finais. Esse estado indica que houve uma resposta válida do Diretor. O aceite editorial foi conferido separadamente.
+
+| Produto | Duração | Fotos | Tempo | Tokens de criação / revisão | Caracteres em Flow / YouTube / Dreamina |
+|---|---:|---:|---:|---:|---:|
+| Aspirador Gaabor 2 em 1 | 8 s | 2 | 8,38 s | 2702 / 741 | 556 / 556 / 556 |
+| Potes Electrolux | 10 s | 2 | 5,75 s | 2593 / 606 | 514 / 514 / 514 |
+| Kit de polos | 7 s | 1 | 2,24 s | 1920 / 752 | 534 / 534 / 534 |
+| Furadeira Nakasaki | 8 s | 1 | 1,76 s | 1853 / 683 | 568 / 561 / 568 |
+| Fone sem fio M10 | 6 s | 1 | 2,32 s | 1826 / 631 | 537 / 537 / 537 |
+| Escova com dispenser | 10 s | 1 | 1,91 s | 1836 / 692 | 584 / 576 / 584 |
+
+No Gaabor, o tempo caiu de 20,3 s para 8,4 s na comparação controlada com as mesmas referências. A criação usou OpenRouter depois de um 429 do Groq visual. O Diretor usou Groq com sucesso. O mesmo fallback funcionou no Electrolux. Em outras rodadas, o OpenRouter também retornou respostas estruturalmente inadequadas. O Gemini em teste individual não respondeu no limite de 13 s e apresentou HTTP 503 em rodadas anteriores. Os totais da tabela contabilizam as respostas bem-sucedidas medidas, com métricas dos respectivos provedores.
+
+### Aceite e publicação
+
+A revisão do candidato ainda aprovou “este aspirador coleta tudo” no Gaabor e omitiu o convite para conferir o anúncio em parte da amostra. Uma rodada do utensílio previa limpeza em segundos. A última rodada melhorou a direção ao mostrar o acionamento manual do dispenser. A fidelidade comercial e a estabilidade em novas tentativas ainda impedem promover a versão para produção. O frontend e a Edge Function de produção permanecem na versão anterior.
+
+A suíte automatizada passou com 586 testes. Typecheck de frontend e Edge, lint e build estático passaram. O lint registrou 33 avisos já presentes no projeto. A inspeção terminou nos prompts. Nenhum executor foi iniciado e nenhum vídeo foi gerado.
+
+## 18. Redefinição da inteligência comercial — decisão de 13/12/2026
+
+**Diretriz vigente:** esta seção substitui, para a fase atual, as propostas editoriais anteriores de bibliotecas obrigatórias de ganchos, formatos, pontuações, planejamento rígido e geração simultânea de fala e direção visual. As seções anteriores permanecem como histórico, não como instruções cumulativas para as IAs.
+
+### 18.1 Experimento comercial isolado realizado pelo Work
+
+Foram realizadas 18 chamadas reais, duas por produto e provedor, sem fallback ou retentativa. Cada modelo recebeu a mesma foto principal e o mesmo título de cada anúncio, com a instrução de criar uma fala comercial atrativa de 10 segundos e despertar o desejo de posse como conquista. Não houve direção audiovisual, revisão, geração de vídeo ou publicação.
+
+| Provedor / modelo | Respostas | Observação |
+|---|---:|---|
+| Groq / qwen/qwen3.8-27b | 5/6 | Respostas geralmente rápidas; fala ainda técnica e genérica; HTTP 429 em uma chamada |
+| OpenRouter / nvidia/nemotron-3.5-super-vl:free | 6/6 | Maior disponibilidade nesta amostra; falas excessivamente longas (31–86 palavras), promessas e detalhes não sustentados |
+| Gemini / gemini-3.8-flash | 1/6 | Timeouts, HTTP 503 e 429; amostra insuficiente para avaliar criatividade |
+
+Anúncios: Gaabor 2 em 1 (853344905/20541183898), potes Electrolux (1526836548/22998524934) e kit de polos (1748586299/58257476749). Fonte: relatório do experimento fornecido pelo usuário. A avaliação editorial do usuário rejeitou a qualidade geral: falas robotizadas, centradas na descrição do anúncio, com pouca identificação com situações reais. A expressão "excelente conquista" induziu alguns modelos a empregar literalmente termos como conquista, vitória e sucesso. Nenhum vencedor comercial foi escolhido. Taxa de resposta não equivale a qualidade ou conversão.
+
+### 18.2 Conceito comercial aprovado para o próximo teste
+
+Publicidade conversacional em primeira pessoa, estilo UGC interpretado: partir de uma necessidade, dificuldade ou desejo real do consumidor; mostrar o produto como solução e despertar vontade de tê-lo. Vender a experiência e a transformação cotidiana, não recitar especificações. Primeira pessoa não autoriza fabricar depoimentos reais, experiência comprovada inexistente ou benefícios sem sustentação. Não tornar pergunta inicial, reclamação, CTA específico ou estrutura narrativa fixa obrigatórios.
+
+Referência de estilo dada pelo usuário para o Gaabor (exemplo criativo, não comprovação de experiência pessoal): “Nossa como eu ficava irritado tentanddo limpar cada cantinho com a vassoura? Com esse aspirador, Ficou muito mais prático e rapido.”
+
+A fala é a base da futura direção audiovisual. Cenário, demonstração, ângulos, atuação e movimentos devem surgir em função da mensagem comercial selecionada e das referências reais do produto, não de um motor independente que possa contradizê-la. Separar responsabilidades não significa desconectar seus resultados nem obrigar múltiplas chamadas em produção.
+
+### 18.3 Instrução única do próximo experimento
+
+> Atue como um especialista em publicidade digital e comportamento do consumidor.
+>
+> Analise as imagens e informações do produto e identifique uma necessidade, dificuldade ou desejo real do consumidor.
+>
+> Crie uma fala publicitária em primeira pessoa, com linguagem espontânea e envolvente, mostrando como o produto pode facilitar ou melhorar uma situação cotidiana.
+>
+> Faça o público se identificar com a situação e sentir vontade de ter o produto.
+>
+> Utilize as características reais do produto.
+>
+> Retorne somente a fala, em português brasileiro, para um vídeo de 10 segundos.
+
+Substituir a instrução anterior, não concatená-la. Não fornecer exemplos ao modelo nesta rodada para evitar indução a copiar uma fórmula. Avaliar depois da geração: naturalidade, identificação, desejo de compra, fidelidade e adequação ao tempo. Esses critérios são de avaliação humana, não uma nova lista de regras para a IA.
+
+### 18.4 Próximo teste e sequência de trabalho
+
+Proposta: repetir a comparação inicialmente com Groq e OpenRouter, mesmos três anúncios, mesmas referências e duas chamadas independentes por produto/provedor (12 chamadas), registrando texto original, modelo efetivo, palavras, tempo e erros. Gemini pode ficar temporariamente fora por instabilidade observada. Não fazer fallback, retentativas excessivas, correções automáticas ou revisão das falas nesta etapa. Preferir avaliação cega quando possível. Teste ainda não executado.
+
+1. Escolher a inteligência comercial com base em falas reais satisfatórias.
+2. Somente após aprovação, testar direção audiovisual condicionada à fala escolhida, às imagens e aos dados do produto.
+3. Harmonizar fala, ambiente, demonstração e atuação; avaliar se revisão adicional é realmente necessária.
+4. Compilar o prompt conforme plataforma, mantendo a fala aprovada e os limites técnicos no código quando possível.
+
+Preservar os ganhos técnicos do candidato PR #88 como referência (compressão, menor transferência e revisão textual), sem presumir aprovação editorial ou publicar o candidato nesta fase. Não avançar para audiovisual, alterar código funcional ou gerar vídeos durante o experimento comercial. Evitar novas regras sem deficiência demonstrada; interromper ajustes quando não trouxerem ganhos relevantes. Escopo exclusivamente analisador de Produtos Shopee; demais integrações e executores permanecem intactos.
+
