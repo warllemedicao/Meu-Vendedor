@@ -183,3 +183,7 @@ Branch `feat/roteiro-produtos-base-factual`: normalização de fatos declarados 
 ## 14. Etapa 2 — motor criativo inicial
 
 Implementado `commercial-strategy.ts` com formatos, ganchos, critérios de argumento único, direção por categoria, planejamento temporal proporcional à duração e modo de apresentação. Integrado somente ao contexto estruturado Shopee; saída e provedores existentes mantidos. Três testes adicionais de instruções, duração e direção. Ainda não há contrato estruturado de saída editorial nem diretor revisor independente; a estratégia é uma orientação de prompt, não comprovação de qualidade. CI e publicação pendentes.
+
+## 15. Etapa 3 — diretor revisor inicial
+
+Implementado `commercial-review.ts` e segunda chamada multimodal editorial para o contexto Shopee. Reaproveita o provedor que leu as imagens, recebe rascunho, fotos e evidências, corrige conteúdo e mantém o formato atual. Uma única tentativa de revisão, com orçamento de até 20s e limite de 65s a partir do início das chamadas; sem cascata adicional. Validação determinística de quantidade de palavras, presença da fala nos dois prompts e hashtag de publicidade. Se a revisão falhar, a análise retorna erro e a edição manual existente continua disponível; não declara aprovação. Revisão é uma segunda inferência, não garantia factual independente. Testes simulados de correção, rejeição e falha sem repetição; CI ainda não confirmado. Adaptadores de plataforma e validação audiovisual real pendentes.
