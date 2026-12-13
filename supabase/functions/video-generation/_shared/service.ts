@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../../_shared/shopee-review.ts";
 import { generationTools, videoTools } from "./generation-tools.ts";
 const allowedOrigins = new Set([
   "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev",
@@ -37,6 +38,7 @@ export interface VideoGenerationDependencies {
   importProductImage?(userId: string, productId: string): Promise<{ path: string }>;
   generateScript(input: GeminiScriptInput, apiKey: string): Promise<string>;
   generateScriptWithFallback?(input: GeminiScriptInput): Promise<{ script: string; provider: string; model: string }>;
+  generateReviewScript?(input: GeminiScriptInput): Promise<{ script: string; provider: string; model: string }>;
   scriptProvidersConfigured?(): boolean;
   enqueueJob(userId: string, projectId: string | null, idempotencyKey: string, requestData: Record<string, unknown>): Promise<unknown>;
   kickProcessor?(): void;
@@ -289,6 +291,23 @@ export function createVideoGenerationHandler(dependencies: VideoGenerationDepend
     const body = await readBody(request);
     if (!body || typeof body.action !== "string") return response({ error: { code: "invalid_request", message: "Solicitação inválida." } }, 400, cors);
 
+    const review = isShopeeReviewer(userId);
+    if (review) {
+      if (body.action === "service-balances") return response({ services: [] }, 200, cors);
+      if (body.action === "capabilities") {
+        return response({
+          billing: { mode: "free-only", paidGenerationAllowed: false, dailyLimit: 0, waitsForCredits: false },
+          script: { provider: "local", model: "product-facts-v1", configured: true, enabled: true, available: true },
+          video: { available: false, tools: generationTools([]), providers: [], reason: reviewRestriction.message },
+          jobs: { enabled: false, processorAvailable: false },
+          services: [],
+        }, 200, cors);
+      }
+      if (!["generate-script", "import-product-image", "save-demo-result", "job-status", "cancel-job"].includes(body.action)) {
+        return response({ error: reviewRestriction }, 403, cors);
+      }
+    }
+
     if (body.action === "import-product-image") {
       if (!uuid(body.productId)) return response({ error: { code: "invalid_request", message: "Selecione um produto sincronizado válido." } }, 400, cors);
       if (!dependencies.importProductImage) return response({ error: { code: "product_image_import_unavailable", message: "A importação da foto sincronizada não está disponível agora." } }, 503, cors);
@@ -331,6 +350,10 @@ export function createVideoGenerationHandler(dependencies: VideoGenerationDepend
     if (body.action === "generate-script") {
       const input = validateGeminiScriptInput(body.configuration);
       if (!input) return response({ error: { code: "invalid_request", message: "Revise os dados do produto, template, cenário e duração." } }, 400, cors);
+      if (review) {
+        if (!dependencies.generateReviewScript) return response({ error: reviewRestriction }, 403, cors);
+        return response(await dependencies.generateReviewScript(input), 200, cors);
+      }
       const apiKey = dependencies.geminiApiKey();
       if (!(dependencies.scriptProvidersConfigured?.() ?? Boolean(apiKey)) || !dependencies.geminiScriptEnabled()) {
         return response({ error: { code: "gemini_script_disabled", message: "A geração de roteiro Gemini está desativada no backend." } }, 503, cors);

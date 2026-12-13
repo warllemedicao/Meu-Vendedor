@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 // Isolated Android upload pairing endpoint. Does not modify the Google Flow robots.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.0";
 
@@ -147,6 +148,7 @@ Deno.serve(async (req) => {
     const auth = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
     const { data: { user }, error: authError } = await auth.auth.getUser(bearer);
     if (authError || !user || user.is_anonymous) return json(401, { error: "invalid_user_token" });
+    if (isShopeeReviewer(user.id)) return json(403, { error: reviewRestriction.code, message: reviewRestriction.message });
     const body: unknown = await req.json().catch(() => null);
     if (!body || typeof body !== "object" || !("action" in body)) return json(400, { error: "invalid_action" });
     if (body.action === "cancel") {

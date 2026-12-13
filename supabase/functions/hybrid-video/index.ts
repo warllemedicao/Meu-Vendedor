@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { approvedCrop, digest, kernelSource, validId } from "./_shared/contracts.ts";
 import { runner } from "./_shared/runner.ts";
@@ -70,6 +71,9 @@ Deno.serve(async req=>{
   const {data:identity,error:identityError}=await auth.auth.getUser(bearer);
   if(identityError||!identity.user)return response({error:"unauthorized"},401);
   const user=identity.user.id;
+  if (isShopeeReviewer(user) && !["capabilities", "list", "result"].includes(String(b.action))) {
+    return response({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
+  }
   if(b.action==="capabilities") {
    const {data,error}=await admin.from("mv_presenter_assets").select("id,presenter_id,name,scene,kind").eq("approved",true);
    if(error)throw error;

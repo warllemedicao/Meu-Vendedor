@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 // Histórias → Flow: isolated, JWT-authenticated scene video controller.
 // The original hist-flow-browser / Rede diagnostic contract stays unchanged.
 // Never forward a Chrome viewer ticket to the Histórias UI.
@@ -57,6 +58,7 @@ Deno.serve(async req => {
       { global: { headers: { Authorization: "Bearer " + auth } } });
     const { data: { user }, error: authError } = await userClient.auth.getUser(auth);
     if (authError || !user) return ok({ error: "unauthorized" }, 401);
+    if (isShopeeReviewer(user.id)) return ok({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
     const raw = await req.text();
     if (raw.length > 4100000) return ok({ error: "payload_too_large" }, 413);
     let payload: Payload;

@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { importSyncedProductImage } from "../video-generation/_shared/product-image.ts";
 import { VideoJobError } from "../video-generation/_shared/service.ts";
@@ -21,6 +22,7 @@ Deno.serve(async request => {
     const auth = token ? await db.auth.getUser(token) : null;
     const user = auth?.error ? null : auth?.data.user;
     if (!user) return reply({ error: { message: "Entre na conta para analisar a foto do produto." } }, 401);
+    if (isShopeeReviewer(user.id)) return reply({ error: reviewRestriction }, 403);
     owner = user.id;
     if ((busy.get(owner) ?? 0) > Date.now()) return reply({ error: { message: "Aguarde a análise em andamento antes de enviar outra." } }, 429);
     busy.set(owner, Date.now() + 90000); locked = true;

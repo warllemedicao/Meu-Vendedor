@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { encryptionKey } from "../marketplace/_shared/credentials.ts";
 import { decryptGoogleValue, encryptGoogleValue, randomToken, sha256 } from "../youtube-connection/_shared/google.ts";
@@ -210,6 +211,7 @@ Deno.serve(async request => {
     }
     const body = await request.json();
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
+    if (isShopeeReviewer(user) && action === "editor_render") return json({ error: reviewRestriction.message }, 403);
     if (typeof action === "string" && action.startsWith("editor_")) {
       try {
         return await editorAction(request, editorContext, user, body as Record<string, unknown>, editorOrigin);
