@@ -33,7 +33,7 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
   const [step, setStep] = useState(0), [busy, setBusy] = useState(false);
   const [linkEdit, setLinkEdit] = useState({ source: initialAffiliateUrl, value: initialAffiliateUrl });
   const affiliateUrl = linkEdit.source === initialAffiliateUrl ? linkEdit.value : initialAffiliateUrl;
-  const [notes, setNotes] = useState(""), [speechEdit, setSpeechEdit] = useState<{ source: string; value: string } | null>(null), [seconds, setSeconds] = useState(8);
+  const [notes, setNotes] = useState(""), [speechEdit, setSpeechEdit] = useState<{ source: string; value: string } | null>(null), [seconds, setSeconds] = useState(compact ? 10 : 8);
   const speech = speechEdit?.source === initialSpeech ? speechEdit.value : initialSpeech;
   const setSpeech = (value: string) => setSpeechEdit({ source: initialSpeech, value });
   const [analysis, setAnalysis] = useState<CampaignAnalysis | null>(null), [photo, setPhoto] = useState<File>();
@@ -96,7 +96,12 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   let generatorPrompts: string[] = [];
   let generatorIssue = "";
   try {
-    generatorPrompts = buildGeneratorPrompts(generator, {
+    if (compact && generator === "google-flow" && !manualPrompt.applied && analysis?.flowPrompt) {
+      if (speech !== analysis.speech) {
+        if (!speech.trim() || speech.trim().split(/\s+/).length > Math.floor(seconds * 2.5)) throw new Error("Revise a duração da fala.");
+        generatorPrompts = [analysis.flowPrompt.replace(analysis.speech, () => speech)];
+      } else generatorPrompts = [analysis.flowPrompt];
+    } else generatorPrompts = buildGeneratorPrompts(generator, {
       title: product.title, details: notes, scene: direction, speech, durationSeconds: seconds,
       presentation, presenterName: presenter.name, presenterIdentity: presenter.visualIdentity,
       presenterVoice: `${presenter.defaultVoiceGender}, ${presenter.defaultVoiceProfile}`, masterPrompt: finalPrompt,
@@ -160,11 +165,12 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
         conflictingVoltage: details?.conflictingVoltage === true,
         notes: notes.slice(0, 600),
         presentation,
+        ...(presentation === "presenter" ? { presenterName: presenter.name, presenterIdentity: presenter.visualIdentity, presenterVoice: presenter.defaultVoiceProfile } : {}),
       } : undefined;
       // Prioritize product views over seller infographics, while respecting the user's selection.
       const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024)
         .sort((a, b) => Number(a.source === "description") - Number(b.source === "description")).slice(0, Math.max(0, 2 - additionalPhotos.length));
-      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }, productContext); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(value.reviewStatus === "unreviewed" ? "Roteiro inicial recuperado. A revisão automática falhou; confira as características e a fala, depois aprove manualmente." : compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }, productContext, compact && generator === "google-flow" && seconds === 10); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(value.reviewStatus === "unreviewed" ? "Roteiro inicial recuperado. A revisão automática falhou; confira as características e a fala, depois aprove manualmente." : compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }
