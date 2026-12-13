@@ -36,16 +36,17 @@ export async function analyzeCampaignImage(input: VisionImage & { title: string;
     : "");
   const chatParts = images.map(({ mime, data }) => ({ type: "image_url", image_url: { url: `data:${mime};base64,${data}` } }));
   const started = Date.now();
-  const draft = await requestCampaign(instruction, images, chatParts, keys, fetcher);
+  const failedProviders = new Set<string>();
+  const draft = await requestCampaign(instruction, images, chatParts, keys, fetcher, undefined, 20000, failedProviders);
   console.info(JSON.stringify({event:"campaign_creation_ready",provider:draft.provider}));
   if (!input.productFacts) return draft;
   const { provider, ...draftContent } = draft;
-  const candidates = [provider, ...["openrouter-vision","groq-vision","google-gemini-vision"].filter(p=>p!==provider)].filter(p=>p==="openrouter-vision"?keys.openrouter:p==="groq-vision"?keys.groq:keys.gemini);
+  const candidates = ["google-gemini-vision","groq-vision","openrouter-vision"].filter(p=>p!==provider && !failedProviders.has(p)).concat(provider).filter(p=>p==="openrouter-vision"?keys.openrouter:p==="groq-vision"?keys.groq:keys.gemini);
   for (const candidate of candidates.slice(0,2)) {
-    const remaining = Math.min(15000, 65000 - (Date.now() - started));
+    const remaining = Math.min(20000, 65000 - (Date.now() - started));
     if (remaining < 1000) break;
     try {
-      const review = await requestCampaign(reviewInstruction(draftContent, input.title, input.seconds, input.productFacts), images, chatParts, keys, fetcher, candidate, remaining);
+      const review = await requestCampaign(reviewInstruction(draftContent, input.title, input.seconds, input.productFacts), images, chatParts, keys, fetcher, candidate, remaining, failedProviders);
       const validated = validateReviewedCampaign(review, input.seconds);
       console.info(JSON.stringify({event:"campaign_review_ready",provider:candidate}));
       return {...validated,provider:review.provider,model:review.model,reviewStatus:"reviewed" as const};
@@ -59,33 +60,40 @@ export async function analyzeCampaignImage(input: VisionImage & { title: string;
   return {...draft,reviewStatus:"unreviewed" as const};
 }
 
-async function requestCampaign(instruction: string, images: { mime: string; data: string }[], chatParts: { type: string; image_url: { url: string } }[], keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch, only?: string, timeout = 20000) {
+function providerFailureCode(error: unknown): string {
+  if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) return 'timeout';
+  if (error instanceof SyntaxError) return 'invalid_json';
+  if (error instanceof Error && /^(http_[0-9]{3}|invalid_ai_content|response_too_large)$/.test(error.message)) return error.message;
+  return 'transport_or_invalid_response';
+}
+
+async function requestCampaign(instruction: string, images: { mime: string; data: string }[], chatParts: { type: string; image_url: { url: string } }[], keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch, only?: string, timeout = 20000, failedProviders = new Set<string>()) {
   if (keys.openrouter && (!only || only === "openrouter-vision")) {
     try {
       const response = await fetcher("https://openrouter.ai/api/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { Authorization: `Bearer ${keys.openrouter}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "openrouter/free", provider: { max_price: { prompt: 0, completion: 0, request: 0, image: 0 } }, max_tokens: 2500, messages: [{ role: "system", content: "Você analisa imagens de produtos. Responda somente JSON válido, sem markdown." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
-      if (!response.ok) { await response.body?.cancel(); throw new Error(); }
-      const text = await response.text(); if (text.length > 100000) throw new Error();
+      if (!response.ok) { await response.body?.cancel(); throw new Error(`http_${response.status}`); }
+      const text = await response.text(); if (text.length > 100000) throw new Error('response_too_large');
       const result = JSON.parse(text); const raw = result.choices?.[0]?.message?.content;
       return { ...validateCampaignContent(JSON.parse(String(raw).replace(/^```(?:json)?\s*|\s*```$/g, ""))), provider: "openrouter-vision", model: typeof result.model === "string" ? result.model : "openrouter/free" };
-    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"openrouter-vision"})); }
+    } catch (error) { failedProviders.add("openrouter-vision"); console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"openrouter-vision",code:providerFailureCode(error)})); }
   }
   if (keys.groq && (!only || only === "groq-vision")) {
     try {
       const response = await fetcher("https://api.groq.com/openai/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { Authorization: `Bearer ${keys.groq}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen3.8-27b", max_completion_tokens: 3000, reasoning_effort: "none", response_format: { type: "json_object" }, messages: [{ role: "system", content: "Analise a imagem e responda somente o objeto JSON solicitado." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
-      if (!response.ok) { await response.body?.cancel(); throw new Error(); }
-      const text = await response.text(); if (text.length > 100000) throw new Error();
+      if (!response.ok) { await response.body?.cancel(); throw new Error(`http_${response.status}`); }
+      const text = await response.text(); if (text.length > 100000) throw new Error('response_too_large');
       const result = JSON.parse(text);
       return { ...validateCampaignContent(JSON.parse(result.choices?.[0]?.message?.content)), provider: "groq-vision", model: "qwen/qwen3.8-27b" };
-    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"groq-vision"})); }
+    } catch (error) { failedProviders.add("groq-vision"); console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"groq-vision",code:providerFailureCode(error)})); }
   }
   if (keys.gemini && (!only || only === "google-gemini-vision")) {
     try {
       const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { "x-goog-api-key": keys.gemini, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: instruction }, ...images.map(({ mime, data }) => ({ inlineData: { mimeType: mime, data } }))] }], generationConfig: { temperature: 0.3, maxOutputTokens: 2500, responseMimeType: "application/json", responseSchema: contentSchema } }) });
-      if (!response.ok) { await response.body?.cancel(); throw new Error(); }
-      const text = await response.text(); if (text.length > 100000) throw new Error();
+      if (!response.ok) { await response.body?.cancel(); throw new Error(`http_${response.status}`); }
+      const text = await response.text(); if (text.length > 100000) throw new Error('response_too_large');
       const payload = JSON.parse(text); const raw = payload.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("");
       return { ...validateCampaignContent(JSON.parse(raw)), provider: "google-gemini-vision", model: "gemini-3.8-flash" };
-    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"google-gemini-vision"})); }
+    } catch (error) { failedProviders.add("google-gemini-vision"); console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"google-gemini-vision",code:providerFailureCode(error)})); }
   }
   throw new Error("A análise da imagem não respondeu agora. Tente novamente ou revise o roteiro manualmente; nenhuma análise visual foi simulada.");
 }
