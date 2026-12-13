@@ -144,16 +144,20 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
     if (!user || busy || managedGallery === null || galleryLoading) return; setBusy(true); setError(""); setNotice("");
     try {
       const details = managedGallery?.details ?? localGallery.details;
-      const verifiedContext = [
-        "Use somente características explícitas. Omita dados ambíguos, alegações sem confirmação e unidades ausentes.",
-        details?.variations?.length ? `Variações anunciadas • ${details.variations.slice(0, 16).join(", ")}` : "",
-        ...(details?.advertisingSpecifications ?? []).slice(0, 8),
-        product.price ? `Preço informado pelo catálogo • ${product.price}` : "",
-        notes.trim().slice(0, 400),
-        details?.advertisingDescription ? `Texto do vendedor • ${details.advertisingDescription}` : "",
-      ].filter(Boolean).join("\n").slice(0, 1500);
-      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024).slice(0, 2);
-      const value = await analyzeProductCampaign(product, user.id, compact ? verifiedContext : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+      const productContext = compact ? {
+        specifications: (details?.advertisingSpecifications ?? []).slice(0, 12).map(value => value.slice(0, 180)),
+        variations: (details?.variations ?? []).slice(0, 12).map(value => value.slice(0, 100)),
+        description: details?.advertisingDescription?.slice(0, 1800),
+        price: product.price?.slice(0, 100),
+        categories: (details?.categories ?? []).slice(0, 3).map(value => (value.name ?? "").slice(0, 100)),
+        conflictingVoltage: details?.conflictingVoltage === true,
+        notes: notes.slice(0, 600),
+        presentation,
+      } : undefined;
+      // Prioritize product views over seller infographics, while respecting the user's selection.
+      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024)
+        .sort((a, b) => Number(a.source === "description") - Number(b.source === "description")).slice(0, Math.max(0, 2 - additionalPhotos.length));
+      const value = await analyzeProductCampaign(product, user.id, compact ? "" : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }, productContext); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }
