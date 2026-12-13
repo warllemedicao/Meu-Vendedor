@@ -1,7 +1,7 @@
 import { reviewInstruction, validateReviewedCampaign } from "./commercial-review.ts";
 import { commercialInstruction } from "./commercial-strategy.ts";
 import { productFactsInstruction, type ProductFacts } from "./product-facts.ts";
-export interface CampaignContent { details: string; benefits: string[]; speech: string; caption: string; hashtags: string[]; promptPt: string; promptEn: string; visualDirection?: string; shortDirection?: string; reviewStatus?: "reviewed"; }
+export interface CampaignContent { details: string; benefits: string[]; speech: string; caption: string; hashtags: string[]; promptPt: string; promptEn: string; visualDirection?: string; shortDirection?: string; reviewStatus?: "reviewed" | "unreviewed"; }
 export const contentSchema = { type: "OBJECT", properties: { details: { type: "STRING" }, benefits: { type: "ARRAY", items: { type: "STRING" } }, speech: { type: "STRING" }, caption: { type: "STRING" }, hashtags: { type: "ARRAY", items: { type: "STRING" } }, promptPt: { type: "STRING" }, promptEn: { type: "STRING" }, visualDirection: { type: "STRING" }, shortDirection: { type: "STRING" } }, required: ["details", "benefits", "speech", "caption", "hashtags", "promptPt", "promptEn"] };
 export function validateCampaignContent(value: unknown): CampaignContent {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_ai_content");
@@ -37,14 +37,26 @@ export async function analyzeCampaignImage(input: VisionImage & { title: string;
   const chatParts = images.map(({ mime, data }) => ({ type: "image_url", image_url: { url: `data:${mime};base64,${data}` } }));
   const started = Date.now();
   const draft = await requestCampaign(instruction, images, chatParts, keys, fetcher);
+  console.info(JSON.stringify({event:"campaign_creation_ready",provider:draft.provider}));
   if (!input.productFacts) return draft;
-  // One independent editorial pass, using the provider that successfully read the images.
-  // Preserve the original interactive deadline and avoid a second fallback cascade.
-  const remaining = Math.min(20000, 65000 - (Date.now() - started));
-  if (remaining < 1000) throw new Error("campaign_review_timeout");
   const { provider, ...draftContent } = draft;
-  const review = await requestCampaign(reviewInstruction(draftContent, input.title, input.seconds, input.productFacts), images, chatParts, keys, fetcher, provider, remaining);
-  return { ...validateReviewedCampaign(review, input.seconds), provider: review.provider, model: review.model, reviewStatus: "reviewed" as const };
+  const candidates = [provider, ...["openrouter-vision","groq-vision","google-gemini-vision"].filter(p=>p!==provider)].filter(p=>p==="openrouter-vision"?keys.openrouter:p==="groq-vision"?keys.groq:keys.gemini);
+  for (const candidate of candidates.slice(0,2)) {
+    const remaining = Math.min(15000, 65000 - (Date.now() - started));
+    if (remaining < 1000) break;
+    try {
+      const review = await requestCampaign(reviewInstruction(draftContent, input.title, input.seconds, input.productFacts), images, chatParts, keys, fetcher, candidate, remaining);
+      const validated = validateReviewedCampaign(review, input.seconds);
+      console.info(JSON.stringify({event:"campaign_review_ready",provider:candidate}));
+      return {...validated,provider:review.provider,model:review.model,reviewStatus:"reviewed" as const};
+    } catch(error) {
+      const code = error instanceof Error && /^campaign_[a-z_]+$/.test(error.message) ? error.message : "provider_or_response_failure";
+      console.warn(JSON.stringify({event:"campaign_review_failed",provider:candidate,code}));
+    }
+  }
+  // Preserve the original as an explicitly unreviewed draft. Do not approve or truncate it.
+  console.warn(JSON.stringify({event:"campaign_review_unavailable",provider}));
+  return {...draft,reviewStatus:"unreviewed" as const};
 }
 
 async function requestCampaign(instruction: string, images: { mime: string; data: string }[], chatParts: { type: string; image_url: { url: string } }[], keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch, only?: string, timeout = 20000) {
@@ -55,7 +67,7 @@ async function requestCampaign(instruction: string, images: { mime: string; data
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const result = JSON.parse(text); const raw = result.choices?.[0]?.message?.content;
       return { ...validateCampaignContent(JSON.parse(String(raw).replace(/^```(?:json)?\s*|\s*```$/g, ""))), provider: "openrouter-vision", model: typeof result.model === "string" ? result.model : "openrouter/free" };
-    } catch { /* Somente outro provedor com visão pode continuar; não fingir análise local. */ }
+    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"openrouter-vision"})); }
   }
   if (keys.groq && (!only || only === "groq-vision")) {
     try {
@@ -64,7 +76,7 @@ async function requestCampaign(instruction: string, images: { mime: string; data
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const result = JSON.parse(text);
       return { ...validateCampaignContent(JSON.parse(result.choices?.[0]?.message?.content)), provider: "groq-vision", model: "qwen/qwen3.8-27b" };
-    } catch { /* Não substituir visão por uma sugestão somente textual. */ }
+    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"groq-vision"})); }
   }
   if (keys.gemini && (!only || only === "google-gemini-vision")) {
     try {
@@ -73,7 +85,7 @@ async function requestCampaign(instruction: string, images: { mime: string; data
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const payload = JSON.parse(text); const raw = payload.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("");
       return { ...validateCampaignContent(JSON.parse(raw)), provider: "google-gemini-vision", model: "gemini-3.8-flash" };
-    } catch { /* Erros do provedor não expõem chave nem resposta bruta. */ }
+    } catch { console.warn(JSON.stringify({event:"campaign_provider_failed",stage:only?"review":"creation",provider:"google-gemini-vision"})); }
   }
   throw new Error("A análise da imagem não respondeu agora. Tente novamente ou revise o roteiro manualmente; nenhuma análise visual foi simulada.");
 }
