@@ -101,3 +101,18 @@ A função experimental isolada foi desativada, sem alteração no analisador de
 5. Validar regressões e publicar somente no escopo autorizado.
 
 Não gerar vídeos durante testes de fala ou prompt. Não executar auditorias gerais nem reabrir Histórias. Não inserir regras sem necessidade demonstrada. Este documento é a referência de trabalho para o analisador de Produtos; `roteiro_produtos.md` conserva o histórico.
+
+## 8. Resultado do teste da configuração criativa — 13/12/2026
+
+Seis chamadas reais à Groq com Qwen 3.8 27B, temperatura 0.6, reasoning_effort none, teto 2000 tokens, instrução integral em system e título JSON + foto principal em user. Sem revisão ou fallback. Duas respostas HTTP 200 e quatro HTTP 429; retry-after de 18 segundos nos quatro erros. Ordem intercalada por produto.
+
+| Produto | Tentativa | Fala original | Palavras | Tempo | Tokens entrada/saída | Status |
+|---|---|---|---:|---:|---|---|
+| Gaabor | 1 | Cansada de lutar com aspiradores pesados? Esse é leve, potente e limpa tudo, do chão ao sofá, em segundos. | 19 | 1,17 s | 1464/30 | 200 |
+| Electrolux | 1 | Chega de comida mofando na geladeira. Com essa kit de doze potes herméticos, meu armazenamento ficou organizado e tudo durou muito mais tempo. | 23 | 0,51 s | 1452/35 | 200 |
+| Polos | 1 | — | — | 0,08 s | — | 429 |
+| Gaabor | 2 | — | — | 0,60 s | — | 429 |
+| Electrolux | 2 | — | — | 0,10 s | — | 429 |
+| Polos | 2 | — | — | 0,08 s | — | 429 |
+
+Avaliação: duração textual dentro do intervalo nas duas respostas; contexto de uso presente; primeira pessoa ausente no Gaabor e parcial no Electrolux; erro de concordância (“essa kit”), promessas absolutas ou não verificadas e linguagem comercial convencional persistem. A amostra é insuficiente para demonstrar ganho da configuração. Os 2000 tokens são teto e não consumo: saídas reais de 30 e 35 tokens. Próximo teste deve respeitar o intervalo de limitação indicado pela API e preservar a configuração antes de alterar o prompt. Sem retentativas nesta rodada. Função experimental desativada após execução. Nenhuma alteração funcional ou acesso ao módulo Histórias.
