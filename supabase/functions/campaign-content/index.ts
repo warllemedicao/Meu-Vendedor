@@ -4,6 +4,7 @@ import { importSyncedProductImage } from "../video-generation/_shared/product-im
 import { VideoJobError } from "../video-generation/_shared/service.ts";
 import { IntegrationError } from "../marketplace/_shared/shopee.ts";
 import { readLimitedObject } from "../marketplace/_shared/http.ts";
+import { normalizeProductFacts } from "./_shared/product-facts.ts";
 import { analyzeCampaignImage } from "./_shared/content.ts";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const storage = db.storage.from("mv-video-assets");
@@ -72,7 +73,7 @@ Deno.serve(async request => {
     };
     let content;
     try {
-      content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, providers, trackedFetch);
+      content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional, ...(product?.platform_id === "shopee" && body.productContext ? { productFacts: normalizeProductFacts(body.productContext) } : {}) }, providers, trackedFetch);
     } catch (error) {
       console.warn(JSON.stringify({ event: "campaign_vision_unavailable", attempts, imageCount: 1 + additional.length }));
       throw error;
