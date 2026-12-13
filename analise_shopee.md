@@ -632,3 +632,23 @@ Os atalhos usam `productOfferV2(listType: 3, matchId: …)` para cada categoria 
 O Explorer retornou produtos e `hasNextPage: true` na página 7 de TOP_PERFORMING e na primeira página de Casa e construção (`100636`) e Veículos (`102187`). Os antigos IDs de Construção (`101197`) e Ferramentas (`101191`) retornaram vazios em LANDING_CATEGORY, então os atalhos de casa, construção e ferramentas foram reunidos em **Casa e construção**. O código usa a rota LANDING_CATEGORY que retornou ofertas. Uma consulta por nome combinada com a ordenação pode devolver o erro `10000`, observado com **fone bluetooth** no Explorer.
 
 Cada carregamento lê uma página por categoria ativa, com até três requisições simultâneas por carregamento. O próximo carregamento pula as categorias cujo `hasNextPage` é falso. A interface deduplica novos cards por loja e anúncio. Após três páginas consecutivas sem novos cards, o botão **Carregar mais produtos** permite continuar manualmente. O padrão segue exigindo duas ou mais fotos conhecidas e a caixa **Somente produtos com uma foto** seleciona exatamente uma.
+
+### Validação na interface publicada
+
+Foram exercitados os sete atalhos com **Somente produtos com uma foto** marcado. Cada card das amostras indicou exatamente uma foto.
+
+| Atalho | Cards na primeira página com uma foto |
+|---|---:|
+| Casa e construção | 39 |
+| Veículos | 60 |
+| Moda | 178 |
+| Eletrônicos | 98 |
+| Beleza | 20 |
+| Esportes | 19 |
+| Pets | 20 |
+
+Em **Pets**, seis acionamentos de **Carregar mais produtos** levaram a lista de 20 para 137 cards na sétima página, ainda com mais resultados disponíveis. Em **Beleza**, a busca por **hidratante** retornou 15 cards com o termo no título. Em **Todos**, **fone bluetooth** retornou 12 cards com duas fotos indicadas após desmarcar a caixa de uma foto.
+
+Na versão final, **Todos** abriu em **Recomendados pela Shopee** com 12 ofertas verificadas do catálogo complementar, identificadas nos cards. As quantidades indicadas eram de duas a oito fotos. A busca por **fone bluetooth** também foi exercitada na opção **Mais vendidos entre os carregados**. A busca por **aspirador gaabor** retornou sete cards e a validação terminou no popup **Ver produto** do **Aspirador de Pó Vertical Gaabor**. O popup exibiu **oito imagens verificadas**, preço de **R$ 158,00** (original de **R$ 319,00**), comissão de **6%** e estimativa de **R$ 9,48**, além da descrição e das variações.
+
+A correção foi publicada pelos [PR #79](https://github.com/warllemedicao/Meu-Vendedor/pull/79) e [PR #80](https://github.com/warllemedicao/Meu-Vendedor/pull/80). A Edge Function `marketplace` ficou ativa na versão 168 e a [execução final no GitHub Actions](https://github.com/warllemedicao/Meu-Vendedor/actions/runs/49050226149) aprovou os testes, o lint, a checagem de tipos, o build e a publicação do frontend. A suíte executou 563 testes com sucesso.
