@@ -10,6 +10,7 @@ on:
       - feat/roteiro-produtos-base-factual
       - fix/campaign-review-resilience
       - fix/campaign-review-routing
+      - fix/campaign-lean-analysis
   workflow_dispatch:
     inputs:
       frontend_only:
