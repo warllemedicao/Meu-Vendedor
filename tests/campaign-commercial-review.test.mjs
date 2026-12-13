@@ -16,8 +16,13 @@ test("rejects mismatched dialogue and excessive speech",()=>{
  assert.throws(()=>validateReviewedCampaign({...good,promptEn:"Wrong speech"},8),/dialogue_mismatch/);
  assert.throws(()=>validateReviewedCampaign({...good,speech:"palavra ".repeat(21)},8),/speech_too_long/);
 });
-test("review failure does not silently approve draft or repeat calls",async()=>{
+test("review failure preserves unreviewed draft with bounded fallback",async()=>{
  let calls=0;
- await assert.rejects(analyzeCampaignImage(input,{groq:"test",gemini:"test"},async()=>++calls===1?response(good):new Response("",{status:503})));
- assert.equal(calls,2);
+ const result=await analyzeCampaignImage(input,{groq:"test",gemini:"test"},async()=>++calls===1?response(good):new Response("",{status:503}));
+ assert.equal(calls,3);assert.equal(result.reviewStatus,"unreviewed");assert.equal(result.speech,speech);
+});
+test("review can recover with a different provider",async()=>{
+ let calls=0;
+ const result=await analyzeCampaignImage(input,{groq:"test",gemini:"test"},async()=>{calls++;return calls===1?response(good):calls===2?new Response("",{status:429}):Response.json({candidates:[{content:{parts:[{text:JSON.stringify(good)}]}}]});});
+ assert.equal(calls,3);assert.equal(result.reviewStatus,"reviewed");assert.equal(result.provider,"google-gemini-vision");
 });
