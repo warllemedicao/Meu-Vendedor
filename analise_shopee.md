@@ -613,7 +613,7 @@ Foram aprovados **34 testes focados na Shopee**, a checagem de tipos do frontend
 
 ## Pesquisa e atalhos oficiais da Shopee — 12/12/2026
 
-**Todos**, sem termo, usa `productOfferV2(listType: 2)` para exibir a seleção TOP_PERFORMING da Shopee na ordem de origem. Com termo, a pesquisa usa `keyword` e tenta aplicar `sortType` quando o usuário escolhe uma ordenação. Se a Shopee rejeitar a combinação, a busca tenta manter o termo sem a ordenação. O catálogo complementar continua contribuindo com anúncios cuja oferta é confirmada pela V2. A opção **Mais vendidos entre os carregados** ordena pelo campo `sales` dos anúncios já exibidos.
+**Todos**, sem termo, usa `productOfferV2(listType: 2)` para exibir a seleção TOP_PERFORMING da Shopee na ordem de origem. No modo de duas ou mais fotos, a primeira página também exibe ofertas verificadas do catálogo complementar, identificadas no card e exibidas após os produtos da seleção oficial. Com termo, a pesquisa usa `keyword` e tenta aplicar `sortType` quando o usuário escolhe uma ordenação. Se a Shopee rejeitar a combinação, a busca tenta manter o termo sem a ordenação. O catálogo complementar continua contribuindo com anúncios cuja oferta é confirmada pela V2. A opção **Mais vendidos entre os carregados** ordena pelo campo `sales` dos anúncios já exibidos.
 
 Dentro de um atalho, a pesquisa também confere o termo no título. O Explorer aceitou `keyword: "hidratante"` em Beleza, mas incluiu ofertas sem o termo no nome.
 

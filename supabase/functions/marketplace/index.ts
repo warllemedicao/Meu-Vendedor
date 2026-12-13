@@ -62,8 +62,9 @@ async function browse(userId: string, body: Record<string, unknown>) {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
     const catalogOnly = !discovery && options.filtered && options.photoMode !== "single" && !exact;
-    const searchSupplement = discovery && !discovery.matchIds.length && Boolean(query.keyword);
-    const discover = Boolean(searchSupplement) || !discovery && options.active && !exact &&
+    const initialSupplement = !query.keyword && query.page === 1 && options.photoMode === "multiple";
+    const discoverySupplement = discovery && !discovery.matchIds.length && (Boolean(query.keyword) || initialSupplement);
+    const discover = Boolean(discoverySupplement) || !discovery && options.active && !exact &&
       (catalogOnly || options.priority || Boolean(query.keyword)) &&
       (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
@@ -74,11 +75,11 @@ async function browse(userId: string, body: Record<string, unknown>) {
         return result;
       })
       : fetchShopeePage(credentials, query)).catch(error => {
-      if (!discover) throw error;
+      if (!discover || discovery && !query.keyword) throw error;
       generalUnavailable = true;
       return null;
     });
-    const candidatesPerPage = catalogOnly || searchSupplement && options.photoMode === "multiple" ? 12 : 6;
+    const candidatesPerPage = catalogOnly || discoverySupplement && options.photoMode === "multiple" ? 12 : 6;
     let catalogNext = false;
     let catalogPartial = false;
     const indexedMatches = new Set<string>();
@@ -98,11 +99,13 @@ async function browse(userId: string, body: Record<string, unknown>) {
           throw new IntegrationError("catalog_timeout", "O catálogo complementar demorou para responder.", 503);
         }
         const found = checked(result) as CatalogIdentity[];
-        catalogNext = found.length > candidatesPerPage;
+        catalogNext = !(discovery && initialSupplement) && found.length > candidatesPerPage;
         const seen = new Set(general?.products.map(product => product.external_id));
-        if (query.keyword) for (const product of found.slice(0,candidatesPerPage)) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
-        verified = await verifyCatalogOffers(credentials, found.slice(0, candidatesPerPage)
+        const candidates = found.slice(0, candidatesPerPage);
+        if (query.keyword) for (const product of candidates) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
+        verified = await verifyCatalogOffers(credentials, candidates
           .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
+        if (discovery && initialSupplement) for (const product of verified) indexedMatches.add(product.external_id);
       } catch (error) {
         if (catalogOnly && error instanceof IntegrationError && error.code === "catalog_timeout") {
           general = await fetchShopeePage(credentials, query);
