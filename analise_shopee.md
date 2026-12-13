@@ -610,3 +610,25 @@ Após a sincronização, às 19h24 de São Paulo, o cruzamento por conexão, loj
 O Supabase confirmou **4/4 cursores FULL** e **4/4 cursores DELTA** concluídos em 12/12. O último DELTA terminou às **19h23min18s de São Paulo**. O timeout de gravação detectado às 18h43 foi recuperado pela rotina existente. Na verificação final, as duas conexões estavam com zero falhas ativas e sem último erro registrado.
 
 Foram aprovados **34 testes focados na Shopee**, a checagem de tipos do frontend e das Edge Functions e o lint dos arquivos alterados. O pipeline confirmou o build e a publicação. A validação autenticada parou no popup **Ver produto**.
+
+## Pesquisa e atalhos oficiais da Shopee — 12/12/2026
+
+**Todos**, sem termo, usa `productOfferV2(listType: 2)` para exibir a seleção TOP_PERFORMING da Shopee na ordem de origem. Com termo, a pesquisa usa `keyword` e tenta aplicar `sortType` quando o usuário escolhe uma ordenação. Se a Shopee rejeitar a combinação, a busca tenta manter o termo sem a ordenação. O catálogo complementar continua contribuindo com anúncios cuja oferta é confirmada pela V2. A opção **Mais vendidos entre os carregados** ordena pelo campo `sales` dos anúncios já exibidos.
+
+Dentro de um atalho, a pesquisa também confere o termo no título. O Explorer aceitou `keyword: "hidratante"` em Beleza, mas incluiu ofertas sem o termo no nome.
+
+Os atalhos usam `productOfferV2(listType: 3, matchId: …)` para cada categoria do grupo. O mapeamento usa as duas páginas de `shopeeOfferV2` do Explorer brasileiro e o ID adicional `102187`, confirmado diretamente em `productOfferV2`.
+
+| Atalho | IDs consultados |
+|---|---|
+| Moda | 100011, 100017, 100012, 100532, 100009, 100533, 100016, 100633, 100534 |
+| Casa e construção | 100636, 100010 |
+| Veículos | 102187, 100640, 100641 |
+| Eletrônicos | 100013, 100535, 100644, 100635, 100634 |
+| Beleza | 100630 |
+| Esportes | 100637 |
+| Pets | 100631 |
+
+O Explorer retornou produtos e `hasNextPage: true` na página 7 de TOP_PERFORMING e na primeira página de Casa e construção (`100636`) e Veículos (`102187`). Os antigos IDs de Construção (`101197`) e Ferramentas (`101191`) retornaram vazios em LANDING_CATEGORY, então os atalhos de casa, construção e ferramentas foram reunidos em **Casa e construção**. O código usa a rota LANDING_CATEGORY que retornou ofertas. Uma consulta por nome combinada com a ordenação pode devolver o erro `10000`, observado com **fone bluetooth** no Explorer.
+
+Cada carregamento lê uma página por categoria ativa, com até três requisições simultâneas por carregamento. O próximo carregamento pula as categorias cujo `hasNextPage` é falso. A interface deduplica novos cards por loja e anúncio. Após três páginas consecutivas sem novos cards, o botão **Carregar mais produtos** permite continuar manualmente. O padrão segue exigindo duas ou mais fotos conhecidas e a caixa **Somente produtos com uma foto** seleciona exatamente uma.
