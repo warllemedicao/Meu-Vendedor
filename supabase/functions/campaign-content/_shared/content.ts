@@ -1,3 +1,4 @@
+import { productFactsInstruction, type ProductFacts } from "./product-facts.ts";
 export interface CampaignContent { details: string; benefits: string[]; speech: string; caption: string; hashtags: string[]; promptPt: string; promptEn: string; }
 export const contentSchema = { type: "OBJECT", properties: { details: { type: "STRING" }, benefits: { type: "ARRAY", items: { type: "STRING" } }, speech: { type: "STRING" }, caption: { type: "STRING" }, hashtags: { type: "ARRAY", items: { type: "STRING" } }, promptPt: { type: "STRING" }, promptEn: { type: "STRING" } }, required: ["details", "benefits", "speech", "caption", "hashtags", "promptPt", "promptEn"] };
 export function validateCampaignContent(value: unknown): CampaignContent {
@@ -23,12 +24,12 @@ function encodeImage({ bytes, mime }: VisionImage) {
   return { mime, data: btoa(binary) };
 }
 
-export async function analyzeCampaignImage(input: VisionImage & { title: string; notes: string; seconds: number; additional?: VisionImage[] }, keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch = fetch) {
+export async function analyzeCampaignImage(input: VisionImage & { title: string; notes: string; seconds: number; additional?: VisionImage[]; productFacts?: ProductFacts }, keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch = fetch) {
   const images = [...new Map([input, ...(input.additional ?? []).slice(0, 2)].map(image => {
     const encoded = encodeImage(image);
     return [encoded.data, encoded] as const;
   })).values()];
-  const instruction = visionInstruction(input.title, input.seconds, input.notes) + (images.length > 1
+  const instruction = visionInstruction(input.title, input.seconds, input.notes) + (input.productFacts ? productFactsInstruction(input.productFacts) : "") + (images.length > 1
     ? "\nA primeira foto é a referência principal. Use as demais apenas como ângulos complementares do mesmo anúncio. Ignore referências que mostrem outro produto ou outra variante."
     : "");
   const chatParts = images.map(({ mime, data }) => ({ type: "image_url", image_url: { url: `data:${mime};base64,${data}` } }));
