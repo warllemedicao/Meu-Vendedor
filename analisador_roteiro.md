@@ -189,3 +189,15 @@ Diagnóstico real: requisição textual mínima HTTP 200, limite RPD 1000, resta
 - Causa confirmada: cota diária de tokens da organização/modelo, não RPM ou TPM nesta rejeição. Não inferir consumo exclusivo de Produtos; a cota é compartilhada conforme organização. Redução de teto não elimina a cota. Não rotacionar chaves para contornar limites.
 - Correção operacional: teto experimental 100, captura dos cabeçalhos e erro estruturado, interrupção no primeiro 429, sem repetição antes de Retry-After. Registrar bloqueio até o prazo informado; não confundir cabeçalhos de TPM/RPD com TPD. Preservar prompt e referências. Para disponibilidade garantida, não há solução local que aumente a cota; avaliar capacidade contratada ou fallback explicitamente identificado e validado, sem mudança silenciosa de modelo. Fonte: https://console.groq.com/docs/rate-limits.
 - Função experimental encerrada. Produção e Histórias não alteradas.
+
+## 16. Novos produtos com a instrução aprovada da seção 11 — 13/12/2026
+
+Retomado exatamente o prompt da seção 11, conforme pedido de preservar o estilo aprovado e variar somente os produtos. Parâmetros: Qwen 3.8 27B, temperatura 0.6, reasoning_effort none, teto operacional de 100 tokens da seção 15, instrução system separada de título e foto em user. Intervalo de 20 s, interrupção ao primeiro 429. Sem revisão, fallback ou reescrita.
+
+| Produto | Fala original | Palavras | Tempo | Tokens entrada/saída | Status |
+|---|---|---:|---:|---:|---|
+| Sandália Anabela | “Essa sandália é perfeita: uso o dia todo sem dor, e o estilo com franjas me deixa linda em qualquer lugar.” | 21 | 0,47 s | 1443/29 | 200 |
+| Ventilador Mondial | Esqueci de ligar o ar-condicionado no trabalho. Com esse ventilador na mesa, o ar forte das seis pás me salvou do sufoco do calor. | 24 | 0,49 s | 1452/36 | 200 |
+| Mochila delivery | — | — | 0,10 s | — | 429 |
+
+Erro confirmado TPD: limite 200000, usado 198455, solicitado 2277, retry-after 317 s. Duas falas em primeira pessoa sem perguntas; ventilador apresenta situação concreta, sandália contém promessa de conforto não comprovada. Não acrescentar regras nem modificar prompt nesta rodada. Função experimental encerrada. Nenhuma alteração funcional ou acesso a Histórias.
