@@ -31,7 +31,7 @@ test("structured evidence reaches vision provider and is labeled untrusted",asyn
     calls++;
     assert.match(prompt,/advertised_variant_not_selected/);
     assert.match(prompt,/Tensão conflitante/);
-    if(calls===1) assert.match(prompt,/não crie personagem falando/);
+    if(calls===1) assert.match(prompt,/sem personagem falando/);
     else assert.match(prompt,/diretor revisor/);
     return Response.json({choices:[{message:{content:JSON.stringify(output)}}]});
   });
