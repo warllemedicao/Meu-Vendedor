@@ -31,7 +31,7 @@ test("review access is private, never consumes the source credentials in SQL, an
         feed_day date, updated_at timestamptz, reference_id text
       );
     `);
-    const migration = new URL("../supabase/migrations/20261213013458_shopee_review_access.sql", import.meta.url);
+    const migration = new URL("../supabase/migrations/20261213015026_shopee_review_access.sql", import.meta.url);
     await db.exec(await readFile(migration, "utf8"));
     await db.query("insert into auth.users values ($1),($2)", [reviewer, owner]);
     const { rows: connections } = await db.query(`
