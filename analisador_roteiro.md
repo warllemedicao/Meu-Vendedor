@@ -147,3 +147,18 @@ Mesma instrução e configuração da seção 10, Qwen 3.8 27B, temperatura 0.6,
 | Polos | 1 | — | — | 0,13 s | — | 429 (Retry-After: 588 s) |
 
 As três segundas tentativas não foram executadas. As duas falas contêm primeira pessoa e respeitam o intervalo de palavras, mas permanecem formulações publicitárias convencionais e afirmações de benefício não verificadas. Amostra insuficiente para concluir ganho causal ou aprovar a instrução. Preservar a candidata para avaliação adicional; não adicionar regras cumulativas. Função experimental desativada; nenhuma alteração funcional em produção ou acesso a Histórias.
+
+## 12. Aprovação editorial pelo responsável e teste com produtos inéditos — 13/12/2026
+
+O responsável aprovou a instrução e o estilo da seção 11, determinando expressamente que não sejam modificados. Esta decisão prevalece sobre a recomendação anterior de alteração da frase inicial. Preservar a instrução integral, inclusive o papel de especialista em publicidade digital e comportamento do consumidor, e a configuração Qwen 3.8 27B, temperatura 0.6, teto 2000 tokens, reasoning_effort none, mensagens system/user separadas. Aprovação do estilo não equivale à autorização de publicação.
+
+Novas referências reais do catálogo Shopee selecionadas para ampliar a diversidade de usos:
+
+| Produto | Item ID | Resultado |
+|---|---|---|
+| Mochila executiva para notebook | 13714442123 | HTTP 429, 0,82 s, Retry-After 314 s |
+| Sandália Anabela Nobuck | 10600935770 | Não executado |
+| Ventilador de mesa Mondial VSP-30-B | 15848213372 | Não executado |
+| Mochila profissional delivery 45 L | 11586619166 | Não executado |
+
+Cada teste usa o título e a foto principal cadastrados no catálogo. Planejada uma chamada por produto, com espaçamento de 20 s e interrupção ao primeiro 429. Não houve fala nesta rodada. Não mudar o prompt para resolver limitação de API. Função experimental desativada; nenhum acesso ou alteração em Histórias; analisador de produção intacto.
