@@ -65,9 +65,16 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
   const query = validateBrowseQuery(options.priority || options.active && body.category !== undefined && body.sort === "recommended" ? { ...body, sort: "sales" } : body);
   const exact = shopeeListingIdentity(query.keyword);
   const discovery = options.active && body.category !== undefined && !exact ? discoveryOptions(body, query.page) : null;
+  const catalogAfter = discovery ? body.catalogAfter : undefined;
+  if (catalogAfter !== undefined && catalogAfter !== null &&
+      (typeof catalogAfter !== "string" || !/^\d{1,20}:\d{1,20}$/.test(catalogAfter))) {
+    throw new IntegrationError("invalid_query", "A página do catálogo complementar é inválida.", 400);
+  }
+  const providerExhausted = discovery && query.page > 1 &&
+    (body.providerExhausted === true || discovery.categoryIds.length > 0 && !discovery.matchIds.length);
   const connection = await getConnection(userId);
   if (!connection || review && connection.id !== review.review_connection_id) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery, review?.source_connection_id]);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery, catalogAfter, providerExhausted, review?.source_connection_id]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
@@ -75,25 +82,26 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     if (review) await consumeReviewQuota(userId, "browse");
     const credentials = await credentialsFor(review?.source_connection_id ?? connection.id, review?.source_user_id ?? userId, key);
     const catalogOnly = !discovery && options.filtered && options.photoMode !== "single" && !exact;
-    const initialSupplement = !query.keyword && query.page === 1 && options.photoMode === "multiple";
-    const discoverySupplement = discovery && !discovery.matchIds.length && (Boolean(query.keyword) || initialSupplement);
+    const discoverySupplement = discovery && catalogAfter !== null;
     const discover = Boolean(discoverySupplement) || !discovery && options.active && !exact &&
       (catalogOnly || options.priority || Boolean(query.keyword)) &&
       (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
     let nextMatchIds: number[] | undefined;
-    let general = catalogOnly ? null : await (discovery
+    let general = catalogOnly || providerExhausted ? null : await (discovery
       ? fetchDiscoveryPage(credentials, query, discovery).then(result => {
         if (discovery.matchIds.length) nextMatchIds = result.nextMatchIds;
         return result;
       })
       : fetchShopeePage(credentials, query)).catch(error => {
-      if (!discover || discovery && !query.keyword) throw error;
+      if (!discover || discovery && (!query.keyword || !(error instanceof IntegrationError) ||
+        !["provider_system_error", "provider_rejected"].includes(error.code))) throw error;
       generalUnavailable = true;
       return null;
     });
-    const candidatesPerPage = catalogOnly || discoverySupplement && options.photoMode === "multiple" ? 12 : 6;
+    const candidatesPerPage = catalogOnly || discoverySupplement ? 12 : 6;
     let catalogNext = false;
+    let nextCatalogAfter: string | null | undefined = discovery ? null : undefined;
     let catalogPartial = false;
     const indexedMatches = new Set<string>();
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
@@ -105,24 +113,37 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
           p_sort: options.priority ? "content" : query.sort,
           p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
         };
-        const result = options.photoMode && query.keyword
-          ? await db.rpc("mv_shopee_discover_named_images", { ...args, p_single: options.photoMode === "single" })
-          : await db.rpc("mv_shopee_discover", { ...args, p_photos: options.photos });
+        const result = discovery
+          ? await db.rpc("mv_shopee_discover_category", {
+            p_owner: args.p_owner, p_connection: args.p_connection, p_term: args.p_term,
+            p_category_ids: discovery.categoryIds.map(String), p_single: options.photoMode === "single",
+            p_description: args.p_description, p_technical: args.p_technical,
+            p_after_shop: catalogAfter?.split(":")[0] ?? null,
+            p_after_item: catalogAfter?.split(":")[1] ?? null,
+            p_offset: catalogAfter === undefined ? args.p_offset : 0, p_limit: args.p_limit,
+          })
+          : options.photoMode && query.keyword
+            ? await db.rpc("mv_shopee_discover_named_images", { ...args, p_single: options.photoMode === "single" })
+            : await db.rpc("mv_shopee_discover", { ...args, p_photos: options.photos });
         if (result.error?.code === "57014") {
           throw new IntegrationError("catalog_timeout", "O catálogo complementar demorou para responder.", 503);
         }
         const found = checked(result) as CatalogIdentity[];
-        catalogNext = !(discovery && initialSupplement) && found.length > candidatesPerPage;
+        catalogNext = found.length > candidatesPerPage;
         const seen = new Set(general?.products.map(product => product.external_id));
         const candidates = found.slice(0, candidatesPerPage);
         if (query.keyword) for (const product of candidates) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
         verified = await verifyCatalogOffers(credentials, candidates
           .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
-        if (discovery && initialSupplement) for (const product of verified) indexedMatches.add(product.external_id);
+        if (discovery) {
+          for (const product of verified) indexedMatches.add(product.external_id);
+          const last = candidates.at(-1);
+          if (catalogNext && last) nextCatalogAfter = `${last.shop_id}:${last.item_id}`;
+        }
       } catch (error) {
         if (catalogOnly && error instanceof IntegrationError && error.code === "catalog_timeout") {
           general = await fetchShopeePage(credentials, query);
-        } else if (catalogOnly || generalUnavailable) throw error;
+        } else if (discovery || catalogOnly || generalUnavailable) throw error;
         catalogPartial = true;
         console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : "unexpected" }));
       }
@@ -157,7 +178,9 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     const filtered = enriched.filter(row => matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
       (options.photoMode || !options.photos || row.content?.additional) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
-    return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext), nextMatchIds,
+    return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
+      nextMatchIds: nextMatchIds ?? (discovery?.categoryIds.length ? [] : undefined),
+      catalogAfter: nextCatalogAfter, providerExhausted: discovery ? !general?.hasNextPage : undefined,
       searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
   })();
   for (const [id, entry] of browseCache) if (entry.expires <= Date.now()) browseCache.delete(id);
