@@ -57,8 +57,8 @@ test('searches complementary feeds with AND filters, verifies RPC privileges, an
     insert into public.mv_shopee_feed_sync(connection_id) values ('${connection}');
     insert into public.mv_shopee_feed_cursors(connection_id,datafeed_id,reference_id,mode,feed_day) values ('${connection}','feed','r','FULL','2026-12-12');
     insert into public.mv_shopee_feed_items(connection_id,reference_id,shop_id,item_id,datafeed_id,feed_day,content) values
-      ('${connection}','r','11','22','feed','2026-12-12','{"title":"Aspirador Gaabor","description":"Aspirador vertical","photos":[{"url":"https://cf.shopee.com.br/file/a"},{"url":"https://cf.shopee.com.br/file/b"}],"attributes":[{"value":"650W"}]}'),
-      ('${connection}','r','11','23','feed','2026-12-12','{"description":"Aspirador Gaabor portátil","photos":[{"url":"https://cf.shopee.com.br/file/a"}]}');
+      ('${connection}','r','11','22','feed','2026-12-12','{"categories":[{"id":"100636"},{"id":"100010"}],"title":"Aspirador Gaabor","description":"Aspirador vertical","photos":[{"url":"https://cf.shopee.com.br/file/a"},{"url":"https://cf.shopee.com.br/file/b"}],"attributes":[{"value":"650W"}]}'),
+      ('${connection}','r','11','23','feed','2026-12-12','{"categories":[{"id":"100010"}],"description":"Aspirador Gaabor portátil","photos":[{"url":"https://cf.shopee.com.br/file/a"}]}');
     insert into public.mv_products(connection_id,user_id,platform_id,external_id,shop_id,item_id,title,image_url,product_url)
       values ('${connection}','${owner}','shopee','11:22','11','22','Aspirador','https://cf.shopee.com.br/file/a','https://shopee.com.br/product/11/22');`);
     const discover=async (user,photos,tech,offset=0)=>(await db.query("select * from public.mv_shopee_discover($1,$2,'aspirador gaabor',$3,true,$4,'content',$5,1)",[user,connection,photos,tech,offset])).rows;
@@ -75,7 +75,18 @@ test('searches complementary feeds with AND filters, verifies RPC privileges, an
     assert.deepEqual(await named(owner,true),[{shop_id:'11',item_id:'23'}]);
     assert.deepEqual(await named(owner,true,1),[]);
     assert.deepEqual(await named(stranger,true),[]);
+    const byCategory = async (user, categories, single = false, after = [null, null], term = "") => (await db.query(
+      "select * from public.mv_shopee_discover_category($1,$2,$3,$4,$5,false,false,$6,$7,0,13)",
+      [user, connection, term, categories, single, ...after])).rows;
+    assert.deepEqual(await byCategory(owner, ["100010"], false, [null, null], "gaabor"), [{ shop_id:"11", item_id:"22" }]);
+    assert.deepEqual(await byCategory(owner, ["100010"], true, ["11","22"]), [{ shop_id:"11", item_id:"23" }]);
+    assert.deepEqual(await byCategory(owner, ["100636"], true), []);
+    assert.deepEqual(await byCategory(owner, ["100631"]), []);
+    assert.deepEqual(await byCategory(owner, []), [{ shop_id:"11", item_id:"22" }]);
+    assert.deepEqual(await byCategory(owner, [], false, ["11","22"]), []);
+    assert.deepEqual(await byCategory(stranger, ["100010"]), []);
     await db.exec("set role authenticated");
+    await assert.rejects(byCategory(owner, ["100010"]), /permission denied/);
     await assert.rejects(named(owner,true),/permission denied/);
     await assert.rejects(discover(owner,false,false),/permission denied/);
   } finally { await db.close(); }

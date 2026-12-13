@@ -10,11 +10,12 @@ export function discoveryOptions(body: Record<string, unknown>, page: number) {
   }
   const categoryIds: readonly number[] = shopeeCategories[category as ShopeeCategory];
   const next = body.nextMatchIds;
-  if (next !== undefined && (page === 1 || !Array.isArray(next) || !next.length ||
+  if (next !== undefined && (page === 1 || !Array.isArray(next) ||
     next.length > categoryIds.length || next.some(id => !categoryIds.includes(id)))) {
     throw new IntegrationError("invalid_query", "A página de categorias da Shopee é inválida.", 400);
   }
   return {
+    categoryIds,
     matchIds: next === undefined ? categoryIds : categoryIds.filter(id => (next as number[]).includes(id)),
     recommended: body.sort === "recommended",
   };
@@ -33,7 +34,7 @@ function matchesName(title: string, keyword: string) {
 export async function fetchDiscoveryPage(
   credentials: ShopeeCredentials,
   query: ShopeeBrowseQuery,
-  { matchIds, recommended }: ReturnType<typeof discoveryOptions>,
+  { categoryIds, matchIds, recommended }: ReturnType<typeof discoveryOptions>,
   fetcher: typeof fetch = fetch,
 ) {
   async function read(matchId?: number) {
@@ -81,7 +82,7 @@ export async function fetchDiscoveryPage(
     }
   }
 
-  const sources = matchIds.length ? matchIds : [undefined];
+  const sources = categoryIds.length ? matchIds : [undefined];
   const pages = [];
   // Bound concurrency and avoid requesting later provider pages ahead of the user's scroll.
   for (let start = 0; start < sources.length; start += 3) {
