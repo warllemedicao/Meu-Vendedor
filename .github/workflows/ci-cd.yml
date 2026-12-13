@@ -9,6 +9,7 @@ on:
       - fix/shopee-feed-diagnostics
       - feat/roteiro-produtos-base-factual
       - fix/campaign-review-resilience
+      - fix/campaign-review-routing
   workflow_dispatch:
     inputs:
       frontend_only:
