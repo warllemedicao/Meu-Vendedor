@@ -1,3 +1,4 @@
+import { reviewInstruction, validateReviewedCampaign } from "./commercial-review.ts";
 import { commercialInstruction } from "./commercial-strategy.ts";
 import { productFactsInstruction, type ProductFacts } from "./product-facts.ts";
 export interface CampaignContent { details: string; benefits: string[]; speech: string; caption: string; hashtags: string[]; promptPt: string; promptEn: string; }
@@ -34,27 +35,40 @@ export async function analyzeCampaignImage(input: VisionImage & { title: string;
     ? "\nA primeira foto é a referência principal. Use as demais apenas como ângulos complementares do mesmo anúncio. Ignore referências que mostrem outro produto ou outra variante."
     : "");
   const chatParts = images.map(({ mime, data }) => ({ type: "image_url", image_url: { url: `data:${mime};base64,${data}` } }));
-  if (keys.openrouter) {
+  const started = Date.now();
+  const draft = await requestCampaign(instruction, images, chatParts, keys, fetcher);
+  if (!input.productFacts) return draft;
+  // One independent editorial pass, using the provider that successfully read the images.
+  // Preserve the original interactive deadline and avoid a second fallback cascade.
+  const remaining = Math.min(20000, 65000 - (Date.now() - started));
+  if (remaining < 1000) throw new Error("campaign_review_timeout");
+  const { provider, model, ...draftContent } = draft;
+  const review = await requestCampaign(reviewInstruction(draftContent, input.title, input.seconds, input.productFacts), images, chatParts, keys, fetcher, provider, remaining);
+  return { ...validateReviewedCampaign(review, input.seconds), provider: review.provider, model: review.model, reviewStatus: "reviewed" as const };
+}
+
+async function requestCampaign(instruction: string, images: { mime: string; data: string }[], chatParts: { type: string; image_url: { url: string } }[], keys: { gemini?: string; openrouter?: string; groq?: string }, fetcher: typeof fetch, only?: string, timeout = 20000) {
+  if (keys.openrouter && (!only || only === "openrouter-vision")) {
     try {
-      const response = await fetcher("https://openrouter.ai/api/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(20000), headers: { Authorization: `Bearer ${keys.openrouter}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "openrouter/free", provider: { max_price: { prompt: 0, completion: 0, request: 0, image: 0 } }, max_tokens: 2500, messages: [{ role: "system", content: "Você analisa imagens de produtos. Responda somente JSON válido, sem markdown." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
+      const response = await fetcher("https://openrouter.ai/api/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { Authorization: `Bearer ${keys.openrouter}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "openrouter/free", provider: { max_price: { prompt: 0, completion: 0, request: 0, image: 0 } }, max_tokens: 2500, messages: [{ role: "system", content: "Você analisa imagens de produtos. Responda somente JSON válido, sem markdown." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
       if (!response.ok) { await response.body?.cancel(); throw new Error(); }
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const result = JSON.parse(text); const raw = result.choices?.[0]?.message?.content;
       return { ...validateCampaignContent(JSON.parse(String(raw).replace(/^```(?:json)?\s*|\s*```$/g, ""))), provider: "openrouter-vision", model: typeof result.model === "string" ? result.model : "openrouter/free" };
     } catch { /* Somente outro provedor com visão pode continuar; não fingir análise local. */ }
   }
-  if (keys.groq) {
+  if (keys.groq && (!only || only === "groq-vision")) {
     try {
-      const response = await fetcher("https://api.groq.com/openai/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(20000), headers: { Authorization: `Bearer ${keys.groq}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen3.8-27b", max_completion_tokens: 3000, reasoning_effort: "none", response_format: { type: "json_object" }, messages: [{ role: "system", content: "Analise a imagem e responda somente o objeto JSON solicitado." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
+      const response = await fetcher("https://api.groq.com/openai/v1/chat/completions", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { Authorization: `Bearer ${keys.groq}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: "qwen/qwen3.8-27b", max_completion_tokens: 3000, reasoning_effort: "none", response_format: { type: "json_object" }, messages: [{ role: "system", content: "Analise a imagem e responda somente o objeto JSON solicitado." }, { role: "user", content: [{ type: "text", text: instruction }, ...chatParts] }] }) });
       if (!response.ok) { await response.body?.cancel(); throw new Error(); }
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const result = JSON.parse(text);
       return { ...validateCampaignContent(JSON.parse(result.choices?.[0]?.message?.content)), provider: "groq-vision", model: "qwen/qwen3.8-27b" };
     } catch { /* Não substituir visão por uma sugestão somente textual. */ }
   }
-  if (keys.gemini) {
+  if (keys.gemini && (!only || only === "google-gemini-vision")) {
     try {
-      const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", { method: "POST", redirect: "error", signal: AbortSignal.timeout(20000), headers: { "x-goog-api-key": keys.gemini, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: instruction }, ...images.map(({ mime, data }) => ({ inlineData: { mimeType: mime, data } }))] }], generationConfig: { temperature: 0.3, maxOutputTokens: 2500, responseMimeType: "application/json", responseSchema: contentSchema } }) });
+      const response = await fetcher("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", { method: "POST", redirect: "error", signal: AbortSignal.timeout(timeout), headers: { "x-goog-api-key": keys.gemini, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: instruction }, ...images.map(({ mime, data }) => ({ inlineData: { mimeType: mime, data } }))] }], generationConfig: { temperature: 0.3, maxOutputTokens: 2500, responseMimeType: "application/json", responseSchema: contentSchema } }) });
       if (!response.ok) { await response.body?.cancel(); throw new Error(); }
       const text = await response.text(); if (text.length > 100000) throw new Error();
       const payload = JSON.parse(text); const raw = payload.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? "").join("");
