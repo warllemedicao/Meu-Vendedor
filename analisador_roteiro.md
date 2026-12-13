@@ -179,3 +179,13 @@ Uma fala válida em produto inédito. Há contextualização e primeira pessoa, 
 ## 14. Teste de primeira pessoa integral — 13/12/2026
 
 Após o responsável identificar a pergunta publicitária na fala da mochila, substituiu-se exclusivamente o terceiro parágrafo por: “Crie uma fala inteiramente em primeira pessoa, como alguém utilizando o produto e contando naturalmente sua própria experiência, sem fazer perguntas ao público.” Demais instruções e parâmetros preservados. Planejado teste com mochila executiva, sandália Anabela e ventilador Mondial, intervalo de 20 s. A primeira chamada real (mochila) retornou HTTP 429 em 0,81 s, Retry-After 528 s. Outras duas não executadas. Nenhuma fala retornada; candidata ainda não validada. Função experimental desativada, nenhuma alteração funcional em produção ou acesso a Histórias.
+
+## 15. Diagnóstico confirmado de cota Groq — 13/12/2026
+
+Diagnóstico real: requisição textual mínima HTTP 200, limite RPD 1000, restante 999, TPM 8000, restante 7909. Teste multimodal com instrução da seção 14 intacta, teto de saída reduzido de 2000 para 100, temperatura 0.6, reasoning_effort none:
+
+- Mochila: HTTP 200, 1,80 s, 23 palavras, 1450/34 tokens. Fala original: “Cansada de mochilas que rasgam e não cabem meu notebook? Essa é resistente, espaçosa e me dá total segurança no dia a dia.” Ainda descumpre a proibição de perguntas ao público.
+- Sandália: HTTP 429, 0,11 s. Erro estruturado rate_limit_exceeded, tokens per day (TPD), limite 200000, usado 199954, solicitado 2248, retry-after 952 segundos. TPM restante 6967, RPD restante 998. Ventilador não executado.
+- Causa confirmada: cota diária de tokens da organização/modelo, não RPM ou TPM nesta rejeição. Não inferir consumo exclusivo de Produtos; a cota é compartilhada conforme organização. Redução de teto não elimina a cota. Não rotacionar chaves para contornar limites.
+- Correção operacional: teto experimental 100, captura dos cabeçalhos e erro estruturado, interrupção no primeiro 429, sem repetição antes de Retry-After. Registrar bloqueio até o prazo informado; não confundir cabeçalhos de TPM/RPD com TPD. Preservar prompt e referências. Para disponibilidade garantida, não há solução local que aumente a cota; avaliar capacidade contratada ou fallback explicitamente identificado e validado, sem mudança silenciosa de modelo. Fonte: https://console.groq.com/docs/rate-limits.
+- Função experimental encerrada. Produção e Histórias não alteradas.
