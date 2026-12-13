@@ -175,3 +175,19 @@ Notas subjetivas da auditoria estática, não benchmarks: análise visual 7/10; 
 ## 12. Escopo, dependências e decisão
 
 Não reconstruir sistema. Preservar API Shopee, galeria, sincronização FULL/DELTA, pesquisa e paginação (correção separada), Modal, Google Flow, Dreamina, YouTube Create, robôs, Histórias, Publicações, Mercado Livre, interface, autenticação, credenciais, créditos e conta de avaliação. Alterações restritas ao motor comercial e adaptadores necessários. A implementação de código e testes pode ser feita via GitHub/Supabase quando ferramentas e permissões estiverem disponíveis, sem dependência intrínseca do Work; validação visual real exige ambiente de geração, acesso e autorização de consumo. Não há previsão de execução assíncrona. Nesta etapa somente documentação; nenhum código funcional, deploy ou teste real efetuado.
+
+## 13. Implementação iniciada — etapa 1
+
+Branch `feat/roteiro-produtos-base-factual`: normalização de fatos declarados (origem, ID, campo, limites e conflito de tensão), contexto estruturado Shopee, distinção de variantes anunciadas, preço sem verificação ao vivo e modo de apresentação; seleção prioriza fotos de produto e reserva espaço para imagens manuais; limite de upload adicional alinhado a 2 MB. Compatibilidade de entrada antiga preservada. Três testes novos de normalização e integração simulada. Ainda não há confirmação de CI, publicação, validação de fatos independente ou testes reais de geração. As origens catalog/seller/user são declaradas pelo cliente e não certificadas; não representam prova independente. Sem alteração em robôs, catálogo, permissões ou infraestrutura.
+
+## 14. Etapa 2 — motor criativo inicial
+
+Implementado `commercial-strategy.ts` com formatos, ganchos, critérios de argumento único, direção por categoria, planejamento temporal proporcional à duração e modo de apresentação. Integrado somente ao contexto estruturado Shopee; saída e provedores existentes mantidos. Três testes adicionais de instruções, duração e direção. Ainda não há contrato estruturado de saída editorial nem diretor revisor independente; a estratégia é uma orientação de prompt, não comprovação de qualidade. CI e publicação pendentes.
+
+## 15. Etapa 3 — diretor revisor inicial
+
+Implementado `commercial-review.ts` e segunda chamada multimodal editorial para o contexto Shopee. Reaproveita o provedor que leu as imagens, recebe rascunho, fotos e evidências, corrige conteúdo e mantém o formato atual. Uma única tentativa de revisão, com orçamento de até 20s e limite de 65s a partir do início das chamadas; sem cascata adicional. Validação determinística de quantidade de palavras, presença da fala nos dois prompts e hashtag de publicidade. Se a revisão falhar, a análise retorna erro e a edição manual existente continua disponível; não declara aprovação. Revisão é uma segunda inferência, não garantia factual independente. Testes simulados de correção, rejeição e falha sem repetição; CI ainda não confirmado. Adaptadores de plataforma e validação audiovisual real pendentes.
+
+## 16. Etapa 4 — compilação de prompts revisados
+
+Diretor exige direção visual completa (1800 caracteres) e compacta (220), separadas da fala. Adaptador específico de Shopee revisado compila identidade, produto, direção e fala atual, sem bíblia redundante nem dois idiomas concatenados; YouTube recebe direção compacta e limite 900, Dreamina 4000 e Flow 12000. Caminho manual/legado preservado. Três testes de compilação adicionados, fixtures de revisão atualizadas. Ainda não executados; validação de coerência semântica e áudio real pendente. Alterações de duração/referências/apresentador após análise ainda exigem verificação adicional; não há garantia de ausência de toda fala indireta no texto gerado. Sem publicação.

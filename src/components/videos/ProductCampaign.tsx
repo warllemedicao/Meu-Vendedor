@@ -60,6 +60,12 @@ function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "",
   const presenterDirection = presentation === "presenter"
     ? `${fixedIdentity}\nApresentador fixo: ${presenter.name}. Identidade visual: ${presenter.visualIdentity}. Voz: ${presenter.defaultVoiceGender}, ${presenter.defaultVoiceProfile}. Atuação: ${presenter.preferences}. Use a imagem de referência do apresentador e a foto real do produto como duas referências distintas; preserve rosto, roupas, cores e embalagem. O apresentador segura ou demonstra o produto e fala exatamente o roteiro em português brasileiro. Sincronização labial depende da ferramenta externa.`
     : "Exiba o produto em destaque com enquadramentos variados e narração externa em português brasileiro. Nenhum personagem deve mover os lábios como se estivesse falando.";
+  const [analysisStale, setAnalysisStale] = useState(false);
+  function invalidateReviewedAnalysis() {
+    if (!compact || !analysis) return;
+    setAnalysis(null); setAnalysisStale(true); setFlowPromptEdit(null); setNarrated(null);
+    setNotice("Configuração alterada. Analise novamente o produto ou escreva seu roteiro manualmente.");
+  }
   const [notice, setNotice] = useState(""), [error, setError] = useState("");
   const [source, setSource] = useState<Media | null>(null);
   const [narrated, setNarrated] = useState<{ source: string; speech: string; media: Media } | null>(null);
@@ -95,6 +101,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
       presentation, presenterName: presenter.name, presenterIdentity: presenter.visualIdentity,
       presenterVoice: `${presenter.defaultVoiceGender}, ${presenter.defaultVoiceProfile}`, masterPrompt: finalPrompt,
       continuityBible: presentation === "presenter" ? `${fixedIdentity}\n\n${finalPrompt}` : finalPrompt,
+      ...(compact && !manualPrompt.applied && analysis?.reviewStatus === "reviewed" && analysis.visualDirection && analysis.shortDirection ? { reviewedDirection: { full: analysis.visualDirection, compact: analysis.shortDirection, originalSpeech: analysis.speech } } : {}),
     });
   } catch (failure) { generatorIssue = failure instanceof Error ? failure.message : "Não foi possível preparar as cenas."; }
   const selectedPrompt = generatorPrompts[Math.min(sceneIndex, generatorPrompts.length - 1)] ?? "";
@@ -144,16 +151,20 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
     if (!user || busy || managedGallery === null || galleryLoading) return; setBusy(true); setError(""); setNotice("");
     try {
       const details = managedGallery?.details ?? localGallery.details;
-      const verifiedContext = [
-        "Use somente características explícitas. Omita dados ambíguos, alegações sem confirmação e unidades ausentes.",
-        details?.variations?.length ? `Variações anunciadas • ${details.variations.slice(0, 16).join(", ")}` : "",
-        ...(details?.advertisingSpecifications ?? []).slice(0, 8),
-        product.price ? `Preço informado pelo catálogo • ${product.price}` : "",
-        notes.trim().slice(0, 400),
-        details?.advertisingDescription ? `Texto do vendedor • ${details.advertisingDescription}` : "",
-      ].filter(Boolean).join("\n").slice(0, 1500);
-      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024).slice(0, 2);
-      const value = await analyzeProductCampaign(product, user.id, compact ? verifiedContext : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }); setAnalysis(value); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+      const productContext = compact ? {
+        specifications: (details?.advertisingSpecifications ?? []).slice(0, 12).map(value => value.slice(0, 180)),
+        variations: (details?.variations ?? []).slice(0, 12).map(value => value.slice(0, 100)),
+        description: details?.advertisingDescription?.slice(0, 1800),
+        price: product.price?.slice(0, 100),
+        categories: (details?.categories ?? []).slice(0, 3).map(value => (value.name ?? "").slice(0, 100)),
+        conflictingVoltage: details?.conflictingVoltage === true,
+        notes: notes.slice(0, 600),
+        presentation,
+      } : undefined;
+      // Prioritize product views over seller infographics, while respecting the user's selection.
+      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024)
+        .sort((a, b) => Number(a.source === "description") - Number(b.source === "description")).slice(0, Math.max(0, 2 - additionalPhotos.length));
+      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path) }, productContext); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }
@@ -181,7 +192,7 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
               <legend className="mb-2 text-sm">Fotos do anúncio</legend>
               {gallery.filter(item => !item.primary).map((item, index) =>
                 <GalleryPhoto key={item.path} photo={item.file} label={item.source === "description" ? `Imagem informativa ${index + 1}` : `Foto adicional ${index + 1}`} checked={selected(item)}
-                  onChange={checked => setPhotoSelections(current => ({ ...current, [item.path]: checked }))} />
+                  onChange={checked => { invalidateReviewedAnalysis(); setPhotoSelections(current => ({ ...current, [item.path]: checked })); }} />
               )}
             </fieldset>}
             <label className="block text-sm">{hasCatalogPhoto ? "Mais fotos do mesmo anúncio (opcional)" : "Fotos do produto"}
@@ -192,28 +203,28 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
                   const photos = await selectProductPhotos(files, hasCatalogPhoto ? 2 : 3);
                   setPhoto(hasCatalogPhoto ? undefined : photos[0]);
                   setAdditionalPhotos(hasCatalogPhoto ? photos : photos.slice(1));
-                  setAnalysis(null); setSpeech(""); setNarrated(null);
+                  setAnalysis(null); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(""); setNarrated(null);
                 } catch (failure) {
                   event.target.value = "";
                   setPhoto(undefined); setAdditionalPhotos([]);
-                  setAnalysis(null); setSpeech(""); setNarrated(null);
+                  setAnalysis(null); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(""); setNarrated(null);
                   setError(failure instanceof Error ? failure.message : "Não foi possível ler as fotos.");
                 } finally { setBusy(false); }
               }} className="mt-2 block w-full min-w-0 text-sm" />
             </label>
-            <label className="text-sm">Duração do vídeo curto<select value={seconds} onChange={e => setSeconds(Number(e.target.value))} className={field}><option value={6}>6 segundos</option><option value={7}>7 segundos</option><option value={8}>8 segundos</option><option value={10}>10 segundos</option></select></label>
+            <label className="text-sm">Duração do vídeo curto<select value={seconds} onChange={e => { invalidateReviewedAnalysis(); setSeconds(Number(e.target.value)); }} className={field}><option value={6}>6 segundos</option><option value={7}>7 segundos</option><option value={8}>8 segundos</option><option value={10}>10 segundos</option></select></label>
           </> : <>
-            <label className="block text-sm">Outra foto para a IA analisar (opcional)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { setPhoto(e.target.files?.[0]); setAnalysis(null); setSpeech(""); setNarrated(null); }} className="mt-2 block w-full text-sm" /></label>
-          <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Duração do vídeo curto<select value={seconds} onChange={e => setSeconds(Number(e.target.value))} className={field}><option value={6}>6 segundos</option><option value={7}>7 segundos</option><option value={8}>8 segundos</option><option value={10}>10 segundos</option></select></label><label className="text-sm">Detalhes confirmados (opcional)<input maxLength={1500} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ex.: modelo, variante, tamanho" className={field} /></label></div>
+            <label className="block text-sm">Outra foto para a IA analisar (opcional)<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e => { setPhoto(e.target.files?.[0]); setAnalysis(null); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(""); setNarrated(null); }} className="mt-2 block w-full text-sm" /></label>
+          <div className="grid gap-3 sm:grid-cols-2"><label className="text-sm">Duração do vídeo curto<select value={seconds} onChange={e => { invalidateReviewedAnalysis(); setSeconds(Number(e.target.value)); }} className={field}><option value={6}>6 segundos</option><option value={7}>7 segundos</option><option value={8}>8 segundos</option><option value={10}>10 segundos</option></select></label><label className="text-sm">Detalhes confirmados (opcional)<input maxLength={1500} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ex.: modelo, variante, tamanho" className={field} /></label></div>
           </>}
           <fieldset className="space-y-3 rounded-xl border border-border p-4"><legend className="px-2 text-sm font-semibold">Como será a divulgação?</legend>
             <div className="grid gap-2 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm"><input type="radio" name="campaign-presentation" checked={presentation === "presenter"} onChange={() => { setPresentation("presenter"); setNarrated(null); }} />Pessoa usando ou mostrando o produto e falando</label>
-              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm"><input type="radio" name="campaign-presentation" checked={presentation === "voiceover"} onChange={() => { setPresentation("voiceover"); setNarrated(null); }} />Vídeo do produto com narração externa</label>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm"><input type="radio" name="campaign-presentation" checked={presentation === "presenter"} onChange={() => { invalidateReviewedAnalysis(); setPresentation("presenter"); setNarrated(null); }} />Pessoa usando ou mostrando o produto e falando</label>
+              <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-border p-3 text-sm"><input type="radio" name="campaign-presentation" checked={presentation === "voiceover"} onChange={() => { invalidateReviewedAnalysis(); setPresentation("voiceover"); setNarrated(null); }} />Vídeo do produto com narração externa</label>
             </div>
             {presentation === "presenter" && <div className="space-y-2">
               <p className="text-xs text-muted">Personagens fixos do estúdio experimental: a identidade visual e as instruções de voz são reutilizadas no prompt.</p>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{virtualPresenters.filter(item => item.referenceStatus === "ready").map(item => <button key={item.id} type="button" aria-pressed={presenterId === item.id} onClick={() => setPresenterId(item.id)} className={`rounded-xl border p-2 text-sm ${presenterId === item.id ? "border-primary bg-primary-soft" : "border-border"}`}>{item.image && <Image src={item.image} alt={item.name} width={110} height={110} className="mx-auto mb-2 h-24 w-24 rounded-lg object-cover" />}{item.name}</button>)}</div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{virtualPresenters.filter(item => item.referenceStatus === "ready").map(item => <button key={item.id} type="button" aria-pressed={presenterId === item.id} onClick={() => { if (item.id !== presenterId) invalidateReviewedAnalysis(); setPresenterId(item.id); }} className={`rounded-xl border p-2 text-sm ${presenterId === item.id ? "border-primary bg-primary-soft" : "border-border"}`}>{item.image && <Image src={item.image} alt={item.name} width={110} height={110} className="mx-auto mb-2 h-24 w-24 rounded-lg object-cover" />}{item.name}</button>)}</div>
               <p className="text-xs text-muted">A referência do personagem será enviada automaticamente ao Google Flow de Produtos quando ele for selecionado.</p>
             </div>}
           </fieldset>
@@ -222,8 +233,8 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
           <ManualChatGPTPrompt compact={compact} draft={manualPrompt} brief={{ name: product.title, store: product.platform, features: notes, benefits: analysis?.benefits.join("; "), videoType: "Vídeo gerado por IA em cenas independentes (Google Flow, Dreamina ou YouTube Create)", duration: `${seconds} segundos de fala`, format: "9:16", character: presentation === "presenter" ? `${presenter.name}: ${presenter.visualIdentity}. ${presenter.preferences}. Foto de referência: ${presenter.image ?? "indisponível"}` : "Sem personagem; somente produto", presentationStyle: `${scene}. ${presenterDirection}` }} />
           {!compact && manualPrompt.applied && <label className="block text-sm">Direção manual em uso no vídeo<textarea readOnly value={manualPrompt.applied} rows={5} className={field} /></label>}
           {analysis && !compact && <div className="space-y-2 rounded-xl bg-background p-4 text-sm"><p>{analysis.details}</p>{analysis.benefits.length > 0 && <ul className="list-disc space-y-1 pl-5">{analysis.benefits.map(item => <li key={item}>{item}</li>)}</ul>}</div>}
-          <label className="block text-sm">Fala do narrador · confira e ajuste<textarea value={speech} maxLength={1500} onChange={e => { setSpeech(e.target.value); setNarrated(null); }} rows={4} placeholder="A IA preenche ao analisar a foto. Você também pode escrever sua fala." className={field} /></label>
-          <button type="button" disabled={busy || !speech.trim()} onClick={() => { setStep(1); setShowPrompt(false); setError(""); }} className={`${button} w-full`}>Aprovar roteiro e escolher o vídeo</button>
+          <label className="block text-sm">Fala do narrador · confira e ajuste<textarea value={speech} maxLength={1500} onChange={e => { setSpeech(e.target.value); setAnalysisStale(false); setNarrated(null); }} rows={4} placeholder="A IA preenche ao analisar a foto. Você também pode escrever sua fala." className={field} /></label>
+          <button type="button" disabled={busy || !speech.trim() || (compact && analysisStale && !manualPrompt.applied)} onClick={() => { setStep(1); setShowPrompt(false); setError(""); }} className={`${button} w-full`}>Aprovar roteiro e escolher o vídeo</button>
         </fieldset></div>
         <div hidden={step !== 1} className="space-y-4">
           <h3 className="text-lg font-semibold">{compact ? "Escolha a plataforma" : "2. Gere seu vídeo com IA"}</h3>
