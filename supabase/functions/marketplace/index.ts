@@ -3,7 +3,7 @@ import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyn
 import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
-import { compareRank, fetchRankedShopeePage, rankedOptions } from "./_shared/ranked-browse.ts";
+import { discoveryOptions, fetchDiscoveryPage } from "./_shared/ranked-browse.ts";
 import { approvedPhoto } from "../product-gallery/gallery.ts";
 import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
@@ -50,31 +50,35 @@ async function favoriteContent(userId: string, body: Record<string, unknown>) {
 const browseCache = new Map<string, { expires: number; pending: Promise<unknown> }>();
 async function browse(userId: string, body: Record<string, unknown>) {
   const options = catalogOptions(body);
-  const query = validateBrowseQuery(options.priority ? { ...body, sort: "sales" } : body);
+  const query = validateBrowseQuery(options.priority || options.active && body.category !== undefined && body.sort === "recommended" ? { ...body, sort: "sales" } : body);
   const exact = shopeeListingIdentity(query.keyword);
-  const ranked = options.active && body.category !== undefined && !exact ? rankedOptions(body) : null;
+  const discovery = options.active && body.category !== undefined && !exact ? discoveryOptions(body, query.page) : null;
   const connection = await getConnection(userId);
   if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query, options, ranked]);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     const credentials = await credentialsFor(connection.id, userId, key);
-    const ranking = ranked ? await fetchRankedShopeePage(credentials, query, ranked) : null;
-    const catalogOnly = !ranked && options.filtered && options.photoMode !== "single" && !exact;
-    const rankedSupplement = ranked && body.category === "todos" && options.photoMode === "multiple";
-    const canDiscover = Boolean(rankedSupplement) || !ranked && options.active && !exact && (catalogOnly || options.priority || Boolean(query.keyword)) &&
+    const catalogOnly = !discovery && options.filtered && options.photoMode !== "single" && !exact;
+    const searchSupplement = discovery && !discovery.matchIds.length && Boolean(query.keyword);
+    const discover = Boolean(searchSupplement) || !discovery && options.active && !exact &&
+      (catalogOnly || options.priority || Boolean(query.keyword)) &&
       (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
-    let general = ranking ? { ...ranking, page: query.page, hasNextPage: false }
-      : catalogOnly ? null : await fetchShopeePage(credentials, query).catch(error => {
-      if (!canDiscover) throw error;
+    let nextMatchIds: number[] | undefined;
+    let general = catalogOnly ? null : await (discovery
+      ? fetchDiscoveryPage(credentials, query, discovery).then(result => {
+        if (discovery.matchIds.length) nextMatchIds = result.nextMatchIds;
+        return result;
+      })
+      : fetchShopeePage(credentials, query)).catch(error => {
+      if (!discover) throw error;
       generalUnavailable = true;
       return null;
     });
-    const candidatesPerPage = catalogOnly || rankedSupplement ? 12 : 6;
-    const discover = canDiscover;
+    const candidatesPerPage = catalogOnly || searchSupplement && options.photoMode === "multiple" ? 12 : 6;
     let catalogNext = false;
     let catalogPartial = false;
     const indexedMatches = new Set<string>();
@@ -107,10 +111,9 @@ async function browse(userId: string, body: Record<string, unknown>) {
         console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : "unexpected" }));
       }
     }
-    const order = new Map([...verified, ...(general?.products ?? [])].map(product => [product.external_id, product]));
+    const order = new Map((discovery ? [...(general?.products ?? []), ...verified] : [...verified, ...(general?.products ?? [])]).map(product => [product.external_id, product]));
     const offers = [...order.values()];
-    if (ranked || discover && !options.priority) offers.sort((a,b) => {
-      if (ranked) return compareRank(a, b, query.sort);
+    if (!discovery && discover && !options.priority) offers.sort((a,b) => {
       if (query.sort === "price") return (a.price_min ?? a.price_max ?? Infinity) - (b.price_min ?? b.price_max ?? Infinity);
       if (query.sort === "commission") return (b.commission_rate ?? -1) - (a.commission_rate ?? -1);
       const left=BigInt(a.sales ?? "0"), right=BigInt(b.sales ?? "0");
@@ -133,18 +136,12 @@ async function browse(userId: string, body: Record<string, unknown>) {
       } : undefined), from_catalog: indexedMatches.has(row.external_id) };
     });
     if (options.filtered && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
-    if (!ranked && options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
+    if (!discovery && options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
       Number(Boolean(b.content?.description)) - Number(Boolean(a.content?.description)));
     const filtered = enriched.filter(row => matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
       (options.photoMode || !options.photos || row.content?.additional) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
-    if (ranking && query.sort === "sales") {
-      console.info(JSON.stringify({ event: "shopee_catalog_rank", category: body.category, page: query.page,
-        named: Boolean(query.keyword), singlePhoto: options.photoMode === "single", shown: filtered.length,
-        firstSales: filtered[0]?.sales, lastSales: filtered.at(-1)?.sales,
-        boundarySales: filtered.length > 24 ? [filtered[23].sales, filtered[24].sales] : undefined, fallback: ranking.searchFallback }));
-    }
-    return { products: filtered, page: query.page, hasNextPage: Boolean(!ranked && (general?.hasNextPage || catalogNext)),
+    return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext), nextMatchIds,
       searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
   })();
   for (const [id, entry] of browseCache) if (entry.expires <= Date.now()) browseCache.delete(id);

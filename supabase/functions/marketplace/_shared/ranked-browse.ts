@@ -1,88 +1,98 @@
 import { shopeeCategories, type ShopeeCategory } from "./shopee-categories.ts";
-import { BROWSE_QUERY, IntegrationError, normalizeProduct, shopeeRequest, type ShopeeBrowseQuery, type ShopeeCredentials, type SyncedProduct } from "./shopee.ts";
+import { BROWSE_QUERY, IntegrationError, normalizeProduct, shopeeRequest, type ShopeeBrowseQuery, type ShopeeCredentials } from "./shopee.ts";
 
 const providerLimit = 20;
-const providerPages = 6;
 
-export function rankedOptions(body: Record<string, unknown>) {
+export function discoveryOptions(body: Record<string, unknown>, page: number) {
   const category = body.category;
   if (typeof category !== "string" || !Object.hasOwn(shopeeCategories, category)) {
     throw new IntegrationError("invalid_query", "Selecione uma categoria válida da Shopee.", 400);
   }
   const categoryIds: readonly number[] = shopeeCategories[category as ShopeeCategory];
-  return { categoryIds };
+  const next = body.nextMatchIds;
+  if (next !== undefined && (page === 1 || !Array.isArray(next) || !next.length ||
+    next.length > categoryIds.length || next.some(id => !categoryIds.includes(id)))) {
+    throw new IntegrationError("invalid_query", "A página de categorias da Shopee é inválida.", 400);
+  }
+  return {
+    matchIds: next === undefined ? categoryIds : categoryIds.filter(id => (next as number[]).includes(id)),
+    recommended: body.sort === "recommended",
+  };
 }
 
-export function compareRank(left: SyncedProduct, right: SyncedProduct, sort: ShopeeBrowseQuery["sort"]) {
-  if (sort === "price") return (left.price_min ?? Infinity) - (right.price_min ?? Infinity);
-  if (sort === "commission") return (right.commission_rate ?? -1) - (left.commission_rate ?? -1);
-  const a = BigInt(left.sales ?? "0"), b = BigInt(right.sales ?? "0");
-  return a === b ? 0 : a > b ? -1 : 1;
-}
-
-function categoryQueryError(error: unknown) {
+function unsupportedOptions(error: unknown) {
   return error instanceof IntegrationError && ["provider_system_error", "provider_rejected"].includes(error.code);
 }
 
-export async function fetchRankedShopeePage(
+function matchesName(title: string, keyword: string) {
+  const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+  const name = normalize(title);
+  return normalize(keyword).split(/\s+/).every(word => name.includes(word));
+}
+
+export async function fetchDiscoveryPage(
   credentials: ShopeeCredentials,
   query: ShopeeBrowseQuery,
-  { categoryIds }: ReturnType<typeof rankedOptions>,
+  { matchIds, recommended }: ReturnType<typeof discoveryOptions>,
   fetcher: typeof fetch = fetch,
 ) {
-  const sortType = query.sort === "price" ? 4 : query.sort === "commission" ? 5 : 2;
-  const scope = new Set(categoryIds.map(String));
-  let global = categoryIds.length !== 1;
-  let searchFallback = Boolean(query.keyword && query.fallback);
+  async function read(matchId?: number) {
+    const listArgs = matchId !== undefined ? `listType:3,matchId:${matchId},` : query.keyword ? "" : "listType:2,";
+    const sortType = recommended ? undefined : query.sort === "price" ? 4 : query.sort === "commission" ? 5 : 2;
 
-  async function read(page: number) {
-    const source = !global
-      ? BROWSE_QUERY.replace("productOfferV2(", `productOfferV2(productCatId:${categoryIds[0]},`)
-      : scope.size ? BROWSE_QUERY.replace("nodes{", "nodes{productCatIds ") : BROWSE_QUERY;
-    const data = await shopeeRequest(credentials, source, {
-      page, limit: providerLimit, keyword: searchFallback ? "" : query.keyword, sortType,
-    }, fetcher);
-    const result = data.productOfferV2 as { nodes?: Record<string, unknown>[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
-    if (!Array.isArray(result?.nodes) || result.nodes.length > providerLimit || typeof result.pageInfo?.hasNextPage !== "boolean") {
-      throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
+    async function request(keyword?: string, sort?: number) {
+      const declarations = ["$page:Int", "$limit:Int"];
+      const args = ["page:$page", "limit:$limit"];
+      const variables: Record<string, unknown> = { page: query.page, limit: providerLimit };
+      if (keyword) {
+        declarations.push("$keyword:String");
+        args.push("keyword:$keyword");
+        variables.keyword = keyword;
+      }
+      if (sort !== undefined) {
+        declarations.push("$sortType:Int");
+        args.push("sortType:$sortType");
+        variables.sortType = sort;
+      }
+      const fields = BROWSE_QUERY.slice(BROWSE_QUERY.indexOf("{nodes{"));
+      const source = `query Browse(${declarations.join(",")}){productOfferV2(${listArgs}${args.join(",")})${fields}`;
+      const data = await shopeeRequest(credentials, source, variables, fetcher);
+      const result = data.productOfferV2 as { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
+      if (!Array.isArray(result?.nodes) || result.nodes.length > providerLimit || typeof result.pageInfo?.hasNextPage !== "boolean") {
+        throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
+      }
+      return { products: result.nodes.map(normalizeProduct), hasNextPage: result.pageInfo.hasNextPage, matchId };
     }
-    const products = result.nodes
-      .filter(row => !global || !scope.size || Array.isArray(row?.productCatIds) &&
-        row.productCatIds.some(id => scope.has(String(id))))
-      .map(normalizeProduct);
-    return { products, hasNext: result.pageInfo.hasNextPage };
-  }
 
-  let first;
-  try {
     try {
-      first = await read(1);
+      return { ...await request(query.keyword, sortType), searchFallback: false };
     } catch (error) {
-      // Preserve ranked pagination when a specific provider category rejects the query.
-      if (global || !categoryQueryError(error)) throw error;
-      global = true;
-      first = await read(1);
+      if (!unsupportedOptions(error)) throw error;
+      if (sortType !== undefined) {
+        try {
+          return { ...await request(query.keyword), searchFallback: false };
+        } catch (keywordError) {
+          if (!unsupportedOptions(keywordError) || !query.keyword || matchId === undefined) throw keywordError;
+        }
+      } else if (!query.keyword || matchId === undefined) throw error;
+      const page = await request();
+      return { ...page, products: page.products.filter(product => matchesName(product.title, query.keyword)), searchFallback: true };
     }
-  } catch (error) {
-    if (searchFallback || !query.keyword || !(error instanceof IntegrationError) || error.code !== "provider_system_error") throw error;
-    searchFallback = true;
-    first = await read(1);
   }
 
-  const shards = [first.products];
-  let hasNext = first.hasNext;
-  // The API can return higher sales counts on a later provider page.
-  // Freeze the retrieved set and sort it as a whole before displaying page slices.
-  for (let start = 2; hasNext && start <= providerPages; start += 3) {
-    const pages = Array.from({ length: Math.min(3, providerPages - start + 1) }, (_, index) => start + index);
-    const batch = await Promise.allSettled(pages.map(read));
-    for (const page of batch) {
-      if (!hasNext) break;
-      if (page.status === "rejected") { hasNext = false; break; }
-      shards.push(page.value.products);
-      hasNext = page.value.hasNext;
-    }
+  const sources = matchIds.length ? matchIds : [undefined];
+  const pages = [];
+  // Bound concurrency and avoid requesting later provider pages ahead of the user's scroll.
+  for (let start = 0; start < sources.length; start += 3) {
+    pages.push(...await Promise.all(sources.slice(start, start + 3).map(read)));
   }
-  const products = shards.flat().filter(product => !product.offer_ends_at || Date.parse(product.offer_ends_at) > Date.now());
-  return { products: [...new Map(products.map(product => [product.external_id, product])).values()], searchFallback };
+  const products = pages.flatMap(page => page.products)
+    .filter(product => !product.offer_ends_at || Date.parse(product.offer_ends_at) > Date.now());
+  return {
+    products: [...new Map(products.map(product => [product.external_id, product])).values()],
+    page: query.page,
+    hasNextPage: pages.some(page => page.hasNextPage),
+    nextMatchIds: pages.flatMap(page => page.hasNextPage && page.matchId !== undefined ? [page.matchId] : []),
+    searchFallback: pages.some(page => page.searchFallback),
+  };
 }
