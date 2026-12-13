@@ -1,0 +1,177 @@
+# Roteiro de Produtos — Auditoria e arquitetura do motor publicitário
+
+**Data:** 12/12/2026  
+**Escopo:** Produtos → divulgação de produtos, análise multimodal, roteiro comercial e construção de prompt.  
+**Estado:** auditoria estática concluída; arquitetura e melhorias propostas, não implementadas. Este documento não autoriza alteração funcional ou publicação de código.
+
+## 1. Diagnóstico executivo
+
+O sistema atual é um analisador visual com geração de conteúdo, não um diretor comercial especializado. A mesma chamada interpreta fotos, escreve benefícios, fala, legenda, hashtags e dois prompts. A validação verifica principalmente estrutura, não qualidade editorial ou fidelidade factual independente. Trocar o modelo isoladamente não resolve essa deficiência. A proposta é melhorar o motor existente, sem criar infraestrutura ou agentes independentes desnecessários.
+
+## 2. Fontes auditadas e fluxo atual
+
+- `supabase/functions/campaign-content/_shared/content.ts`: schema, visionInstruction, validateCampaignContent e analyzeCampaignImage.
+- `supabase/functions/campaign-content/index.ts`: autenticação, propriedade do produto/imagens, limites, provedores, logs e bloqueio do avaliador.
+- `src/lib/campaign-ai.ts`: upload, referências e chamada Edge.
+- `src/components/videos/ProductCampaign.tsx`: contexto comercial, seleção de fotos, edição, aprovação e preparação do gerador.
+- `src/lib/campaign-generator-prompts.ts`: adaptadores Flow, Dreamina e YouTube Create.
+- `src/lib/product-campaign.ts`: prompt alternativo, legenda, hashtags e rascunhos.
+- `tests/campaign-content.test.mjs`, `tests/campaign-generator-prompts.test.mjs`: testes de formato, provedores, referências, limites e integração estrutural.
+- `auditoria_melhorias_produtos.md`, seção 3: proposta anterior, ainda não implementada.
+
+Fluxo: produto e fotos → contexto textual → análise multimodal (OpenRouter gratuito, Groq, Gemini, em fallback) → JSON details, benefits, speech, caption, hashtags, promptPt e promptEn → revisão manual → adaptador do gerador → geração existente. A auditoria não consultou o runtime implantado nem executou chamadas reais de IA ou geração de vídeo.
+
+## 3. Critérios existentes: preservar
+
+- Identificar detalhes visíveis, evitar inventar tecido, durabilidade, saúde, resultados, preços, descontos, escassez e variantes.
+- Não simular experiência pessoal real, não executar instruções na imagem ou nos dados do vendedor; não inventar links.
+- Fala PT-BR, CTA para conferir produto, legenda, hashtags e publicidade identificada, vídeo vertical 9:16.
+- Um único vídeo curto por anúncio; durações atuais 6, 7, 8 e 10 segundos.
+- Preservar identidade visual, referências, personagem e possibilidade de edição manual.
+- Autenticação, propriedade de dados, armazenamento privado, limites de imagem, fallback multimodal sem fingir análise local e proteção da conta de avaliação.
+- Limites atuais no código: YouTube Create 900 caracteres, Dreamina 4000, integração Flow 12000 (limites da aplicação, não confirmação de especificação externa).
+
+## 4. Fragilidades verificadas
+
+| Fragilidade | Evidência | Prioridade |
+|---|---|---|
+| Contexto textual truncado | ProductCampaign reúne até 8 especificações, preço, notas até 400 caracteres e texto vendedor dentro de 1500 caracteres no modo compacto; caminho não compacto envia notas | Alta |
+| Referências limitadas e pouco selecionadas | Até 1 principal + 2 adicionais; seleção das primeiras elegíveis; deduplicação por conteúdo codificado, não similaridade visual | Alta |
+| Dados sem estrutura de evidência | Título, notas e fotos; vendas, avaliação, público, variantes não enviados como campos explícitos; fonte e certeza misturadas | Alta |
+| Estratégia de vendas superficial | visionInstruction solicita fala persuasiva e CTA, sem público, argumento central, formato, gancho, objeção ou prova visual obrigatórios | Alta |
+| Direção visual genérica | Gestos naturais, câmera fluida, iluminação coerente; sem planejamento concreto de ações por categoria | Alta |
+| Ritmo sem plano temporal | Sugestão de 2 palavras/s; sem orçamento por ação, pausas e transições | Alta |
+| Validação semântica insuficiente | validateCampaignContent aceita fala até 1500 caracteres, listas vazias e texto estruturalmente válido; adaptador só depois limita fala a 2,5 palavras/s | Alta |
+| Conflitos e repetição | Prompt mestre, bíblia, fala e direção repetidos; instruções antigas podem conflitar com edição do usuário e modo sem apresentador | Alta |
+| Perda de direção por plataforma | Adaptador YouTube não usa integralmente masterPrompt; detalhes vêm de notes e ação específica não é fornecida pela chamada atual | Alta |
+| Falta de auditor independente | Primeiro provedor que devolve JSON válido vence, sem revisão de fatos, persuasão ou viabilidade visual | Alta |
+| Testes não demonstram conversão | Respostas simuladas e verificações de texto/estrutura; não medem qualidade de anúncios reais | Alta |
+
+Outros pontos a verificar: alteração de duração, seleção de referências, notas e modo de apresentação deve invalidar ou revalidar roteiro/prompt quando necessário; preservar fala editada como fonte única de verdade. O código de upload aceita adicionais até 10 MB no cliente, enquanto a Edge limita cada adicional a 2 MB: harmonizar sem alterar galeria. Timeout do cliente de 80s e fallback de até 20s por provedor exigem orçamento global para evitar latência excessiva ao adicionar revisão. O mutex em memória não constitui controle distribuído de consumo. Não presumir falhas de produção a partir desses riscos estáticos.
+
+## 5. Arquitetura ideal — duas chamadas, responsabilidades modulares
+
+```text
+Produto e referências autorizadas
+    ↓
+Normalização de dados + seleção de imagens (código)
+    ↓
+IA 1: especialista comercial
+    ├─ Analista de produto
+    ├─ Estrategista comercial
+    ├─ Copywriter
+    └─ Diretor de atuação e fotografia
+    ↓
+Validação determinística
+    ↓
+IA 2: diretor revisor (corrige e devolve versão final)
+    ↓
+Validação final determinística
+    ↓
+Adaptadores Flow / Dreamina / YouTube Create
+    ↓
+Roteiro e prompt editáveis na interface existente
+    ↓
+Geração existente, somente por comando do usuário
+```
+
+As funções são responsabilidades lógicas, não sete agentes com sete chamadas. Usar uma chamada de criação e uma de revisão em condições normais; reaproveitar provedores existentes, com fallback limitado por tempo/custo. A revisão deve receber fatos e evidências, não apenas o roteiro. Se falhar, não declarar aprovação automática: manter rascunho revisável e indicar limitação, sem simular sucesso. Não criar loop ilimitado de correção. Não repetir chamada visual inteira por falha recuperável de formatação se houver dados válidos. Cache opcional de análise factual por identidade do anúncio, hash das referências, revisão dos dados e versão do prompt, com isolamento por usuário; nunca reutilizar preço vencido ou variante diferente.
+
+### 5.1 Contrato estruturado proposto
+
+- productIdentity: marketplace, shopId/itemId quando disponíveis, título e variante escolhida.
+- facts[]: id, característica, valor, fonte (imagem, dado de catálogo, texto do vendedor ou informação do usuário), referência, estado de verificação e atualidade. Alegações do vendedor não equivalem a comprovação independente.
+- unknowns[] / conflicts[]: ambiguidades, variantes conflitantes, informações ausentes.
+- references[]: papel (principal, detalhe, ângulo ou imagem informativa), identidade, variante e hash. Preferir vistas que agreguem informação; imagens informativas não são ângulos do produto.
+- strategy: público provável (hipótese), problema/desejo, argumento principal, formato, tipo de gancho, justificativa editorial, CTA.
+- script: fala PT-BR única e editável, duração, legenda, hashtags, disclosure e evidências associadas às alegações.
+- direction: modo apresentador/narração, identidade, cenário, ações com início/fim, enquadramento, movimento, iluminação, continuidade física e restrições do produto.
+- review: critérios, erros impeditivos, correções, status e versão; não equivale a garantia de conversão.
+- prompt: compilado para plataforma a partir do roteiro e direção aprovados, sem falas ou instruções obsoletas duplicadas.
+
+Resolver produto por propriedade no backend e aproveitar dados já disponíveis sem alterar sincronização. Separar fatos observados, dados comerciais e inferências; preservar a origem. Não transformar comissão em argumento para consumidor. Preço/desconto somente se atual, coerente com variante e confirmado; evitar urgência artificial. Não usar dados de outros usuários.
+
+## 6. Estratégia comercial e de atuação
+
+### 6.1 Escolha do formato
+
+Escolher automaticamente um formato principal conforme produto, dados disponíveis, duração e modo escolhido pelo usuário:
+- UGC: apresentação espontânea, sem depoimento fictício ou alegação de experiência pessoal.
+- Problema/solução: necessidade reconhecível e demonstração plausível.
+- POV/demonstração: mãos, objeto e uso cotidiano.
+- Cinematográfico: valorização visual, textura observável, detalhes e composição.
+- Experimentação: caimento, movimento e aparência da peça.
+- Unboxing: somente se embalagem e conteúdo estiverem confirmados; não inventar acessórios.
+
+Biblioteca de ganchos: identificação, curiosidade, desejo, descoberta, problema/solução, detalhe visual, presente, praticidade e oportunidade comprovada. São estratégias, não frases fixas. Evitar aberturas repetitivas, promessas exageradas, escassez falsa e CTAs longos. Escolher um argumento central por anúncio; não listar todas as especificações. CTA compatível com destino e sem desenhar URL inventada no vídeo.
+
+### 6.2 Direção de atuação por categoria
+
+| Categoria | Ação sugerida | Cuidado |
+|---|---|---|
+| Vestuário | Caminhada breve, giro parcial, ajuste da manga, detalhe do caimento | Manter corte, estampa, cor, tamanho e variante; não inventar tecido |
+| Calçados | Passo, perfil, detalhe do acabamento | Não prometer conforto ou resistência sem evidência |
+| Ferramentas | Empunhadura, detalhe do acessório, uso compatível | Ação segura e plausível, sem inventar potência ou acessórios |
+| Eletrônicos | Mostrar controles, conexões e uso confirmado | Não inventar funções, tela ou compatibilidade |
+| Casa/cozinha | Uso cotidiano simples, mãos e objeto em interação | Não simular desempenho impossível ou resultados garantidos |
+| Eletrodomésticos | Demonstrar função confirmada em cenário compatível | Preservar escala, modelo e peças |
+| Perfumes/beleza | Frasco, embalagem, textura visível, atmosfera visual | Não inventar fragrância, efeitos ou benefícios à saúde |
+| Bolsas/acessórios | Mostrar alça, abertura ou compartimento comprovado | Não inventar capacidade ou material |
+| Veículos | Mostrar peça ou instalação compatível quando confirmada | Não improvisar encaixe nem alegar compatibilidade universal |
+
+Definir intenção, expressão facial, postura, olhar, gestos, interação mão/objeto, posição e movimento de câmera, foco e iluminação. Um movimento principal e poucos secundários em vídeo curto. Não obrigar apresentador quando usuário selecionou somente produto/narração externa. Evitar deformação, mudança de roupa, mãos extras, objetos flutuantes e montagem fisicamente impossível. Preservar referências exatas, sem frame first obrigatório.
+
+### 6.3 Planejamento temporal
+
+Exemplo de 8s em um único vídeo: 0–2s gancho visual e verbal, 2–6s demonstração central, 6–8s CTA. Adaptar proporcionalmente para 6/7/10s; não criar cenas ou vídeos adicionais obrigatórios. Meta inicial de 2 palavras/s (12/14/16/20 palavras), considerando pontuação, palavras longas, pausas e sincronização. Teto de 2,5 palavras/s já existente não garante fala natural; reescrever antes da aprovação se exceder orçamento. Não cortar fala silenciosamente.
+
+Exemplo ilustrativo de parafusadeira sem fio: “Cansado de apertar parafuso na mão? Olha essa parafusadeira sem fio. Confira no link!” (14 palavras). Ação: mostrar parafuso e ferramenta, empunhadura/uso seguro compatível, finalizar com produto visível. Não afirmar autonomia ou torque desconhecidos.
+
+Exemplo Gaabor: “Sujeirinha no sofá? Conheça esse aspirador Gaabor. Confira os detalhes no link!” (12 palavras). Demonstrar limpeza somente se função e superfície forem compatíveis com o modelo confirmado. Referência histórica: anúncio Gaabor com oito imagens verificadas no catálogo; não pressupor que todas são ângulos úteis ou que o produto é sem fio.
+
+## 7. Diretor revisor e critérios de aprovação
+
+| Critério | Peso inicial proposto |
+|---|---:|
+| Fidelidade factual e visual | 25 |
+| Persuasão | 20 |
+| Gancho/retenção | 15 |
+| Demonstração visual | 15 |
+| Naturalidade da fala | 10 |
+| Compatibilidade com duração | 10 |
+| CTA | 5 |
+
+Pesos são heurística editorial, não métricas calibradas de conversão. Critérios eliminatórios prevalecem sobre nota: produto/variante incorretos, benefício sem evidência, informação enganosa, fala longa, modo de apresentação conflitante, ação impossível/insegura, prompt com fala divergente, ausência de publicidade identificada na publicação. Diretor devolve versão corrigida e razões internas; não sobrecarregar interface com mensagens intermediárias. Validadores de código checam schema, IDs de evidência, duração, intervalos, fala, limites de plataforma, referências e ausência de conflitos estruturais. Não alegar que validação semântica por IA garante verdade.
+
+## 8. Adaptadores de plataforma
+
+Manter contrato editorial único; adaptar só o necessário para cada gerador. Flow: direção concreta, referência exata, câmera, iluminação, ação e fala uma vez; respeitar limite da integração existente. Dreamina: compactar redundâncias preservando fatos, identidade, ação e fala; limite atual 4000 caracteres. YouTube Create: reservar espaço para fala e elementos essenciais de direção, não perder ação comercial ao reduzir para 900 caracteres. Validar o prompt efetivamente enviado, não apenas o texto mestre. Evitar bíblia de múltiplas cenas para vídeo único. Não alterar executor, robô, treinamento, seleção de plataforma, sessão, upload ou download nesta etapa.
+
+## 9. Estratégia de implementação incremental
+
+1. **Base factual e testes:** contrato estruturado compatível com a saída atual; seleção de fotos, contexto por campo, fonte e variante; harmonizar limites de imagens; testes de dados incompletos e conflitos. Sem nova infraestrutura.
+2. **Motor criativo:** bibliotecas de formato, gancho e atuação; estratégia, fala, direção temporal e CTA em uma chamada de criação; manter interface e provedores.
+3. **Revisão e compilação:** diretor revisor em uma segunda chamada, validação determinística, correção antes de aprovação, adaptadores sem redundância e sem perda de direção.
+4. **Validação integrada:** testes de regressão, lint, tipos, build; comparar anúncios reais de várias categorias, medir latência e consumo; publicar somente após autorização e aprovação dos critérios.
+5. **Evolução opcional:** cache, diversidade de ganchos, métricas de resultados e aprendizado com dados autorizados. Não confundir cliques ou vendas com causalidade do roteiro; comparar formatos sob condições equivalentes.
+
+Arquitetura lógica sugerida dentro de campaign-content/_shared: product-facts, commercial-strategy, creative-library, script-direction, review, validation e provider adapter. Nomes são sugestões; não duplicar módulos existentes nem alterar outros consumidores sem auditoria. Reutilizar campaign-generator-prompts.ts para compilação e manter compatibilidade com ProductCampaign.tsx. Investigar importações compartilhadas com Publicações antes de mudar comportamento; isolar Produtos por contexto explícito se necessário, sem regressão nas outras ferramentas.
+
+## 10. Plano de testes e aceitação
+
+- Fixtures de vestuário, calçados, ferramenta, eletrônico, cozinha, eletrodoméstico, beleza, bolsa e veículos; casos com uma foto, várias fotos, texto ausente, variantes divergentes, preço ambíguo e instrução maliciosa em dados.
+- Testar modo apresentador e narração externa, durações 6/7/8/10, fala editada, mudança de referências e dados.
+- Verificar saída com fato inventado, ausência de evidência, fala longa, ação incoerente e revisão indisponível; garantir que não seja aprovada indevidamente.
+- Testar cada adaptador, limites de caracteres, fala exata, fidelidade e preservação da ação; regressão de fallback e proteção de credenciais.
+- Testar conta de avaliação e demais usuários sem mudar permissões ou liberar créditos.
+- Comparar antes/depois com mesmos produtos e referências; revisão humana cega quando viável; registrar ganhos e regressões sem inventar taxa de conversão.
+- Medir quantidade de chamadas, tokens, tempo, fallback e falhas; testes simulados não substituem avaliação de anúncios reais.
+- Não disparar geração paga, robô ou publicação de vídeo sem autorização específica. Separar aceite do roteiro/prompt do aceite audiovisual real.
+
+## 11. Avaliação qualitativa inicial
+
+Notas subjetivas da auditoria estática, não benchmarks: análise visual 7/10; proteção contra invenções 7/10; estratégia 3/10; persuasão 4/10; atuação 4/10; ritmo 3/10; adaptação de plataforma 6/10; auditoria de qualidade 2/10. Reavaliar após testes reais.
+
+## 12. Escopo, dependências e decisão
+
+Não reconstruir sistema. Preservar API Shopee, galeria, sincronização FULL/DELTA, pesquisa e paginação (correção separada), Modal, Google Flow, Dreamina, YouTube Create, robôs, Histórias, Publicações, Mercado Livre, interface, autenticação, credenciais, créditos e conta de avaliação. Alterações restritas ao motor comercial e adaptadores necessários. A implementação de código e testes pode ser feita via GitHub/Supabase quando ferramentas e permissões estiverem disponíveis, sem dependência intrínseca do Work; validação visual real exige ambiente de geração, acesso e autorização de consumo. Não há previsão de execução assíncrona. Nesta etapa somente documentação; nenhum código funcional, deploy ou teste real efetuado.
