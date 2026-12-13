@@ -162,3 +162,16 @@ Novas referências reais do catálogo Shopee selecionadas para ampliar a diversi
 | Mochila profissional delivery 45 L | 11586619166 | Não executado |
 
 Cada teste usa o título e a foto principal cadastrados no catálogo. Planejada uma chamada por produto, com espaçamento de 20 s e interrupção ao primeiro 429. Não houve fala nesta rodada. Não mudar o prompt para resolver limitação de API. Função experimental desativada; nenhum acesso ou alteração em Histórias; analisador de produção intacto.
+
+## 13. Retomada com novos produtos — 13/12/2026
+
+Instrução aprovada e parâmetros da seção 12 integralmente preservados. Chamadas reais Groq com título e foto principal, intervalo de 20 segundos e interrupção ao primeiro 429.
+
+| Produto | Fala original | Palavras | Tempo | Tokens entrada/saída | Status |
+|---|---|---:|---:|---:|---|
+| Mochila executiva para notebook | Cansada de mochilas que desabam e não aguentam meu notebook? Essa é reforçada, espaçosa e me dá total segurança no dia a dia. | 23 | 1,10 s | 1447/37 | 200 |
+| Sandália Anabela | — | — | 0,09 s | — | 429 (Retry-After: 1131 s) |
+| Ventilador Mondial | — | — | — | — | Não executado |
+| Mochila delivery | — | — | — | — | Não executado |
+
+Uma fala válida em produto inédito. Há contextualização e primeira pessoa, mas abertura pouco natural e promessa absoluta não verificada (“total segurança”). Não modificar a instrução aprovada; amostra ainda incompleta. Nenhuma alteração funcional, nenhum acesso a Histórias. Função experimental encerrada.
