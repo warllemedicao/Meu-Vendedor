@@ -10,7 +10,7 @@ import { loadCampaignGallery, loadProductCommercialDetails, type ProductGallery 
 import { ShopeeListingGallery } from "./ShopeeListingGallery";
 import { ProductCampaign } from "@/components/videos/ProductCampaign";
 import { useMarketplace } from "./MarketplaceProvider";
-import { displayDate,marketplaceAction, type ShopeeBrowseCursor } from "@/lib/marketplace";
+import { displayDate,marketplaceAction } from "@/lib/marketplace";
 import { ShopeeCommercialPrice } from "./ShopeeCommercialPrice";
 import { ShopeeProductFacts } from "./ShopeeProductFacts";
 import { shopeeProductSummary } from "@/lib/shopee-product-summary";
@@ -40,10 +40,10 @@ const categories = [
   ["esportes", "Esportes", Dumbbell],
 ] satisfies [ShopeeCategory, string, typeof Shirt][];
 const pendingPages = new Map<string, Promise<Awaited<ReturnType<typeof marketplaceAction>>>>();
-function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback: boolean, catalog: boolean, filters: ContentFilters, category?: ShopeeCategory, cursor?: ShopeeBrowseCursor) {
-  const key = JSON.stringify([userId, connectionId, keyword, sort, page, fallback, catalog, filters, category, cursor]);
+function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback: boolean, catalog: boolean, filters: ContentFilters, category?: ShopeeCategory) {
+  const key = JSON.stringify([userId, connectionId, keyword, sort, page, fallback, catalog, filters, category]);
   const existing = pendingPages.get(key); if (existing) return existing;
-  const pending = marketplaceAction("browse_products", { keyword, sort, page, fallback, catalog, ...filters, category, cursor });
+  const pending = marketplaceAction("browse_products", { keyword, sort, page, fallback, catalog, ...filters, category });
   pendingPages.set(key, pending);
   void pending.finally(() => { if (pendingPages.get(key) === pending) pendingPages.delete(key); }).catch(() => {});
   return pending;
@@ -83,7 +83,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   const [firstPage, setFirstPage] = useState(1);
   const [fallbackScans, setFallbackScans] = useState(0);
   const previousPageIds = useRef("");
-  const pageCursors = useRef(new Map<number, ShopeeBrowseCursor>());
+  const [rankedLimit, setRankedLimit] = useState(24);
   const maxPagesInView = 6;
   const atWindowEnd = shopeeStyle && page - firstPage + 1 >= maxPagesInView;
   const pageKey = (rows: MarketplaceProduct[]) => rows.map(row => row.external_id).sort().join(",");
@@ -98,25 +98,18 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   useEffect(() => {
     active.current=true; let alive=true;
     const load = async () => {
-      if (!favoritesOnly) return browsePage(userId,connectionId,keyword,sort,firstPage,searchFallbackRef.current,shopeeStyle,filters,category,pageCursors.current.get(firstPage));
+      if (!favoritesOnly) return browsePage(userId,connectionId,keyword,sort,firstPage,searchFallbackRef.current,shopeeStyle,filters,category);
       const client=getSupabase(); if(!client) throw new Error("Conexão indisponível.");
       const {data,error}=await client.from("mv_shopee_favorites").select("mv_products(*)").eq("user_id",userId).eq("connection_id",connectionId).order("created_at",{ascending:false}).range(0,999);
       if(error) throw error;
       const rows=(data ?? []).map(row=>row.mv_products as unknown as MarketplaceProduct).filter(p=>p && p.title.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR")));
       const content=await marketplaceAction("shopee_card_content",{ ids: rows.slice(0,150).map(row=>row.external_id) }).catch(()=>null);
       const byId=new Map(content?.content?.map(row=>[row.external_id,row]));
-      return {nextCursor:undefined,products:rows.map(row=>({...row,content:byId.get(row.external_id)})),catalogPartial:!content,hasNextPage:false,searchFallback:false,fetchedAt:new Date().toISOString()};
+      return {products:rows.map(row=>({...row,content:byId.get(row.external_id)})),catalogPartial:!content,hasNextPage:false,searchFallback:false,fetchedAt:new Date().toISOString()};
     };
     void load().then(data=>{
       if(!alive)return;
       if(!Array.isArray(data.products)||typeof data.hasNextPage!=="boolean") throw new Error("A Shopee não retornou uma lista válida.");
-      if (category && firstPage > 1 && data.searchFallback && !searchFallbackRef.current) {
-        pageCursors.current.clear();
-        searchFallbackRef.current = true;
-        setFirstPage(1);
-        return;
-      }
-      if (data.nextCursor) pageCursors.current.set(firstPage + 1, data.nextCursor);
       searchFallbackRef.current = Boolean(data.searchFallback);
       previousPageIds.current = pageKey(data.products);
       setCatalogPartial(Boolean(data.catalogPartial));setFallbackScans(0);setSearchFallback(searchFallbackRef.current);setProducts(data.products);setPage(firstPage);setHasNext(data.hasNextPage);setUpdated(data.fetchedAt??null);setError("");
@@ -127,15 +120,13 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     if(lock.current || loading || !hasNext)return;
     if (atWindowEnd) { changeWindow(page + 1); return; }
     lock.current=true;setLoading(true);setError("");
-    try{const data=await browsePage(userId,connectionId,keyword,sort,page+1,searchFallback,shopeeStyle,filters,category,pageCursors.current.get(page + 1));if(!active.current)return;
+    try{const data=await browsePage(userId,connectionId,keyword,sort,page+1,searchFallback,shopeeStyle,filters,category);if(!active.current)return;
       if(!Array.isArray(data.products)||typeof data.hasNextPage!=="boolean")throw new Error("A Shopee não retornou uma lista válida.");
       if (data.searchFallback && !searchFallback) {
-        pageCursors.current.clear();
         searchFallbackRef.current = true;
         changeWindow(1);
         return;
       }
-      if (data.nextCursor) pageCursors.current.set(page + 2, data.nextCursor);
       const signature = pageKey(data.products);
       setProducts(old=>[...new Map([...old,...data.products!].map(p=>[p.external_id,p])).values()]);
       if (searchFallback) setFallbackScans(value => value + 1);
@@ -152,7 +143,8 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[page,loading,error,hasNext,view,searchFallback,atWindowEnd,fallbackScans,selected,shopeeStyle]);
   const filtered=products.filter(p=>!searchFallback || p.from_catalog || `${p.title} ${p.shop_name??""}`.toLocaleLowerCase("pt-BR").includes(keyword.toLocaleLowerCase("pt-BR"))).filter(p=>favoritesOnly||!onlyDiscounts||(p.discount_percent!==null&&Number(p.discount_percent)>0&&(!p.offer_ends_at || Date.parse(p.offer_ends_at)>Date.parse(updated ?? ""))));
-  const visible=view==="top10"?filtered.slice(0,10):filtered;
+  const rankedView = Boolean(category) && !favoritesOnly;
+  const visible = view === "top10" ? filtered.slice(0,10) : rankedView ? filtered.slice(0, rankedLimit) : filtered;
   return <div className="space-y-5">
     {view==="dashboard"&&<section aria-label="Resumo do catálogo" className="grid gap-3 sm:grid-cols-3">{[["Produtos carregados",products.length],["Com desconto informado",products.filter(p=>Number(p.discount_percent)>0).length],["Páginas consultadas",page]].map(([label,value])=><div key={label} className="rounded-xl border border-border bg-surface p-4"><p className="text-sm text-muted">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}</section>}
     {(view==="trends"||view==="top10")&&<p className="text-sm text-muted">{view==="top10"?"Até dez produtos dos resultados carregados, conforme a ordenação escolhida.":"Explore o volume de vendas informado. Ainda não há medição de crescimento ao longo do tempo."}</p>}
@@ -171,6 +163,9 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     </li>)}</ul></>}
     {loading&&<p role="status">{page?"Carregando mais produtos da Shopee…":"Atualizando produtos da Shopee…"}</p>}
     {!loading&&!error&&!visible.length&&<p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">{onlyDiscounts?"Nenhum desconto informado nas páginas carregadas. Continue para consultar mais produtos.":searchFallback?"Nenhum produto com esse nome nas páginas carregadas. Continue carregando ou tente outra busca.":category && hasNext?"Nenhum produto com os filtros escolhidos nas páginas carregadas.":"A Shopee não retornou produtos para esta busca. Tente outro nome de produto."}</p>}
+    {rankedView && visible.length < filtered.length && <div className="py-3 text-center">
+      <button type="button" onClick={() => setRankedLimit(limit => limit + 24)} className="rounded-lg border border-border px-4 py-2 text-sm text-primary">Carregar mais produtos</button>
+    </div>}
     {hasNext&&view!=="top10"&&<div ref={sentinel} className="py-3 text-center"><button type="button" disabled={loading} onClick={()=>void more()} className="rounded-lg border border-border px-4 py-2 text-sm text-primary disabled:opacity-50">{loading?"Carregando…":"Carregar mais produtos"}</button></div>}
     {firstPage > 1 && <button type="button" disabled={loading} className="text-sm underline" onClick={() => changeWindow(Math.max(1, firstPage - maxPagesInView))}>Voltar aos produtos anteriores</button>}
     {!shopeeStyle&&!hasNext&&page>0&&!loading&&!error&&<p className="text-xs text-muted">Fim dos resultados que a API disponibilizou para esta busca. Pesquise outro produto para explorar outras ofertas.</p>}
