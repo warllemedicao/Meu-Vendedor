@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../../_shared/shopee-review.ts";
 import { AudioError, speechModel, voicesForAccount } from "./elevenlabs.ts";
 import type { SpeechVoice } from "./elevenlabs.ts";
 
@@ -47,6 +48,10 @@ export function createAudioHandler(deps: AudioDependencies) {
         const row = await deps.read(user, body.id);
         if (!row?.result_path || row.status !== "completed") throw new AudioError(404, "audio_not_found", "Narração não encontrada nesta conta.");
         return reply({ id: row.id, url: await deps.sign(row.result_path), commercial: row.commercial, tier: row.tier });
+      }
+      if (isShopeeReviewer(user)) {
+        if (body.action === "capabilities") return reply({ available: false, voices: [], remaining: 0, commercial: false });
+        throw new AudioError(403, reviewRestriction.code, reviewRestriction.message);
       }
       if (!deps.configured()) throw new AudioError(503, "audio_not_configured", "O serviço de narração não está configurado no servidor.");
       if (body.action === "capabilities") {

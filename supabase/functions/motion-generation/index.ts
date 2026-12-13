@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { digest, kernelSource, validId } from "../hybrid-video/_shared/contracts.ts";
 import { assertReviewedInput, engines, importableVideoUrl, limitedBytes, ownedReference, validateInput, videoSignature } from "./_shared/contracts.ts";
@@ -61,6 +62,9 @@ export async function handler(req: Request): Promise<Response> {
   const { data: identity, error: identityError } = await auth.auth.getUser(req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "");
   if (identityError || !identity.user) return response({ error: "unauthorized" }, 401);
   const user = identity.user.id;
+  if (isShopeeReviewer(user) && !["capabilities", "list", "result"].includes(String(b.action))) {
+    return response({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
+  }
   if (b.action === "capabilities") {
    const { data: assets, error } = await admin.from("mv_presenter_assets").select("id,presenter_id,name").eq("approved", true).eq("kind", "image"); if (error) throw error;
    return response({ engines: engines.map(e => ({ ...e, available: Boolean(token) && e.supported && e.id !== "wan-animate", reason: e.id === "wan-animate" ? "Desabilitado: o piloto encerrou durante a geração; a correção de memória ainda não foi validada." : e.reason, experimental: true })), assets, maxSeconds: 4, maxVideoBytes: 40 * 1024 * 1024, nativeAudio: false, paidFallback: false });

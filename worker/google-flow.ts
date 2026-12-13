@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../supabase/functions/_shared/shopee-review.ts";
 export interface FlowSessionView {
   state: "disconnected" | "browser_open" | "login_required" | "account_unverified" | "account_mismatch" | "connected";
   email: string | null;
@@ -63,6 +64,10 @@ export async function handleGoogleFlow(request: Request, env: {
   const user = await response.json() as { id?: string; email?: string; email_confirmed_at?: string };
   if (!user.id || !user.email || !user.email_confirmed_at) return privateJson({ error: "confirmed_account_required" }, 403);
   const action = url.pathname.split("/").at(-1) ?? "";
+  if (isShopeeReviewer(user.id)) {
+    if (action === "status") return privateJson({ state: "disconnected", email: null, credits: null, checkedAt: new Date().toISOString() });
+    return privateJson({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
+  }
   if (!["status", "start", "verify", "save", "disconnect"].includes(action)) return privateJson({ error: "invalid_action" }, 404);
   try { return privateJson(await env.GOOGLE_FLOW_SESSIONS.getByName(env.MV_FLOW_EXECUTOR_URL ? `modal-v1:${user.id}` : user.id).act(action, user.email)); }
   catch (error) {

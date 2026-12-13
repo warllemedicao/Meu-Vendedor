@@ -1,12 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyncCursor, type ShopeeCredentials, generateShopeeLink, fetchShopeePage, validateBrowseQuery } from "./_shared/shopee.ts";
-import { fetchOffers, fetchPerformance } from "./_shared/shopee-insights.ts";
+import { fetchOffers, fetchPerformance, reportPeriod, summarizeConversions } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
 import { discoveryOptions, fetchDiscoveryPage } from "./_shared/ranked-browse.ts";
 import { approvedPhoto } from "../product-gallery/gallery.ts";
 import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
+import { isShopeeReviewer, reviewRestriction, type ReviewConnection } from "../_shared/shopee-review.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
 
 type Connection = { id:string;user_id:string;platform_id:string;status:"connected"|"error"|"disconnected";last_sync_at:string|null;last_error_code:string|null;sync_scope:string };
@@ -26,6 +27,17 @@ async function connectionStatus(userId:string) {
   const secret=checked(await db.from("mv_connection_secrets").select("connection_id").eq("connection_id",connection.id).maybeSingle());
   return publicConnectionStatus(connection,Boolean(secret));
 }
+async function reviewConnection(userId: string) {
+  const access = checked(await db.rpc("mv_shopee_review_context", { p_user_id: userId }).maybeSingle()) as ReviewConnection | null;
+  return access;
+}
+
+async function consumeReviewQuota(userId: string, operation: "browse" | "offers" | "link") {
+  if (!checked(await db.rpc("mv_shopee_review_consume", { p_user_id: userId, p_operation: operation }))) {
+    throw new IntegrationError("review_quota", "O limite diário desta operação na conta de avaliação foi atingido.", 429);
+  }
+}
+
 async function credentialsFor(connectionId:string,userId:string,key:CryptoKey) {
   const row=checked(await db.from("mv_connection_secrets").select("encrypted_value").eq("connection_id",connectionId).single());
   try{if(!row)throw new Error("missing_credentials");return validateCredentials(await decryptCredentials(row.encrypted_value,key,userId));}
@@ -33,9 +45,9 @@ async function credentialsFor(connectionId:string,userId:string,key:CryptoKey) {
 }
 type CardContent = { external_id: string; images: number; additional: boolean; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null };
 async function cardContent(userId: string, connectionId: string, ids: string[]) {
-  const { data, error } = ids.length ? await db.rpc("mv_shopee_card_content", {
-    p_owner: userId, p_connection: connectionId, p_ids: ids,
-  }) : { data: [], error: null };
+  const { data, error } = !ids.length ? { data: [], error: null } : isShopeeReviewer(userId)
+    ? await db.rpc("mv_shopee_review_card_content", { p_owner: userId, p_ids: ids })
+    : await db.rpc("mv_shopee_card_content", { p_owner: userId, p_connection: connectionId, p_ids: ids });
   return { byId: new Map(((data ?? []) as CardContent[]).map(row => [row.external_id, row])), partial: Boolean(error) };
 }
 async function favoriteContent(userId: string, body: Record<string, unknown>) {
@@ -48,19 +60,20 @@ async function favoriteContent(userId: string, body: Record<string, unknown>) {
 }
 
 const browseCache = new Map<string, { expires: number; pending: Promise<unknown> }>();
-async function browse(userId: string, body: Record<string, unknown>) {
+async function browse(userId: string, body: Record<string, unknown>, review?: ReviewConnection) {
   const options = catalogOptions(body);
   const query = validateBrowseQuery(options.priority || options.active && body.category !== undefined && body.sort === "recommended" ? { ...body, sort: "sales" } : body);
   const exact = shopeeListingIdentity(query.keyword);
   const discovery = options.active && body.category !== undefined && !exact ? discoveryOptions(body, query.page) : null;
   const connection = await getConnection(userId);
-  if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery]);
+  if (!connection || review && connection.id !== review.review_connection_id) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery, review?.source_connection_id]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
-    const credentials = await credentialsFor(connection.id, userId, key);
+    if (review) await consumeReviewQuota(userId, "browse");
+    const credentials = await credentialsFor(review?.source_connection_id ?? connection.id, review?.source_user_id ?? userId, key);
     const catalogOnly = !discovery && options.filtered && options.photoMode !== "single" && !exact;
     const initialSupplement = !query.keyword && query.page === 1 && options.photoMode === "multiple";
     const discoverySupplement = discovery && !discovery.matchIds.length && (Boolean(query.keyword) || initialSupplement);
@@ -87,7 +100,7 @@ async function browse(userId: string, body: Record<string, unknown>) {
     if (discover) {
       try {
         const args = {
-          p_owner: userId, p_connection: connection.id, p_term: query.keyword,
+          p_owner: review?.source_user_id ?? userId, p_connection: review?.source_connection_id ?? connection.id, p_term: query.keyword,
           p_description: options.description, p_technical: options.technical,
           p_sort: options.priority ? "content" : query.sort,
           p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
@@ -152,7 +165,7 @@ async function browse(userId: string, body: Record<string, unknown>) {
   browseCache.set(cacheKey, { expires: Date.now() + 10000, pending });
   try { return await pending; } catch (error) { browseCache.delete(cacheKey); throw error; }
 }
-async function perform(action:string,userId:string,body:Record<string,unknown>, enrollFeed = false) {
+async function perform(action:string,userId:string,body:Record<string,unknown>, enrollFeed = false, review?: ReviewConnection) {
   const lockId=crypto.randomUUID();
   const acquired=checked(await db.rpc("mv_acquire_connector_lock",{p_user_id:userId,p_lock_id:lockId}));
   if(!acquired)throw new IntegrationError("operation_busy","Existe uma operação em andamento ou muito recente. Aguarde alguns segundos.",429);
@@ -189,13 +202,14 @@ async function perform(action:string,userId:string,body:Record<string,unknown>, 
       return { connectionId, productsCount: batch.products.length, syncedAt: new Date().toISOString() };
     }
     if (!connection) throw new IntegrationError("not_connected", "Conecte sua conta Shopee antes de continuar.", 409);
-    const credentials = await credentialsFor(connection.id, userId, key);
+    const credentials = await credentialsFor(review?.source_connection_id ?? connection.id, review?.source_user_id ?? userId, key);
     if(action==="generate_link") {
       if(typeof body.productId!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.productId))throw new IntegrationError("invalid_product","Selecione um produto válido.",400);
       const product=checked(await db.from("mv_products").select("id,title,product_url,offer_ends_at,synced_at,in_latest_sync").eq("id",body.productId).eq("connection_id",connection.id).eq("user_id",userId).maybeSingle());
-      if(!product)throw new IntegrationError("product_not_found","Produto não encontrado na sua conta.",404);
+      if(!product || review && connection.id !== review.review_connection_id)throw new IntegrationError("product_not_found","Produto não encontrado na sua conta.",404);
       if(Date.parse(product.synced_at)<Date.now()-3600000)throw new IntegrationError("stale_product","Atualize os produtos antes de gerar este link.",409);
       if(product.offer_ends_at && Date.parse(product.offer_ends_at)<=Date.now())throw new IntegrationError("offer_expired","Esta oferta expirou. Atualize a lista de produtos.",409);
+      if (review) await consumeReviewQuota(userId, "link");
       const url=await generateShopeeLink(credentials,product.product_url);
       return checked(await db.rpc("mv_save_generated_link",{p_user_id:userId,p_lock_id:lockId,p_product_id:product.id,p_url:url}));
     }
@@ -235,6 +249,34 @@ Deno.serve(async(request:Request) => {
     const body=await readLimitedObject(request);
     if(body.platform!=="shopee")throw new IntegrationError("not_implemented","Esta plataforma ainda depende de integração e liberação próprias.",400);
     if(!["connect","sync","disconnect","generate_link","browse_products","status","shopee_offers","shopee_performance","shopee_card_content"].includes(String(body.action)))throw new IntegrationError("invalid_action","Operação inválida.",400);
+    if (isShopeeReviewer(user.id)) {
+      if (["connect", "disconnect", "sync"].includes(String(body.action))) {
+        throw new IntegrationError(reviewRestriction.code, reviewRestriction.message, 403);
+      }
+      if (body.action === "shopee_performance") {
+        const { start, end } = reportPeriod(body);
+        return reply({ ...summarizeConversions([], start, end), partial: false });
+      }
+      if (body.action === "shopee_card_content") return reply(await favoriteContent(user.id, body));
+      const review = await reviewConnection(user.id);
+      if (body.action === "status") {
+        if (!review) return reply(publicConnectionStatus(null, false));
+        return reply({
+          ...publicConnectionStatus({ status: "connected", last_sync_at: null, last_error_code: null, sync_scope: "Avaliação Shopee" }, false),
+          connectionId: review.review_connection_id,
+        });
+      }
+      if (!review) throw new IntegrationError("review_not_configured", "A conexão Shopee desta avaliação ainda não foi habilitada.", 409);
+      if (body.action === "browse_products") return reply(await browse(user.id, body, review));
+      if (body.action === "shopee_offers") {
+        await consumeReviewQuota(user.id, "offers");
+        const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
+        const credentials = await credentialsFor(review.source_connection_id, review.source_user_id, key);
+        return reply(await fetchOffers(credentials, body));
+      }
+      if (body.action === "generate_link") return reply(await perform("generate_link", user.id, body, false, review));
+      throw new IntegrationError(reviewRestriction.code, reviewRestriction.message, 403);
+    }
     if(body.action === "status") return reply(await connectionStatus(user.id));
     if(body.action === "shopee_card_content") return reply(await favoriteContent(user.id, body));
     if(body.action === "browse_products") return reply(await browse(user.id, body));

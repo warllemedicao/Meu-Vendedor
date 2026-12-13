@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { mergeFeedContent, type FeedContent } from "./feed-content.ts";
 import { createFeedWorker } from "./feed-worker.ts";
+import { isShopeeReviewer, type ReviewConnection } from "../_shared/shopee-review.ts";
 import { createGalleryHandler } from "./service.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -10,18 +11,28 @@ const storage = admin.storage.from("mv-video-assets");
 const feedWorker = createFeedWorker(admin);
 const gallery = createGalleryHandler({
   affiliateContent: async (owner, productId, product) => {
+    const review = isShopeeReviewer(owner);
     const { data: row, error } = await admin.from("mv_products").select("connection_id,mv_connections!inner(status)")
-      .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee").eq("mv_connections.status", "connected").maybeSingle();
+      .eq("user_id", owner).eq("id", productId).eq("platform_id", "shopee")
+      .eq("mv_connections.status", review ? "disconnected" : "connected").maybeSingle();
     if (error) throw error;
     if (!row) return mergeFeedContent([]);
+    let feedConnection = row.connection_id;
+    if (review) {
+      const { data, error: contextError } = await admin.rpc("mv_shopee_review_context", { p_user_id: owner }).maybeSingle();
+      if (contextError) throw contextError;
+      const access = data as ReviewConnection | null;
+      if (!access || access.review_connection_id !== row.connection_id) return mergeFeedContent([]);
+      feedConnection = access.source_connection_id;
+    }
     const { data: entries, error: readError } = await admin.from("mv_shopee_feed_items").select("content")
-      .eq("connection_id", row.connection_id).eq("shop_id", product.shopId).eq("item_id", product.itemId)
+      .eq("connection_id", feedConnection).eq("shop_id", product.shopId).eq("item_id", product.itemId)
       .order("feed_day", { ascending: false }).order("updated_at", { ascending: false }).order("reference_id");
     if (readError) throw readError;
     const content = mergeFeedContent(entries.map(entry => entry.content as FeedContent));
     if (entries.length) return { ...content, catalogStatus: "available" as const };
     const { data: syncing, error: syncError } = await admin.from("mv_shopee_feed_cursors").select("datafeed_id")
-      .eq("connection_id", row.connection_id).is("completed_at", null)
+      .eq("connection_id", feedConnection).is("completed_at", null)
       .gte("feed_day", new Date(Date.now() - 86400000).toISOString().slice(0, 10)).limit(1);
     if (syncError) throw syncError;
     return { ...content, catalogStatus: syncing.length ? "syncing" as const : "absent" as const };

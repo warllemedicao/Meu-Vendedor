@@ -93,6 +93,7 @@ Deno.serve(createVideoGenerationHandler({
   geminiApiKey: () => Deno.env.get("PROD_ROTEIRO_GEMINI_API_KEY"),
   geminiScriptEnabled: () => true,
   scriptProvidersConfigured: () => true, // Sugestão local sempre disponível, mesmo sem provedor gratuito.
+  generateReviewScript: (input) => routeAdvertisingScript(input, {}),
   generateScriptWithFallback: (input) => routeAdvertisingScript(input, {
     useAccountCredits: true,
     geminiKey: Deno.env.get("PROD_ROTEIRO_GEMINI_API_KEY"),

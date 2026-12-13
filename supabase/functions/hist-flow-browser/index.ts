@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 // @ts-expect-error Deno Edge Function resolves remote imports at deployment time.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0";
 
@@ -14,6 +15,7 @@ Deno.serve(async req => {
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: "Bearer " + jwt } } });
     const { data: { user }, error } = await supabase.auth.getUser(jwt);
     if (error || !user) return reply({ error: "unauthorized" }, 401);
+    if (isShopeeReviewer(user.id)) return reply({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
     const body = await req.text();
     if (body.length > 4100000) return reply({ error: "payload_too_large" }, 413);
     const parsed = JSON.parse(body) as { action?: string; prompt?: string; images?: Array<{mime:string;data:string}>; imageRightsConfirmed?: boolean; generateConfirmed?: boolean; downloadConfirmed?: boolean };

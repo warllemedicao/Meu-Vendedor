@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { Hyperbrowser } from "npm:@hyperbrowser/sdk";
 import { requestFlowExecutor, type FlowMode } from "../_shared/flow-executor-diagnostics.ts";
@@ -19,6 +20,7 @@ Deno.serve(async(req:Request)=>{
   if(!auth.ok)return reply({error:"unauthorized"},401);
   const user=await auth.json();
   if(!user?.id||!user?.email_confirmed_at)return reply({error:"confirmed_account_required"},403);
+  if (isShopeeReviewer(user.id)) return reply({error:reviewRestriction.code,message:reviewRestriction.message},403);
   const input=await req.json().catch(()=>({}));
   if(!["status","create-profile","start-login","save-login","inspect-controls","create-flow-project","inspect-flow-editor","stage-flow-prompt","prepare-flow-draft","prepare-flow-image","inspect-flow-settings","click-flow-generate"].includes(input.action))return reply({error:"invalid_action"},400);
   const path=url+"/rest/v1/hyperbrowser_profiles?user_id=eq."+encodeURIComponent(user.id);

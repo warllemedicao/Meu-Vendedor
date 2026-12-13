@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 import { importNumberedScript } from "./technical/importar.ts";
 import { adaptEpisode, type ReviewResult } from "./technical/adaptar.ts";
 import { compileTechnicalPrompt } from "./technical/prompt.ts";
@@ -45,11 +46,11 @@ function allowedOrigin(request: Request): string | null {
   if (origin === APP_ORIGIN || origin === "http://localhost:3000") return origin;
   return null;
 }
-async function authenticated(request: Request): Promise<boolean> {
+async function authenticated(request: Request): Promise<string | null> {
   const base = Deno.env.get("SUPABASE_URL");
   const key = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
   const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
-  if (!base || !key || !token) return false;
+  if (!base || !key || !token) return null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
   try {
@@ -57,10 +58,10 @@ async function authenticated(request: Request): Promise<boolean> {
       headers: { Authorization: "Bearer " + token, apikey: key },
       signal: controller.signal, redirect: "error",
     });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     const data: unknown = await response.json();
-    return record(data) && string(data.id, 100);
-  } catch { return false; }
+    return record(data) && string(data.id, 100) ? data.id as string : null;
+  } catch { return null; }
   finally { clearTimeout(timeout); }
 }
 function safeGeminiError(responseBody: unknown) {
@@ -268,7 +269,8 @@ Deno.serve(async (request) => {
   if (!origin) return new Response(null, { status: 403 });
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "authorization,apikey,content-type", "Access-Control-Allow-Methods": "POST,OPTIONS", "Access-Control-Max-Age": "600", Vary: "Origin" } });
   if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405, origin);
-  if (!await authenticated(request)) return json({ error: "unauthorized" }, 401, origin);
+  const userId = await authenticated(request);
+  if (!userId) return json({ error: "unauthorized" }, 401, origin);
   try {
     const bodyText = await request.text();
     const isImageAnalysis = bodyText.includes('"action":"analyze_character"');
@@ -276,6 +278,10 @@ Deno.serve(async (request) => {
       return json({ error: "payload_too_large" }, 413, origin);
     const body: unknown = JSON.parse(bodyText);
     if (!record(body)) return json({ error: "invalid_request" }, 400, origin);
+    if (isShopeeReviewer(userId)) {
+      if (body.action === "image_config") return json({ configured: false, paidAuthorizationRequired: true, model: IMAGE_MODEL }, 200, origin);
+      return json({ error: reviewRestriction.code, message: reviewRestriction.message }, 403, origin);
+    }
     if (body.action === "diagnose_topics") return json(await diagnoseModelConnection("topics"), 200, origin);
     if (body.action === "diagnose_script") return json(await diagnoseModelConnection("script"), 200, origin);
     if (body.action === "image_config")

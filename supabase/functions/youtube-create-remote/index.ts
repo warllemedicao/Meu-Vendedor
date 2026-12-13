@@ -1,3 +1,4 @@
+import { isShopeeReviewer, reviewRestriction } from "../_shared/shopee-review.ts";
 // YouTube Create remote: authenticated readiness gate and isolated GitHub Actions preflight.
 // IMPORTANT: Android boot / Google Play sign-in != YouTube Create ready.
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
@@ -23,6 +24,7 @@ Deno.serve(async req => {
     { global: { headers: { Authorization: "Bearer " + token } } });
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) return reply({ error: "unauthorized", message: "Sessão inválida." }, 401);
+  if (isShopeeReviewer(user.id)) return reply({ error: reviewRestriction.code, message: reviewRestriction.message }, 403);
   let payload: Record<string, unknown>;
   try { payload = await req.json(); } catch { return reply({ error: "invalid_json" }, 400); }
   const { action, projectId, sceneNumber } = payload;
