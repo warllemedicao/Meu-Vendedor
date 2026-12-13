@@ -23,27 +23,28 @@ test("review failure preserves unreviewed draft with bounded fallback",async()=>
 });
 test("review can recover with a different provider",async()=>{
  let calls=0;
- const result=await analyzeCampaignImage(input,{groq:"test",gemini:"test"},async()=>{calls++;return calls===1?response(good):Response.json({candidates:[{content:{parts:[{text:JSON.stringify(good)}]}}]});});
- assert.equal(calls,2);assert.equal(result.reviewStatus,"reviewed");assert.equal(result.provider,"google-gemini-vision");
+ const result=await analyzeCampaignImage(input,{groq:"test",gemini:"test"},async()=>{calls++;return calls===1?response(good):calls===2?new Response("",{status:503}):Response.json({candidates:[{content:{parts:[{text:JSON.stringify(good)}]}}]});});
+ assert.equal(calls,3);assert.equal(result.reviewStatus,"reviewed");assert.equal(result.provider,"google-gemini-vision");
 });
 
-test("review skips failed creator provider and prioritizes Gemini",async()=>{
+test("review tries the alternate provider after the text model fails",async()=>{
  const hosts=[];
  const result=await analyzeCampaignImage(input,{openrouter:"test",groq:"test",gemini:"test"},async(url)=>{
    const host=new URL(String(url)).hostname;hosts.push(host);
-   if(host==="openrouter.ai")return new Response("",{status:429});
-   if(host==="api.groq.com")return response(good);
+   if(host==="api.groq.com")return hosts.length===1?response(good):new Response("",{status:429});
+   if(host==="openrouter.ai")return response(good);
    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(good)}]}}]});
  });
- assert.deepEqual(hosts,["openrouter.ai","api.groq.com","generativelanguage.googleapis.com"]);
+ assert.deepEqual(hosts,["api.groq.com","api.groq.com","openrouter.ai"]);
  assert.equal(result.reviewStatus,"reviewed");
 });
-test("failed independent reviewer may fall back to successful creator",async()=>{
- const hosts=[];
- const result=await analyzeCampaignImage(input,{groq:"test",gemini:"test"},async(url)=>{
-   const host=new URL(String(url)).hostname;hosts.push(host);
-   return host==="api.groq.com"?response(good):new Response("",{status:503});
+test("uses a separate text model without passing the photos again",async()=>{
+ const models=[];
+ const result=await analyzeCampaignImage(input,{openrouter:"test",groq:"test"},async(url,init)=>{
+   if(new URL(String(url)).hostname==="openrouter.ai")return new Response("",{status:503});
+   models.push(JSON.parse(init.body).model);
+   return response(good);
  });
- assert.deepEqual(hosts,["api.groq.com","generativelanguage.googleapis.com","api.groq.com"]);
+ assert.deepEqual(models,["qwen/qwen3.8-27b","openai/gpt-oss-120b"]);
  assert.equal(result.reviewStatus,"reviewed");
 });

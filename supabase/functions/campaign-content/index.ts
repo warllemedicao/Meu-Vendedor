@@ -76,6 +76,7 @@ Deno.serve(async request => {
       content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional, ...(product?.platform_id === "shopee" && body.productContext ? { productFacts: normalizeProductFacts(body.productContext) } : {}) }, providers, trackedFetch);
     } catch (error) {
       console.warn(JSON.stringify({ event: "campaign_vision_unavailable", attempts, imageCount: 1 + additional.length }));
+      if (error instanceof Error && error.message === "campaign_primary_image_too_large") return reply({ error: { message: "A foto principal excede 2 MB para análise. Envie uma versão menor da mesma foto." } }, 422);
       return reply({ error: { message: "As APIs de IA não conseguiram criar o roteiro inicial. Tente novamente ou escreva sua fala manualmente." } }, 503);
     }
     console.info(JSON.stringify({ event: "campaign_vision_ready", provider: content.provider, reviewStatus: "reviewStatus" in content ? content.reviewStatus : "legacy", imageCount: 1 + additional.length }));
