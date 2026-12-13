@@ -179,3 +179,7 @@ Não reconstruir sistema. Preservar API Shopee, galeria, sincronização FULL/DE
 ## 13. Implementação iniciada — etapa 1
 
 Branch `feat/roteiro-produtos-base-factual`: normalização de fatos declarados (origem, ID, campo, limites e conflito de tensão), contexto estruturado Shopee, distinção de variantes anunciadas, preço sem verificação ao vivo e modo de apresentação; seleção prioriza fotos de produto e reserva espaço para imagens manuais; limite de upload adicional alinhado a 2 MB. Compatibilidade de entrada antiga preservada. Três testes novos de normalização e integração simulada. Ainda não há confirmação de CI, publicação, validação de fatos independente ou testes reais de geração. As origens catalog/seller/user são declaradas pelo cliente e não certificadas; não representam prova independente. Sem alteração em robôs, catálogo, permissões ou infraestrutura.
+
+## 14. Etapa 2 — motor criativo inicial
+
+Implementado `commercial-strategy.ts` com formatos, ganchos, critérios de argumento único, direção por categoria, planejamento temporal proporcional à duração e modo de apresentação. Integrado somente ao contexto estruturado Shopee; saída e provedores existentes mantidos. Três testes adicionais de instruções, duração e direção. Ainda não há contrato estruturado de saída editorial nem diretor revisor independente; a estratégia é uma orientação de prompt, não comprovação de qualidade. CI e publicação pendentes.
