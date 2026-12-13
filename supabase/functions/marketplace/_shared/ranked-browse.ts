@@ -61,7 +61,9 @@ export async function fetchDiscoveryPage(
       if (!Array.isArray(result?.nodes) || result.nodes.length > providerLimit || typeof result.pageInfo?.hasNextPage !== "boolean") {
         throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
       }
-      return { products: result.nodes.map(normalizeProduct), hasNextPage: result.pageInfo.hasNextPage, matchId };
+      const products = result.nodes.map(normalizeProduct)
+        .filter(product => matchId === undefined || !query.keyword || matchesName(product.title, query.keyword));
+      return { products, hasNextPage: result.pageInfo.hasNextPage, matchId };
     }
 
     try {
@@ -75,8 +77,7 @@ export async function fetchDiscoveryPage(
           if (!unsupportedOptions(keywordError) || !query.keyword || matchId === undefined) throw keywordError;
         }
       } else if (!query.keyword || matchId === undefined) throw error;
-      const page = await request();
-      return { ...page, products: page.products.filter(product => matchesName(product.title, query.keyword)), searchFallback: true };
+      return { ...await request(), searchFallback: true };
     }
   }
 

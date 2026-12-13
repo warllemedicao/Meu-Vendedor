@@ -70,3 +70,13 @@ test("pesquisa rejeitada em categoria fica na categoria e filtra o termo localme
   assert.deepEqual(result.nextMatchIds, [100631]);
   assert.equal(result.searchFallback, true);
 });
+
+test("categoria conserva somente produtos correspondentes quando a Shopee aceita o termo mas inclui outras ofertas", async () => {
+  const result = await fetchDiscoveryPage(credentials, { ...query, keyword: "hidratante" }, options("beleza"), async (_url, request) => {
+    assert.equal(JSON.parse(request.body).variables.keyword, "hidratante");
+    return reply([offer(1, "Shampoo hidratante"), offer(2, "Creme redutor")], true);
+  });
+  assert.deepEqual(result.products.map(row => row.item_id), ["1"]);
+  assert.equal(result.searchFallback, false);
+  assert.equal(result.hasNextPage, true);
+});
