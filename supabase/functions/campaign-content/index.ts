@@ -6,6 +6,8 @@ import { IntegrationError } from "../marketplace/_shared/shopee.ts";
 import { readLimitedObject } from "../marketplace/_shared/http.ts";
 import { normalizeProductFacts } from "./_shared/product-facts.ts";
 import { analyzeCampaignImage } from "./_shared/content.ts";
+import { analyzeFlowProduct } from "./_shared/flow-analysis.ts";
+import { FlowRateLimitError } from "./_shared/flow-provedores.ts";
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
 const storage = db.storage.from("mv-video-assets");
 const app = "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
@@ -73,12 +75,29 @@ Deno.serve(async request => {
     };
     let content;
     try {
-      content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional, ...(product?.platform_id === "shopee" && body.productContext ? { productFacts: normalizeProductFacts(body.productContext) } : {}) }, providers, trackedFetch);
+      if (product?.platform_id === "shopee" && Number(body.seconds) === 10 && body.flowAnalysis === true) {
+        const context = body.productContext && typeof body.productContext === "object" ? body.productContext as Record<string, unknown> : {};
+        const bounded = (value: unknown, limit: number) => typeof value === "string" ? value.slice(0, limit) : undefined;
+        const { facts, conflicts } = normalizeProductFacts(context);
+        content = await analyzeFlowProduct(title, primary, {
+          mode: context.presentation === "presenter" ? "presenter" : "voiceover",
+          presenterName: bounded(context.presenterName, 100),
+          presenterIdentity: bounded(context.presenterIdentity, 600),
+          presenterVoice: bounded(context.presenterVoice, 200),
+        }, { writer: providers.groq, director: providers.gemini }, trackedFetch, { fatos: facts, conflitos: conflicts }, additional);
+      } else content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, providers, trackedFetch);
     } catch (error) {
       console.warn(JSON.stringify({ event: "campaign_vision_unavailable", attempts, imageCount: 1 + additional.length }));
+      const code = error instanceof Error ? error.message : "";
+      if (error instanceof FlowRateLimitError) {
+        const wait = error.retryAfter < 60 ? `${error.retryAfter} s` : `${Math.ceil(error.retryAfter / 60)} min`;
+        return Response.json({ error: { message: `O provedor ${error.provider} atingiu o limite de requisições. Aguarde ${wait} antes de tentar novamente.` } },
+          { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfter), "Access-Control-Expose-Headers": "Retry-After" } });
+      }
+      if (code === "flow_speech_length" || code === "flow_speech_integrity") return reply({ error: { message: "A IA retornou uma fala ou direção incompatível. Confira ou escreva o roteiro manualmente." } }, 422);
       return reply({ error: { message: "As APIs de IA não conseguiram criar o roteiro inicial. Tente novamente ou escreva sua fala manualmente." } }, 503);
     }
-    console.info(JSON.stringify({ event: "campaign_vision_ready", provider: content.provider, reviewStatus: "reviewStatus" in content ? content.reviewStatus : "legacy", imageCount: 1 + additional.length }));
+    console.info(JSON.stringify({ event: "campaign_vision_ready", provider: content.provider, analyzer: "flowPrompt" in content ? "flow-two-stage" : "standard", imageCount: 1 + additional.length }));
     return reply({ ...content, imagePath: path });
   } catch (error) {
     if (error instanceof VideoJobError || error instanceof IntegrationError) return reply({ error: { message: error.message } }, error.status);
