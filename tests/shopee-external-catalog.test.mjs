@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createVideoDatabase } from "./helpers/video-db.mjs";
@@ -67,6 +68,17 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
   } finally {
     db.close();
   }
+});
+
+test("catalog UI exposes 40-item cursor pagination and browsing does not write mv_products", () => {
+  const ui = readFileSync(new URL("../src/components/marketplace/ProductCatalog.tsx", import.meta.url), "utf8");
+  const backend = readFileSync(new URL("../supabase/functions/marketplace/index.ts", import.meta.url), "utf8");
+  assert.match(ui, /shopeePageSize\s*=\s*40/);
+  assert.match(ui, />Anterior</);
+  assert.match(ui, />Próxima</);
+  const browse = backend.slice(backend.indexOf("async function browse("), backend.indexOf("async function perform("));
+  assert.doesNotMatch(browse, /from\("mv_products"\).*upsert/s);
+  assert.match(backend, /candidatesPerPage\s*=\s*40/);
 });
 
 test("legacy synchronized rows are blocked even for a privileged writer", async () => {

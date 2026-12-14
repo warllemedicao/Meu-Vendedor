@@ -281,8 +281,8 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     const browse = await call("browse_products", { catalog: true, category: "pets", singlePhoto: false, sort: "recommended", keyword: "ração" });
     assert.equal(browse.status, 200);
     const { products, hasNextPage, catalogAfter, providerExhausted, nextMatchIds } = await browse.json();
-    assert.equal(hasNextPage, true);
-    assert.equal(catalogAfter, "1:13");
+    assert.equal(hasNextPage, false);
+    assert.equal(catalogAfter, null);
     assert.equal(providerExhausted, true);
     const later = await call("browse_products", {
       catalog: true, category: "pets", singlePhoto: false, sort: "recommended", keyword: "ração",
