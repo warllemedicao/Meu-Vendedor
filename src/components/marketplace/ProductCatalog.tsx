@@ -159,11 +159,12 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
 
   useEffect(() => {
     active.current=true;
-    if (!favoritesOnly) {
-      void showPage(1);
-      return () => {active.current=false;};
-    }
     let alive=true;
+    if (!favoritesOnly) {
+      // Strict Mode can clean up this first subscription before the request starts.
+      queueMicrotask(() => {if(alive)void showPage(1);});
+      return () => {alive=false;active.current=false;};
+    }
     const load=async()=>{
       const client=getSupabase();if(!client)throw new Error("Conexão indisponível.");
       const {data,error}=await client.from("mv_shopee_favorites").select("mv_products(*)").eq("user_id",userId).eq("connection_id",connectionId).order("created_at",{ascending:false}).range(0,999);
@@ -176,7 +177,6 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
       setProducts(rows.map(row=>({...row,content:byId.get(row.external_id)})));
       setCatalogPartial(!content);setPage(1);setHasNext(false);
     };
-    setLoading(true);setError("");
     void load().catch(failure=>{if(alive)setError(failure instanceof Error?failure.message:"Não foi possível consultar os favoritos.");})
       .finally(()=>{if(alive)setLoading(false);});
     return ()=>{alive=false;active.current=false;};
@@ -213,7 +213,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     {shopeeStyle && !category && !favoritesOnly && Object.values(filters).some(Boolean) && <p className="text-xs text-muted">Resultados do catálogo complementar, com ofertas confirmadas na Shopee a cada página.</p>}
     {catalogPartial && <p role="status" className="text-sm text-muted">O catálogo complementar está temporariamente indisponível. As ofertas oficiais podem aparecer com a foto de capa.</p>}
     {searchFallback&&<p role="status" className="rounded-lg border border-border bg-accent-soft p-3 text-sm">Resultados parciais para “{keyword}”.</p>}
-    {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(favoritesOnly)setRevision(x=>x+1);else void showPage(page+1);}} className="underline">Tentar novamente</button></div>}
+    {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(favoritesOnly){setLoading(true);setError("");setRevision(x=>x+1);}else void showPage(page+1);}} className="underline">Tentar novamente</button></div>}
     {openError&&<p role="alert" className="text-sm text-danger">{openError}</p>}
     {selected&&<ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle={shopeeStyle} onClose={()=>{setSelected(null);if(favoritesOnly)setRevision(v=>v+1);}}/>}
     {visible.length>0&&<>{!shopeeStyle && <p className="text-xs text-muted">{visible.length} produtos exibidos · Shopee</p>}<ul className={shopeeStyle ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>{visible.map(product=><li key={product.id} className={`overflow-hidden rounded-lg border bg-surface ${shopeeStyle ? "border-[#EE4D2D]/40 hover:border-[#EE4D2D]" : "border-border"}`}>
