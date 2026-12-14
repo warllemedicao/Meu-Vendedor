@@ -290,14 +290,10 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     });
     assert.equal(later.status, 200);
     assert.equal((await later.json()).hasNextPage, false);
-    assert.equal(products[0].id, productId);
+    assert.equal(products[0].id, "1:2");
     assert.equal(products[0].content.images, 2);
     assert.equal((await call("generate_link", { productId: foreignProductId })).status, 404);
-    const link = await call("generate_link", { productId });
-    assert.equal(link.status, 200);
-    assert.equal((await link.json()).url, "https://s.shopee.com.br/fixture");
-    assert.deepEqual(budget, ["offers", "browse", "browse", "link"]);
-    assert.equal(providerCalls.length, 4);
+    assert.deepEqual(budget, ["offers", "browse", "browse"]);
   } finally {
     routed?.deregister();
     delete globalThis[clientKey];

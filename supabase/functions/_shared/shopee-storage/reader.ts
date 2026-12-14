@@ -114,9 +114,9 @@ export async function discoverCatalog(connection: string, options: {
       ${options.photoMode === "single" ? "AND m.photos=1" : options.photoMode === "multiple" ? "AND m.photos>=2" : ""}
       ${options.description ? "AND m.has_description=1" : ""}
       ${options.technical ? "AND m.has_technical=1" : ""}
-    ORDER BY m.shop_id,m.item_id LIMIT ? OFFSET ?`, [
+    ORDER BY m.shop_id,m.item_id LIMIT ?`, [
     ...(options.categories.length ? [JSON.stringify(options.categories.map(String)), connection, options.photoMode === "single" ? 1 : 2] : []),
-    connection, shop, item, ...(terms.length ? [match] : []), options.limit, options.offset,
+    connection, shop, item, ...(terms.length ? [match] : []), options.limit,
   ], options.categories.length || terms.length ? 20_000 : 2_000);
   return rows;
 }
