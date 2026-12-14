@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { createVideoDatabase } from "./helpers/video-db.mjs";
 import { schema } from "../supabase/functions/_shared/shopee-storage/schema.ts";
 import { pageChanges } from "../supabase/functions/_shared/shopee-storage/writer.ts";
+import { compactMigrationContent } from "../supabase/functions/_shared/shopee-storage/migration.ts";
 
 test("external FULL generations stay hidden until switched and DELTA mutates only the matching reference", () => {
   const db = new DatabaseSync(":memory:");
@@ -68,6 +69,25 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
   } finally {
     db.close();
   }
+});
+
+test("catalog migration compacts descriptions and technical fields independently of Turso card data", () => {
+  const compact = compactMigrationContent({
+    title: "Produto",
+    description: "Descrição completa",
+    originalDescription: "JSON bruto",
+    attributes: [{ id: "1", value: "A" }],
+    models: [{ id: "9", name: "Variação" }],
+    photos: [{ url: "https://example.com/a.jpg" }],
+    categories: [{ id: "100" }],
+  });
+  assert.equal(compact.description, undefined);
+  assert.equal(compact.attributes, undefined);
+  assert.equal(compact.models, undefined);
+  assert.equal(compact._description, true);
+  assert.equal(compact._technical, true);
+  assert.equal(compact.title, "Produto");
+  assert.equal(compact.photos.length, 1);
 });
 
 test("catalog UI exposes 40-item cursor pagination and browsing does not write mv_products", () => {

@@ -14,6 +14,19 @@ export const supabaseLimit = 300_000_000;
 type Page = { raw: unknown[]; rows: FeedRow[]; digest: string; next: number; done: boolean; rejected: number };
 type Archive = { key: string; bytes: number; digest: string; accepted: number; rejected: number; page_offset: number };
 
+export function compactCatalogContent(content: FeedRow["content"]) {
+  const compact = { ...content };
+  delete compact.description;
+  delete compact.originalDescription;
+  delete compact.attributes;
+  delete compact.models;
+  return {
+    ...compact,
+    _description: Boolean(content.description || content.originalDescription),
+    _technical: Boolean(content.attributes?.length),
+  };
+}
+
 export function pageChanges(connection: string, cursor: Cursor, generation: string, rows: FeedRow[]): Statement[] {
   const keys = new Set(rows.map(row => `${row.shop_id}:${row.item_id}`));
   const chunks = keys.size === rows.length ? [rows] : rows.map(row => [row]);
@@ -21,10 +34,7 @@ export function pageChanges(connection: string, cursor: Cursor, generation: stri
   return chunks.flatMap(chunk => {
     const deletes = chunk.filter(row => row.operation === "DELETE");
     const writes = chunk.filter(row => row.operation !== "DELETE").map(row => {
-      const content = { ...row.content };
-      // The original provider description is preserved in the raw archive.
-      delete content.originalDescription;
-      return { ...row, content };
+      return { ...row, content: compactCatalogContent(row.content) };
     });
     const statements: Statement[] = [];
     if (deletes.length) statements.push({
@@ -129,11 +139,27 @@ export function catalogWriter(connection: string) {
       }
       const normalizedBytes = encoder.encode(JSON.stringify(page.rows)).length;
       if (normalizedBytes > 4_000_000 || raw.length > 6_000_000) throw new Error("catalog_page_too_large");
-      await capacity(normalizedBytes * 4 + page.rows.length * 2048, raw.length + (manifest?.bytes.length ?? 0),
-        page.rows.length * 14 + 8, manifest ? 2 : 1);
+      const detailEntries: {row: FeedRow;key:string;bytes:Uint8Array<ArrayBuffer>;digest:string}[] = [];
+      for (const row of page.rows) {
+        if (row.operation === "DELETE") continue;
+        const detail = {
+          description: row.content.description,
+          originalDescription: row.content.originalDescription,
+          attributes: row.content.attributes,
+          models: row.content.models,
+        };
+        if (!detail.description && !detail.originalDescription && !detail.attributes?.length && !detail.models?.length) continue;
+        const bytes = await gzipJson(detail);
+        const key = `shopee/${connection}/details/${generation}/${row.shop_id}/${row.item_id}.json.gz`;
+        detailEntries.push({ row, key, bytes, digest: await sha256(bytes) });
+      }
+      const detailBytes = detailEntries.reduce((total, entry) => total + entry.bytes.length, 0);
+      await capacity(normalizedBytes * 4 + page.rows.length * 2048, raw.length + detailBytes + (manifest?.bytes.length ?? 0),
+        page.rows.length * 14 + detailEntries.length * 2 + 8, manifest ? 2 : 1);
 
       await archive.store(key, raw);
       if (manifest) await archive.store(manifest.key, manifest.bytes);
+      for (const entry of detailEntries) await archive.store(entry.key, entry.bytes);
 
       const statements: Statement[] = [{
         // A conflicting cursor or retry after a committed request aborts the complete transaction.
@@ -142,6 +168,15 @@ export function catalogWriter(connection: string) {
             ?,?,?,?,?,?,?)`,
         args: [key, ...ids, cursor.next_offset, ...ids, entry.page_offset, entry.bytes, entry.digest, entry.accepted, entry.rejected],
       }, ...pageChanges(connection, cursor, generation, page.rows)];
+      for (const detail of detailEntries) statements.push({
+        sql: `INSERT INTO catalog_detail_objects(connection_id,shop_id,item_id,generation,reference_id,key,bytes,digest)
+          VALUES(?,?,?,?,?,?,?,?)
+          ON CONFLICT(connection_id,shop_id,item_id,generation,reference_id) DO UPDATE SET
+            key=excluded.key,bytes=excluded.bytes,digest=excluded.digest
+          WHERE excluded.digest<>catalog_detail_objects.digest`,
+        args: [connection, detail.row.shop_id, detail.row.item_id, generation, cursor.reference_id,
+          detail.key, detail.bytes.length, detail.digest],
+      });
       if (manifest) statements.push({
         sql: `INSERT INTO catalog_objects(key,connection_id,datafeed_id,page_offset,bytes,digest,accepted,rejected) VALUES(?,?,?,-1,?,?,0,0)`,
         args: [manifest.key, ...ids, manifest.bytes.length, manifest.digest],

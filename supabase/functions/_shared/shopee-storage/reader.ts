@@ -1,5 +1,6 @@
 import { mergeFeedContent, type FeedContent } from "../../product-gallery/feed-content.ts";
 import { turso } from "./turso.ts";
+import { r2 } from "./r2.ts";
 
 type Entry = { shop_id: string; item_id: string; content: string };
 type Identity = Pick<Entry, "shop_id" | "item_id">;
@@ -66,8 +67,8 @@ export async function cardContents(connection: string, ids: string[]) {
   if (!ids.length) return [];
   // Pull only the card fields, leaving full descriptions and attributes for the popup.
   const rows = await catalogQuery<Entry>(`SELECT a.shop_id,a.item_id,
-    json_object('photos',json_extract(a.content,'$.photos'),'description',a.has_description,
-      'attributes',a.has_technical,'originalPrice',json_extract(a.content,'$.originalPrice'),
+    json_object('photos',json_extract(a.content,'$.photos'),'description',json_extract(a.content,'$._description'),
+    'attributes',json_extract(a.content,'$._technical'),'originalPrice',json_extract(a.content,'$.originalPrice'),
       'promotionalPrice',json_extract(a.content,'$.promotionalPrice')) AS content
     ${lookupById}`, [JSON.stringify(ids), connection], ids.length * 8);
   const byId = new Map<string, { photos: Set<string>; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null }>();
@@ -86,13 +87,35 @@ export async function cardContents(connection: string, ids: string[]) {
 }
 
 export async function details(connection: string, shop: string, item: string) {
-  const rows = (await contents(connection, [`${shop}:${item}`])).get(`${shop}:${item}`) ?? [];
-  if (rows.length) return { ...mergeFeedContent(rows), catalogStatus: "available" as const };
+  const legacy = (await contents(connection, [`${shop}:${item}`])).get(`${shop}:${item}`) ?? [];
+  const { rows: objects } = await turso().query<{ key: string }>(`SELECT d.key FROM catalog_detail_objects d
+    JOIN catalog_generations g ON g.connection_id=d.connection_id AND g.reference_id=d.reference_id AND g.generation=d.generation
+    WHERE d.connection_id=? AND d.shop_id=? AND d.item_id=? ORDER BY d.generation DESC LIMIT 1`,
+    [connection, shop, item]);
+  if (objects.length) {
+    try {
+      const archive = r2();
+      const detail = await archive.load(objects[0].key);
+      if (detail && typeof detail === "object") {
+        const compactLegacy = legacy.map(row => ({
+          ...row,
+          description: typeof (detail as FeedContent).description === "string" ? (detail as FeedContent).description : row.description,
+          originalDescription: typeof (detail as FeedContent).originalDescription === "string" ? (detail as FeedContent).originalDescription : row.originalDescription,
+          attributes: (detail as FeedContent).attributes ?? row.attributes,
+          models: (detail as FeedContent).models ?? row.models,
+        }));
+        return { ...mergeFeedContent(compactLegacy), catalogStatus: "available" as const };
+      }
+    } catch {
+      // A detail object failure falls back to the compact legacy record only.
+    }
+  }
+  if (legacy.length) return { ...mergeFeedContent(legacy), catalogStatus: "available" as const };
   const { rows: pending } = await turso().query<{ pending: number }>(
     "SELECT 1 AS pending FROM catalog_feeds WHERE connection_id=? AND completed_at IS NULL AND feed_day>=date('now','-2 days') LIMIT 1",
     [connection],
   );
-  return { ...mergeFeedContent(rows), catalogStatus: pending.length ? "syncing" as const : "absent" as const };
+  return { ...mergeFeedContent(legacy), catalogStatus: pending.length ? "syncing" as const : "absent" as const };
 }
 
 export async function discoverCatalog(connection: string, options: {

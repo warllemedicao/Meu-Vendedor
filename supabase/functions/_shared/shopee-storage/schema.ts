@@ -50,6 +50,13 @@ export const schema = [
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, UNIQUE(connection_id,datafeed_id,page_offset)
   ) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS catalog_object_hash ON catalog_objects(connection_id,datafeed_id,digest)`,
+  `CREATE TABLE IF NOT EXISTS catalog_detail_objects (
+    connection_id TEXT NOT NULL, shop_id TEXT NOT NULL, item_id TEXT NOT NULL,
+    generation TEXT NOT NULL, reference_id TEXT NOT NULL, key TEXT NOT NULL,
+    bytes INTEGER NOT NULL, digest TEXT NOT NULL,
+    PRIMARY KEY(connection_id,shop_id,item_id,generation,reference_id)
+  ) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS catalog_detail_lookup ON catalog_detail_objects(connection_id,shop_id,item_id)`,
   `CREATE TABLE IF NOT EXISTS catalog_usage (
     month TEXT PRIMARY KEY, rows_read INTEGER NOT NULL DEFAULT 0, rows_written INTEGER NOT NULL DEFAULT 0,
     r2_class_a INTEGER NOT NULL DEFAULT 0, r2_class_b INTEGER NOT NULL DEFAULT 0
