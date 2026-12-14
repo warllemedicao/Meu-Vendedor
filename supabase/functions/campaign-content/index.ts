@@ -84,14 +84,14 @@ Deno.serve(async request => {
           presenterName: bounded(context.presenterName, 100),
           presenterIdentity: bounded(context.presenterIdentity, 600),
           presenterVoice: bounded(context.presenterVoice, 200),
-        }, providers.groq, trackedFetch, { fatos: facts, conflitos: conflicts }, additional);
+        }, { writer: providers.groq, director: providers.gemini }, trackedFetch, { fatos: facts, conflitos: conflicts }, additional);
       } else content = await analyzeCampaignImage({ title, notes: body.notes, seconds: Number(body.seconds), ...primary, additional }, providers, trackedFetch);
     } catch (error) {
       console.warn(JSON.stringify({ event: "campaign_vision_unavailable", attempts, imageCount: 1 + additional.length }));
       const code = error instanceof Error ? error.message : "";
       if (error instanceof FlowRateLimitError) {
         const wait = error.retryAfter < 60 ? `${error.retryAfter} s` : `${Math.ceil(error.retryAfter / 60)} min`;
-        return Response.json({ error: { message: `A Groq atingiu o limite de tokens. Aguarde ${wait} antes de tentar novamente.` } },
+        return Response.json({ error: { message: `O provedor ${error.provider} atingiu o limite de requisições. Aguarde ${wait} antes de tentar novamente.` } },
           { status: 429, headers: { ...headers, "Retry-After": String(error.retryAfter), "Access-Control-Expose-Headers": "Retry-After" } });
       }
       if (code === "flow_speech_length" || code === "flow_speech_integrity") return reply({ error: { message: "A IA retornou uma fala ou direção incompatível. Confira ou escreva o roteiro manualmente." } }, 422);
