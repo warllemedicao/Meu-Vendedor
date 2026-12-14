@@ -25,6 +25,7 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
     const full = (item_id, title) => ({
       shop_id: "21", item_id, operation: "FULL", content: {
         title, photos: [{ url: "a" }, { url: "b" }], categories: [{ id: "100636" }],
+        description: "Descrição preservada",
         attributes: [{ id: "1", value: "a" }], originalPrice: 29.99, promotionalPrice: 19.99,
       },
     });
@@ -51,6 +52,8 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
     assert.equal(content.title, "Câmera atual");
     assert.equal(content.photos.length, 2);
     assert.equal(content.promotionalPrice, 19.99);
+    assert.equal(Boolean(content._description), true);
+    assert.equal(Boolean(content._technical), true);
     const { count } = db.prepare(`SELECT count(*) AS count FROM catalog_search
       JOIN catalog_active a ON a.id=catalog_search.rowid WHERE catalog_search MATCH ? AND a.connection_id=?`)
       .get("terms:camera", connection);

@@ -1200,3 +1200,10 @@ A interface responde à rolagem consumindo primeiro o catálogo salvo. A extens�
 - Cache isolado por usuário/conexão/parâmetros permaneceu privado e com TTL curto; prefetch limitado a duas páginas subsequentes e índices adicionais foram preparados no Turso.
 - Descrições, atributos e variações foram separados em objetos compactados no R2; a migração e o rollback são lotados, idempotentes e não foram executados em produção.
 - Build e typechecks passaram; 20 testes Shopee direcionados passaram. O suite completo terminou por limite de memória do ambiente (exit 137). Não houve merge, deploy ou alteração de bancos/credenciais reais.
+
+## 2026-12-14 — Correção da auditoria do catálogo Shopee
+- Corrigidos no mesmo PR #91: paginação visual de 40 com cursor, excedentes preservados, histórico Anterior/Próxima e abertura oficial validada pelo servidor.
+- Adicionado cache privado no Worker Cloudflare existente com isolamento por usuário, conexão e parâmetros, TTL de cinco minutos e prefetch adaptativo de até duas páginas.
+- R2 passou de objetos individuais por produto para blocos compactados indexados por loja/item, geração/referência e offset.
+- Migração incremental prepara compatibilidade de tabelas/índices existentes, rollback e retomada, sem execução em produção.
+- Validados em lotes separados: paginação 1000, sparse/duplicados, cache isolado, FULL/DELTA, catálogo, revisão, galeria, typechecks e build.

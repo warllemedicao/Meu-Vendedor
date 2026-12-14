@@ -88,14 +88,18 @@ export async function cardContents(connection: string, ids: string[]) {
 
 export async function details(connection: string, shop: string, item: string) {
   const legacy = (await contents(connection, [`${shop}:${item}`])).get(`${shop}:${item}`) ?? [];
-  const { rows: objects } = await turso().query<{ key: string }>(`SELECT d.key FROM catalog_detail_objects d
+  const { rows: objects } = await turso().query<{ key: string; block_offset: number }>(`SELECT d.key,d.block_offset FROM catalog_detail_objects d
     JOIN catalog_generations g ON g.connection_id=d.connection_id AND g.reference_id=d.reference_id AND g.generation=d.generation
     WHERE d.connection_id=? AND d.shop_id=? AND d.item_id=? ORDER BY d.generation DESC LIMIT 1`,
     [connection, shop, item]);
   if (objects.length) {
     try {
       const archive = r2();
-      const detail = await archive.load(objects[0].key);
+      const block = await archive.load(objects[0].key) as { items?: Array<{ offset: number; shop_id: string; item_id: string; detail: unknown }> } | null;
+      const detail = block && "items" in block
+        ? block.items?.find(entry => entry.offset === objects[0].block_offset &&
+          entry.shop_id === shop && entry.item_id === item)?.detail
+        : block as FeedContent | null;
       if (detail && typeof detail === "object") {
         const compactLegacy = legacy.map(row => ({
           ...row,

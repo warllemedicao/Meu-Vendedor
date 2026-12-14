@@ -10,7 +10,7 @@ import { loadCampaignGallery, loadShopeeListing, type ProductGallery, type Produ
 import { ShopeeListingGallery } from "./ShopeeListingGallery";
 import { ProductCampaign } from "@/components/videos/ProductCampaign";
 import { useMarketplace } from "./MarketplaceProvider";
-import { displayDate,marketplaceAction } from "@/lib/marketplace";
+import { browseShopeeCatalog, displayDate,marketplaceAction } from "@/lib/marketplace";
 import { ShopeeCommercialPrice } from "./ShopeeCommercialPrice";
 import { ShopeeProductFacts } from "./ShopeeProductFacts";
 import { shopeeProductSummary } from "@/lib/shopee-product-summary";
@@ -39,12 +39,12 @@ const categories = [
   ["pets", "Pets", PawPrint],
 ] satisfies [ShopeeCategory, string, typeof Shirt][];
 const shopeePageSize = 40;
-type DiscoveryContinuation = { nextMatchIds?: number[]; catalogAfter?: string | null; providerExhausted?: boolean };
+type DiscoveryContinuation = { nextMatchIds?: number[]; catalogAfter?: string | null; providerExhausted?: boolean; cursor?: string; nextCursor?: string };
 const pendingPages = new Map<string, Promise<Awaited<ReturnType<typeof marketplaceAction>>>>();
 function browsePage(userId: string, connectionId: string, keyword: string, sort: string, page: number, fallback: boolean, catalog: boolean, filters: ContentFilters, category?: ShopeeCategory, continuation?: DiscoveryContinuation) {
   const key = JSON.stringify([userId, connectionId, keyword, sort, page, fallback, catalog, filters, category, continuation]);
   const existing = pendingPages.get(key); if (existing) return existing;
-  const pending = marketplaceAction("browse_products", { keyword, sort, page, fallback, catalog, ...filters, category, ...continuation });
+  const pending = browseShopeeCatalog({ keyword, sort, page, fallback, catalog, ...filters, category, connectionId, ...continuation, cursor: continuation?.nextCursor ?? continuation?.cursor });
   pendingPages.set(key, pending);
   void pending.finally(() => { if (pendingPages.get(key) === pending) pendingPages.delete(key); }).catch(() => {});
   return pending;
@@ -83,7 +83,6 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   const [catalogPartial,setCatalogPartial]=useState(false);
   const [searchFallback,setSearchFallback]=useState(false);
   const [firstPage, setFirstPage] = useState(1);
-  const [fallbackScans, setFallbackScans] = useState(0);
   const previousPageIds = useRef("");
   const [continuation, setContinuation] = useState<DiscoveryContinuation>();
   const [cursorHistory, setCursorHistory] = useState<DiscoveryContinuation[]>([]);
@@ -96,7 +95,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   }
   const [selected,setSelected]=useState<MarketplaceProduct|null>(null); const [revision,setRevision]=useState(0);
   const searchFallbackRef = useRef(false);
-  const active=useRef(true); const lock=useRef(false); const sentinel=useRef<HTMLDivElement>(null);
+  const active=useRef(true); const lock=useRef(false);
   useEffect(() => {
     active.current=true; let alive=true;
     const load = async () => {
@@ -114,13 +113,19 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
       if(!Array.isArray(data.products)||typeof data.hasNextPage!=="boolean") throw new Error("A Shopee não retornou uma lista válida.");
       searchFallbackRef.current = !category && Boolean(data.searchFallback);
       setCursorHistory([]);
-      const nextContinuation = { nextMatchIds: data.nextMatchIds, catalogAfter: data.catalogAfter, providerExhausted: data.providerExhausted };
+      const nextContinuation = { nextMatchIds: data.nextMatchIds, catalogAfter: data.catalogAfter, providerExhausted: data.providerExhausted, nextCursor: data.nextCursor };
       setContinuation(nextContinuation);
       previousPageIds.current = pageKey(data.products);
-      setCatalogPartial(Boolean(data.catalogPartial));setFallbackScans(0);setSearchFallback(Boolean(data.searchFallback));setProducts(data.products);setPage(firstPage);setHasNext(data.hasNextPage);setUpdated(data.fetchedAt??null);setError("");
+      setCatalogPartial(Boolean(data.catalogPartial));setSearchFallback(Boolean(data.searchFallback));setProducts(data.products);setPage(firstPage);setHasNext(data.hasNextPage);setUpdated(data.fetchedAt??null);setError("");
       if (!favoritesOnly && data.hasNextPage) {
-        void browsePage(userId,connectionId,keyword,sort,firstPage+1,!category && searchFallbackRef.current,shopeeStyle,filters,category,nextContinuation);
-        if (!category) void browsePage(userId,connectionId,keyword,sort,firstPage+2,!category && searchFallbackRef.current,shopeeStyle,filters,category,nextContinuation);
+        void browsePage(userId,connectionId,keyword,sort,firstPage+1,!category && searchFallbackRef.current,shopeeStyle,filters,category,nextContinuation).then(second => {
+          if (alive && second?.hasNextPage && second?.nextCursor) {
+            void browsePage(userId,connectionId,keyword,sort,firstPage+2,!category && searchFallbackRef.current,shopeeStyle,filters,category,{
+              ...nextContinuation,
+              nextCursor: second.nextCursor,
+            });
+          }
+        }).catch(() => {});
       }
     }).catch(failure=>{if(alive)setError(failure instanceof Error?failure.message:"Não foi possível consultar a Shopee.");}).finally(()=>{if(alive)setLoading(false);});
     return()=>{alive=false;active.current=false;};
@@ -136,13 +141,12 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
         changeWindow(1);
         return;
       }
-      if (category) {
-        setContinuation({ nextMatchIds: data.nextMatchIds, catalogAfter: data.catalogAfter, providerExhausted: data.providerExhausted });
+      {
+        setContinuation({ nextMatchIds: data.nextMatchIds, catalogAfter: data.catalogAfter, providerExhausted: data.providerExhausted, cursor: data.nextCursor, nextCursor: data.nextCursor });
         setSearchFallback(previous => previous || Boolean(data.searchFallback));
       }
       const signature = pageKey(data.products);
       setProducts([...new Map(data.products!.map(p=>[p.external_id,p])).values()]);
-      if (searchFallback) setFallbackScans(value => value + 1);
       setCatalogPartial(Boolean(data.catalogPartial));setPage(page+1);setHasNext(data.hasNextPage && (shopeeStyle || !signature || signature !== previousPageIds.current));setUpdated(data.fetchedAt??null);
       previousPageIds.current = signature;
     }catch(failure){if(active.current)setError(failure instanceof Error?failure.message:"Não foi possível carregar mais produtos.");}
@@ -204,7 +208,7 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
   useEffect(() => {
     if (!ownerId || !shopeeStyle) return;
     let active=true;
-    void marketplaceAction("open_product",{product}).then(result=>{
+    void marketplaceAction("open_product",{externalId: product.external_id}).then(result=>{
       if (active && typeof result.id==="string") setOpenedId(result.id);
     }).catch(()=>{});
     return()=>{active=false;};

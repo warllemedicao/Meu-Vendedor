@@ -1739,3 +1739,10 @@ Quando a rolagem chega ao fim dos produtos salvos, a interface pode pedir a pró
 - Navegação não grava todos os cards em `mv_products`; o registro só é preparado ao abrir o produto ou executar uma ação dependente.
 - Testes direcionados: 20/20 aprovados. Frontend e edge typechecks aprovados. Build Next.js aprovado. Suite completa foi encerrada pelo ambiente por memória (exit 137), sem falha funcional identificada.
 - Não houve merge, deploy, alteração de Secrets ou acesso/modificação de bancos de produção. Migração Turso/R2 não foi executada.
+
+## 2026-12-14 — Correção da auditoria do catálogo Shopee
+- PR #91 corrigido sem reiniciar branch ou criar novo PR.
+- Navegação usa página visual de 40, cursor com excedentes preservados e histórico real; favoritos, Top 10 e galeria preservados.
+- Worker Cloudflare recebeu Cache API privada por usuário/escopo/conexão/parâmetros, TTL de 300 segundos e prefetch adaptativo de até duas páginas.
+- R2 usa blocos compactados indexados; migração incremental prepara compatibilidade, rollback e retomada sem aplicação em produção.
+- Testes em lotes aprovados para paginação 1000, sparse/duplicados, cache isolado, FULL/DELTA, catálogo, revisão e galeria. Typechecks, lint e build aprovados.

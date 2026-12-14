@@ -34,7 +34,14 @@ export function pageChanges(connection: string, cursor: Cursor, generation: stri
   return chunks.flatMap(chunk => {
     const deletes = chunk.filter(row => row.operation === "DELETE");
     const writes = chunk.filter(row => row.operation !== "DELETE").map(row => {
-      return { ...row, content: compactCatalogContent(row.content) };
+      return {
+        ...row,
+        content: row.operation === "FULL" ? compactCatalogContent(row.content) : {
+          ...row.content,
+          ...((row.content.description || row.content.originalDescription) ? { _description: true } : {}),
+          ...(row.content.attributes?.length ? { _technical: true } : {}),
+        },
+      };
     });
     const statements: Statement[] = [];
     if (deletes.length) statements.push({
@@ -45,9 +52,10 @@ export function pageChanges(connection: string, cursor: Cursor, generation: stri
     if (writes.length) statements.push({
       sql: `INSERT INTO catalog_memberships(connection_id,reference_id,generation,shop_id,item_id,feed_day,content)
         SELECT ?1,?2,?3,json_extract(incoming.value,'$.shop_id'),json_extract(incoming.value,'$.item_id'),?4,
-        CASE WHEN json_extract(incoming.value,'$.operation')='UPDATE' AND previous.id IS NOT NULL
+        json_remove(CASE WHEN json_extract(incoming.value,'$.operation')='UPDATE' AND previous.id IS NOT NULL
           THEN json_patch(previous.content,json_extract(incoming.value,'$.content'))
-          ELSE json_extract(incoming.value,'$.content') END
+          ELSE json_extract(incoming.value,'$.content') END,
+          '$.description','$.originalDescription','$.attributes','$.models')
         FROM json_each(?5) incoming LEFT JOIN catalog_memberships previous ON previous.connection_id=?1
           AND previous.reference_id=?2 AND previous.generation=?3
           AND previous.shop_id=json_extract(incoming.value,'$.shop_id')
@@ -92,6 +100,15 @@ export function catalogWriter(connection: string) {
     async initialize() {
       const { rows } = await db.query<{ name: string }>("SELECT name FROM sqlite_schema WHERE name='catalog_usage'");
       if (!rows.length) await db.write(schema.map(sql => ({ sql })));
+      else {
+        await db.write(schema.map(sql => ({ sql })).filter(statement =>
+          statement.sql.startsWith("CREATE TABLE IF NOT EXISTS catalog_detail_objects") ||
+          statement.sql.startsWith("CREATE INDEX IF NOT EXISTS catalog_detail_lookup")));
+        const { rows: columns } = await db.query<{ name: string }>("PRAGMA table_info(catalog_detail_objects)");
+        if (!columns.some(column => column.name === "block_offset")) {
+          await db.write([{ sql: "ALTER TABLE catalog_detail_objects ADD COLUMN block_offset INTEGER NOT NULL DEFAULT 0" }]);
+        }
+      }
     },
     async discover(feeds: Feed[]) {
       if (!feeds.length) return;
@@ -139,7 +156,7 @@ export function catalogWriter(connection: string) {
       }
       const normalizedBytes = encoder.encode(JSON.stringify(page.rows)).length;
       if (normalizedBytes > 4_000_000 || raw.length > 6_000_000) throw new Error("catalog_page_too_large");
-      const detailEntries: {row: FeedRow;key:string;bytes:Uint8Array<ArrayBuffer>;digest:string}[] = [];
+      const detailItems: {offset:number;row:FeedRow;detail:Record<string,unknown>}[] = [];
       for (const row of page.rows) {
         if (row.operation === "DELETE") continue;
         const detail = {
@@ -149,17 +166,24 @@ export function catalogWriter(connection: string) {
           models: row.content.models,
         };
         if (!detail.description && !detail.originalDescription && !detail.attributes?.length && !detail.models?.length) continue;
-        const bytes = await gzipJson(detail);
-        const key = `shopee/${connection}/details/${generation}/${row.shop_id}/${row.item_id}.json.gz`;
-        detailEntries.push({ row, key, bytes, digest: await sha256(bytes) });
+        detailItems.push({ offset: detailItems.length, row, detail });
       }
-      const detailBytes = detailEntries.reduce((total, entry) => total + entry.bytes.length, 0);
+      const detailKey = `shopee/${connection}/details/${generation}/${cursor.reference_id}/${cursor.next_offset}.json.gz`;
+      const detailBytes = detailItems.length ? (await gzipJson({ schemaVersion: 1, items: detailItems.map(item => ({
+        offset: item.offset, shop_id: item.row.shop_id, item_id: item.row.item_id, detail: item.detail,
+      })) })).length : 0;
       await capacity(normalizedBytes * 4 + page.rows.length * 2048, raw.length + detailBytes + (manifest?.bytes.length ?? 0),
-        page.rows.length * 14 + detailEntries.length * 2 + 8, manifest ? 2 : 1);
+        page.rows.length * 14 + detailItems.length * 2 + 8, manifest ? 2 : 1);
 
+      let detailDigest = "";
+      if (detailItems.length) {
+        const detailPayload = await gzipJson({ schemaVersion: 1, items: detailItems.map(item => ({
+          offset: item.offset, shop_id: item.row.shop_id, item_id: item.row.item_id, detail: item.detail,
+        })) });
+        detailDigest = await archive.store(detailKey, detailPayload);
+      }
       await archive.store(key, raw);
       if (manifest) await archive.store(manifest.key, manifest.bytes);
-      for (const entry of detailEntries) await archive.store(entry.key, entry.bytes);
 
       const statements: Statement[] = [{
         // A conflicting cursor or retry after a committed request aborts the complete transaction.
@@ -168,14 +192,14 @@ export function catalogWriter(connection: string) {
             ?,?,?,?,?,?,?)`,
         args: [key, ...ids, cursor.next_offset, ...ids, entry.page_offset, entry.bytes, entry.digest, entry.accepted, entry.rejected],
       }, ...pageChanges(connection, cursor, generation, page.rows)];
-      for (const detail of detailEntries) statements.push({
-        sql: `INSERT INTO catalog_detail_objects(connection_id,shop_id,item_id,generation,reference_id,key,bytes,digest)
-          VALUES(?,?,?,?,?,?,?,?)
+      for (const detail of detailItems) statements.push({
+        sql: `INSERT INTO catalog_detail_objects(connection_id,shop_id,item_id,generation,reference_id,key,bytes,digest,block_offset)
+          VALUES(?,?,?,?,?,?,?,?,?)
           ON CONFLICT(connection_id,shop_id,item_id,generation,reference_id) DO UPDATE SET
-            key=excluded.key,bytes=excluded.bytes,digest=excluded.digest
+            key=excluded.key,bytes=excluded.bytes,digest=excluded.digest,block_offset=excluded.block_offset
           WHERE excluded.digest<>catalog_detail_objects.digest`,
         args: [connection, detail.row.shop_id, detail.row.item_id, generation, cursor.reference_id,
-          detail.key, detail.bytes.length, detail.digest],
+          detailKey, detailBytes, detailDigest, detail.offset],
       });
       if (manifest) statements.push({
         sql: `INSERT INTO catalog_objects(key,connection_id,datafeed_id,page_offset,bytes,digest,accepted,rejected) VALUES(?,?,?,-1,?,?,0,0)`,
