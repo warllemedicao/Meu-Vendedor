@@ -51,15 +51,16 @@ function browsePage(userId: string, connectionId: string, keyword: string, sort:
   return pending;
 }
 function UserProducts({userId,connectionId,discovery,view,shopeeStyle,promotional}:{userId:string;connectionId:string;discovery:boolean;view:View;shopeeStyle:boolean;promotional:boolean}) {
-  const showCategories = shopeeStyle && view === "products" && !promotional;
-  const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState(showCategories ? "recommended" : "sales");
+  const showCategories = shopeeStyle && view === "products";
+  const showRecommendedSort = showCategories && !promotional;
+  const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState(showRecommendedSort ? "recommended" : "sales");
   const [filters,setFilters]=useState(noFilters);
   const [category, setCategory] = useState<ShopeeCategory>("todos");
   const [onlyDiscounts,setOnlyDiscounts]=useState(false);
   const [favoritesOnly,setFavoritesOnly]=useState(false);
   useEffect(() => { const timer = setTimeout(() => setQuery(keyword.trim()), 450); return () => clearTimeout(timer); }, [keyword]);
   return <div className="space-y-5">
-    <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2">{showCategories && <option value="recommended">{query && category === "todos" ? "Relevância" : "Recomendados pela Shopee"}</option>}<option value="sales">{showCategories ? "Mais vendidos entre os carregados" : "Mais vendidos"}</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option>{shopeeStyle && !favoritesOnly && !showCategories && <option value="content">Priorizar conteúdo complementar</option>}</select></label></div>
+    <div className="flex flex-wrap items-end gap-3"><label className="min-w-48 flex-1 text-sm">Buscar produtos na Shopee<input value={keyword} maxLength={120} onChange={e=>setKeyword(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2" placeholder="Ex.: camisa, vestido, garrafa"/></label><label className="text-sm">Ordenar<select value={sort} onChange={e=>setSort(e.target.value)} className="mt-1 block rounded-lg border border-border bg-surface px-3 py-2">{showRecommendedSort && <option value="recommended">{query && category === "todos" ? "Relevância" : "Recomendados pela Shopee"}</option>}<option value="sales">{showRecommendedSort ? "Mais vendidos entre os carregados" : "Mais vendidos"}</option><option value="price">Menor preço</option><option value="commission">Maior comissão</option>{shopeeStyle && !favoritesOnly && !showRecommendedSort && <option value="content">Priorizar conteúdo complementar</option>}</select></label></div>
     {showCategories && !favoritesOnly && <div role="group" aria-label="Categorias da Shopee" className="-mt-2 flex flex-wrap gap-1.5">
       {categories.map(([id, label, Icon]) => <button key={id} type="button" aria-pressed={category === id}
         onClick={() => setCategory(id)} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-muted aria-pressed:border-[#EE4D2D] aria-pressed:text-foreground">

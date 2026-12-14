@@ -29,8 +29,21 @@ test("Flow: two isolated calls, approved writer, original speech and POV mode", 
 test("Flow: rejects modified dialogue", async () => {
  await assert.rejects(analyzeFlowProduct("Gaabor",image,{mode:"presenter"},"test",mock([speech,"Different dialogue"],[])),/flow_speech_integrity/);
 });
+test("Flow forwards product evidence and a supplementary reference, and identifies the presenter", async () => {
+ const calls = [];
+ const directed = "Vertical 9:16, 10 seconds. Ana demonstrates the product. Ana says in Brazilian Portuguese: " + speech;
+ const result = await analyzeFlowProduct("Gaabor", image, {mode:"presenter", presenterName:"Ana", presenterIdentity:"Selected reference"}, "test", mock([speech, directed], calls), {fatos:[{value:"2 em 1"}]}, [{...image,bytes:new Uint8Array([1,2,3])}]);
+ assert.equal(calls.length,2);
+ assert.equal(calls[0].temperature,0.6);
+ assert.equal(calls[0].reasoning_effort,"none");
+ assert.deepEqual(JSON.parse(calls[0].messages[1].content[0].text),{titulo:"Gaabor",fatos:[{value:"2 em 1"}]});
+ assert.equal(calls[0].messages[1].content.filter(part=>part.type==="image_url").length,2);
+ assert.equal(JSON.parse(calls[1].messages[1].content[0].text).personagem,"Ana");
+ assert.equal(result.flowPrompt,directed);
+});
+
 test("Flow: 429 stops the chain", async () => {
  let calls=0;
- await assert.rejects(analyzeFlowProduct("Gaabor",image,{mode:"voiceover"},"test",async()=>{calls++;return new Response("",{status:429,headers:{"retry-after":"60"}})}),/flow_rate_limit/);
+ await assert.rejects(analyzeFlowProduct("Gaabor",image,{mode:"voiceover"},"test",async()=>{calls++;return new Response("",{status:429,headers:{"retry-after":"60"}})}),{message:"flow_rate_limit",retryAfter:60});
  assert.equal(calls,1);
 });
