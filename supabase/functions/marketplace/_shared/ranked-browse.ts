@@ -25,7 +25,7 @@ function unsupportedOptions(error: unknown) {
   return error instanceof IntegrationError && ["provider_system_error", "provider_rejected"].includes(error.code);
 }
 
-function matchesName(title: string, keyword: string) {
+export function matchesShopeeName(title: string, keyword: string) {
   const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
   const name = normalize(title);
   return normalize(keyword).split(/\s+/).every(word => name.includes(word));
@@ -63,7 +63,7 @@ export async function fetchDiscoveryPage(
         throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
       }
       const products = result.nodes.map(normalizeProduct)
-        .filter(product => matchId === undefined || !query.keyword || matchesName(product.title, query.keyword));
+        .filter(product => matchId === undefined || !query.keyword || matchesShopeeName(product.title, query.keyword));
       return { products, hasNextPage: result.pageInfo.hasNextPage, matchId };
     }
 

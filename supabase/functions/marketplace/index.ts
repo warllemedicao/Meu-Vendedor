@@ -3,7 +3,7 @@ import { IntegrationError, validateCredentials, fetchShopeeSyncBatch, initialSyn
 import { fetchOffers, fetchPerformance, reportPeriod, summarizeConversions } from "./_shared/shopee-insights.ts";
 import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
-import { discoveryOptions, fetchDiscoveryPage } from "./_shared/ranked-browse.ts";
+import { discoveryOptions, fetchDiscoveryPage, matchesShopeeName } from "./_shared/ranked-browse.ts";
 import { approvedPhoto } from "../product-gallery/gallery.ts";
 import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
@@ -103,13 +103,22 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       generalUnavailable = true;
       return null;
     });
+    // Paint eligible official offers first. Supplemental verification stays
+    // on the continuation, where it can still exclude duplicate identities.
+    const earlyMetadata = discovery && query.page === 1 && !query.keyword &&
+      !options.description && !options.technical && !options.priority && general?.products.length
+      ? await cardContent(userId, connection.id, general.products.map(product => product.external_id), review)
+      : null;
+    const showNativeFirst = earlyMetadata && !earlyMetadata.partial && general?.products.some(product =>
+      matchesKnownPhotos(options.photoMode, earlyMetadata.byId.get(product.external_id)?.images ??
+        Number(Boolean(approvedPhoto(product.image_url)))));
     const candidatesPerPage = catalogOnly || discoverySupplement ? 12 : 6;
-    let catalogNext = false;
-    let nextCatalogAfter: string | null | undefined = discovery ? null : undefined;
+    let catalogNext = Boolean(showNativeFirst);
+    let nextCatalogAfter: string | null | undefined = showNativeFirst ? "0:0" : discovery ? null : undefined;
     let catalogPartial = false;
     const indexedMatches = new Set<string>();
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
-    if (discover) {
+    if (discover && !showNativeFirst) {
       try {
         const found = await discoverCatalog(review?.source_connection_id ?? connection.id, {
           term: query.keyword, categories: discovery?.categoryIds ?? [],
@@ -139,7 +148,8 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       }
     }
     const order = new Map((discovery ? [...(general?.products ?? []), ...verified] : [...verified, ...(general?.products ?? [])]).map(product => [product.external_id, product]));
-    const offers = [...order.values()];
+    const offers = [...order.values()].filter(product =>
+      !query.keyword || exact || matchesShopeeName(product.title, query.keyword));
     if (!discovery && discover && !options.priority) offers.sort((a,b) => {
       if (query.sort === "price") return (a.price_min ?? a.price_max ?? Infinity) - (b.price_min ?? b.price_max ?? Infinity);
       if (query.sort === "commission") return (b.commission_rate ?? -1) - (a.commission_rate ?? -1);
@@ -147,7 +157,8 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       return left === right ? 0 : left > right ? -1 : 1;
     });
     const syncedAt = new Date().toISOString();
-    const metadata = await cardContent(userId, connection.id, offers.map(row => row.external_id), review);
+    const metadata = earlyMetadata && !verified.length
+      ? earlyMetadata : await cardContent(userId, connection.id, offers.map(row => row.external_id), review);
     catalogPartial ||= metadata.partial;
     const enriched = offers.map(row => {
       const content = metadata.byId.get(row.external_id);

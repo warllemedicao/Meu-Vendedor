@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { discoveryOptions, fetchDiscoveryPage } from "../supabase/functions/marketplace/_shared/ranked-browse.ts";
+import { discoveryOptions, fetchDiscoveryPage, matchesShopeeName } from "../supabase/functions/marketplace/_shared/ranked-browse.ts";
 
 const credentials = { appId: "example", secret: "example" };
 const offer = (itemId, productName = `Produto ${itemId}`) => ({
@@ -79,4 +79,10 @@ test("categoria conserva somente produtos correspondentes quando a Shopee aceita
   assert.deepEqual(result.products.map(row => row.item_id), ["1"]);
   assert.equal(result.searchFallback, false);
   assert.equal(result.hasNextPage, true);
+});
+
+test("a Shopee name match requires every search word and ignores accents", () => {
+  assert.equal(matchesShopeeName("Câmera digital compacta", "camera digital"), true);
+  assert.equal(matchesShopeeName("Botão mágico para ajustar calça", "camisa"), false);
+  assert.equal(matchesShopeeName("Camisa de ciclismo", "camisa infantil"), false);
 });
