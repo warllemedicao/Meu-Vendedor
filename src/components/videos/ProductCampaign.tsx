@@ -20,13 +20,13 @@ import { virtualPresenters, presenterIdentityPrompt, type PresenterId } from "@/
 const field = "mt-1 w-full rounded-xl border border-border bg-background p-3 text-sm";
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
 const steps = ["Produto e roteiro", "Criar vídeo", "Narração e aprovação", "Compartilhar"];
-type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; managedGallery?: ProductGallery | null; launchRequest?: number; onClose?: () => void; productCard?: (controls: { generateLink: () => Promise<void>; busy: boolean; affiliateUrl: string }) => ReactNode };
+type CampaignProps = { product: CampaignProduct; initialAffiliateUrl?: string; initialSpeech?: string; hideLauncher?: boolean; managedGallery?: ProductGallery | null; prepareReferences?: () => Promise<ProductGallery>; launchRequest?: number; onClose?: () => void; productCard?: (controls: { generateLink: () => Promise<void>; busy: boolean; affiliateUrl: string }) => ReactNode };
 type Media = { blob: Blob; filename: string; id: string };
 export function ProductCampaign(props: CampaignProps) {
   const { user } = useAuth();
   return <CampaignEditor key={`${user?.id ?? "guest"}-${props.product.id}`} {...props} />;
 }
-function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0, managedGallery, onClose, productCard }: CampaignProps) {
+function CampaignEditor({ product, initialAffiliateUrl = "", initialSpeech = "", hideLauncher = false, launchRequest = 0, managedGallery, prepareReferences, onClose, productCard }: CampaignProps) {
   const { user } = useAuth(); const manualPrompt = useManualPromptDraft(user?.id, "campaign:" + product.platform + ":" + product.id); const dialog = useRef<HTMLDialogElement>(null);
   const compact = product.platform === "Shopee";
   const hasCatalogPhoto = Boolean(product.owned && product.imageUrl);
@@ -154,7 +154,10 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
   async function analyze() {
     if (!user || busy || managedGallery === null || galleryLoading) return; setBusy(true); setError(""); setNotice("");
     try {
-      const details = managedGallery?.details ?? localGallery.details;
+      const prepared = compact && prepareReferences && !gallery.length ? await prepareReferences() : undefined;
+      const photos = prepared?.photos ?? gallery;
+      const primary = photos.find(item => item.primary);
+      const details = prepared?.details ?? managedGallery?.details ?? localGallery.details;
       const productContext = compact ? {
         specifications: (details?.advertisingSpecifications ?? []).slice(0, 12).map(value => value.slice(0, 180)),
         variations: (details?.variations ?? []).slice(0, 12).map(value => value.slice(0, 100)),
@@ -167,9 +170,9 @@ Fala exata substitui as anteriores / Replace earlier dialogue and speak exactly 
         ...(presentation === "presenter" ? { presenterName: presenter.name, presenterIdentity: presenter.visualIdentity, presenterVoice: presenter.defaultVoiceProfile } : {}),
       } : undefined;
       // Prioritize product views over seller infographics, while respecting the user's selection.
-      const references = selectedGalleryPhotos.filter(item => item.file.size <= 2 * 1024 * 1024)
+      const references = photos.filter(item => !item.primary && selected(item) && item.file.size <= 2 * 1024 * 1024)
         .sort((a, b) => Number(a.source === "description") - Number(b.source === "description")).slice(0, Math.max(0, 2 - additionalPhotos.length));
-      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: catalogCover?.path, additional: references.map(item => item.path), primaryFile: catalogCover?.file, additionalFiles: references.map(item => item.file) }, productContext, compact && generator === "google-flow" && seconds === 10); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
+      const value = await analyzeProductCampaign(product, user.id, compact ? [productContext?.specifications.join("; "), productContext?.description, notes].filter(Boolean).join("\n").slice(0, 1500) : notes, seconds, photo, additionalPhotos, { primary: primary?.path, additional: references.map(item => item.path), primaryFile: primary?.file, additionalFiles: references.map(item => item.file) }, productContext, compact && generator === "google-flow" && seconds === 10); setAnalysis(value); setAnalysisStale(false); setFlowPromptEdit(null); setSpeech(value.speech); setNarrated(null); setNotice(compact ? "Roteiro criado. Confira a fala antes de continuar." : "Foto analisada. Confira os detalhes e a fala antes de continuar."); }
     catch (failure) { setError(failure instanceof Error ? failure.message : "Não foi possível analisar a foto."); }
     finally { setBusy(false); }
   }

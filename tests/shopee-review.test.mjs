@@ -134,8 +134,8 @@ test("marketplace isolates the review session and uses only approved Shopee oper
   const { encryptionKey, encryptCredentials } = await import("../supabase/functions/marketplace/_shared/credentials.ts");
   const key = btoa("x".repeat(32));
   const secret = await encryptCredentials({ appId: "mock-source", secret: "fixture-only" }, await encryptionKey(key), owner);
-  const reviewConnection = "review-connection";
-  const sourceConnection = "source-connection";
+  const reviewConnection = "11111111-0000-4000-8000-111111111111";
+  const sourceConnection = "11111111-0000-4000-8000-222222222222";
   const productId = "11111111-0000-4000-8000-333333333333";
   const foreignProductId = "22222222-0000-4000-8000-333333333333";
   const budget = [];
@@ -148,7 +148,11 @@ test("marketplace isolates the review session and uses only approved Shopee oper
   const clientKey = Symbol.for("shopee-review-test-db");
 
   globalThis.Deno = {
-    env: { get: name => name === "MV_CREDENTIAL_ENCRYPTION_KEY" ? key : undefined },
+    env: { get: name => ({
+      MV_CREDENTIAL_ENCRYPTION_KEY: key,
+      SHOPEE_TURSO_DATABASE_URL: "libsql://catalog.example.test",
+      SHOPEE_TURSO_AUTH_TOKEN: "test-only",
+    })[name] },
     serve: callback => { handler = callback; },
   };
   globalThis[clientKey] = {
@@ -185,24 +189,11 @@ test("marketplace isolates the review session and uses only approved Shopee oper
       return api;
     },
     rpc(name, args) {
-      assert.equal(args.p_user_id ?? args.p_owner, name === "mv_shopee_discover_category" ? owner : reviewer);
+      assert.equal(args.p_user_id ?? args.p_owner, reviewer);
       switch (name) {
         case "mv_shopee_review_context":
           return { maybeSingle: async () => ({ data: { review_connection_id: reviewConnection, source_connection_id: sourceConnection, source_user_id: owner } }) };
         case "mv_shopee_review_consume": budget.push(args.p_operation); return { data: true };
-        case "mv_shopee_discover_category":
-          assert.equal(args.p_owner, owner);
-          assert.equal(args.p_connection, sourceConnection);
-          assert.deepEqual(args.p_category_ids, ["100631"]);
-          if (args.p_after_shop !== null) {
-            assert.equal(args.p_after_shop, "1");
-            assert.equal(args.p_after_item, "13");
-            assert.equal(args.p_offset, 0);
-            return { data: [] };
-          }
-          return { data: Array.from({ length: 13 }, (_, index) => ({ shop_id: "1", item_id: String(index + 2) })) };
-        case "mv_shopee_review_card_content":
-          return { data: args.p_ids.map(external_id => ({ external_id, images: 2 })) };
         case "mv_acquire_connector_lock":
         case "mv_release_connector_lock": return { data: true };
         case "mv_save_generated_link":
@@ -214,6 +205,35 @@ test("marketplace isolates the review session and uses only approved Shopee oper
   };
 
   globalThis.fetch = async (input, options) => {
+    if (String(input) === "https://catalog.example.test/v2/pipeline") {
+      const { requests: [request] } = JSON.parse(options.body);
+      if (request.type === "batch") {
+        assert.match(request.batch.steps[1].stmt.sql, /catalog_usage/);
+        return Response.json({ results: [{ type: "ok", response: { result: {
+          step_errors: [null, null, null, null], step_results: [{}, {}, {}, null],
+        } } }] });
+      }
+      const { stmt } = request;
+      if (stmt.sql.startsWith("SELECT rows_read")) {
+        return Response.json({ results: [{ type: "ok", response: { result: { rows: [], cols: [] } } }] });
+      }
+      const args = stmt.args.map(arg => arg.value);
+      assert.ok(args.includes(sourceConnection));
+      assert.ok(!args.includes(reviewConnection));
+      const cardQuery = stmt.sql.includes("json_object('photos'");
+      let rows;
+      if (cardQuery) {
+        rows = [["1", "2", JSON.stringify({ photos: [{ url: "https://example.test/a" }, { url: "https://example.test/b" }] })]];
+      } else {
+        assert.equal(args[0], '["100631"]');
+        assert.equal(args.at(-1), "0");
+        rows = args[5] === "13" ? [] : Array.from({ length: 13 }, (_, i) => ["1", String(i + 2)]);
+      }
+      return Response.json({ results: [{ type: "ok", response: { result: {
+        cols: (cardQuery ? ["shop_id", "item_id", "content"] : ["shop_id", "item_id"]).map(name => ({ name })),
+        rows: rows.map(row => row.map(value => ({ type: "text", value }))),
+      } } }] });
+    }
     assert.equal(String(input), "https://open-api.affiliate.shopee.com.br/graphql");
     assert.match(options.headers.Authorization, /Credential=mock-source,/);
     const { query } = JSON.parse(options.body);

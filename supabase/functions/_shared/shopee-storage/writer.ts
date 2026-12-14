@@ -1,0 +1,181 @@
+import type { Cursor, Feed } from "../../product-gallery/feed-sync.ts";
+import type { FeedRow } from "../../product-gallery/feed-content.ts";
+import { gzipJson, r2, sha256 } from "./r2.ts";
+import { schema } from "./schema.ts";
+import { turso, type Statement } from "./turso.ts";
+
+const GB = 1_000_000_000;
+const encoder = new TextEncoder();
+const rowBudget = 8_000_000;
+const classABudget = 800_000;
+const classBBudget = 8_000_000;
+export const supabaseLimit = 300_000_000;
+
+type Page = { raw: unknown[]; rows: FeedRow[]; digest: string; next: number; done: boolean; rejected: number };
+type Archive = { key: string; bytes: number; digest: string; accepted: number; rejected: number; page_offset: number };
+
+export function pageChanges(connection: string, cursor: Cursor, generation: string, rows: FeedRow[]): Statement[] {
+  const keys = new Set(rows.map(row => `${row.shop_id}:${row.item_id}`));
+  const chunks = keys.size === rows.length ? [rows] : rows.map(row => [row]);
+  const prefix = [connection, cursor.reference_id, generation, cursor.feed_day] as const;
+  return chunks.flatMap(chunk => {
+    const deletes = chunk.filter(row => row.operation === "DELETE");
+    const writes = chunk.filter(row => row.operation !== "DELETE").map(row => {
+      const content = { ...row.content };
+      // The original provider description is preserved in the raw archive.
+      delete content.originalDescription;
+      return { ...row, content };
+    });
+    const statements: Statement[] = [];
+    if (deletes.length) statements.push({
+      sql: `DELETE FROM catalog_memberships WHERE connection_id=? AND reference_id=? AND generation=? AND feed_day<=?
+        AND (shop_id,item_id) IN (SELECT json_extract(value,'$.shop_id'),json_extract(value,'$.item_id') FROM json_each(?))`,
+      args: [...prefix, JSON.stringify(deletes)],
+    });
+    if (writes.length) statements.push({
+      sql: `INSERT INTO catalog_memberships(connection_id,reference_id,generation,shop_id,item_id,feed_day,content)
+        SELECT ?1,?2,?3,json_extract(incoming.value,'$.shop_id'),json_extract(incoming.value,'$.item_id'),?4,
+        CASE WHEN json_extract(incoming.value,'$.operation')='UPDATE' AND previous.id IS NOT NULL
+          THEN json_patch(previous.content,json_extract(incoming.value,'$.content'))
+          ELSE json_extract(incoming.value,'$.content') END
+        FROM json_each(?5) incoming LEFT JOIN catalog_memberships previous ON previous.connection_id=?1
+          AND previous.reference_id=?2 AND previous.generation=?3
+          AND previous.shop_id=json_extract(incoming.value,'$.shop_id')
+          AND previous.item_id=json_extract(incoming.value,'$.item_id')
+        WHERE true ON CONFLICT(connection_id,reference_id,generation,shop_id,item_id)
+        DO UPDATE SET content=excluded.content,feed_day=excluded.feed_day
+        WHERE catalog_memberships.feed_day<=excluded.feed_day`,
+      args: [...prefix, JSON.stringify(writes)],
+    });
+    return statements;
+  });
+}
+
+export function catalogWriter(connection: string) {
+  const db = turso(7500);
+  const archive = r2();
+  const month = () => new Date().toISOString().slice(0, 7);
+
+  async function capacity(projectedSql: number, projectedR2: number, writes: number, objects: number) {
+    const { rows: [usage] } = await db.query<{ sql_bytes: number; r2_bytes: number; writes: number; class_a: number; class_b: number }>(`
+      SELECT (SELECT page_count*page_size FROM pragma_page_count(),pragma_page_size()) AS sql_bytes,
+        (SELECT coalesce(sum(bytes),0) FROM catalog_objects) AS r2_bytes,
+        coalesce(rows_written,0) AS writes, coalesce(r2_class_a,0) AS class_a, coalesce(r2_class_b,0) AS class_b
+      FROM (SELECT 1) LEFT JOIN catalog_usage ON month=?`, [month()]);
+    if (usage.sql_bytes > 3 * GB || usage.r2_bytes > 7 * GB) {
+      console.warn(JSON.stringify({ event: "shopee_catalog_capacity_alert", bytesTurso: usage.sql_bytes, bytesR2: usage.r2_bytes }));
+    }
+    if (usage.sql_bytes + projectedSql > 4 * GB || usage.r2_bytes + projectedR2 > 8 * GB ||
+        usage.writes + writes > rowBudget || usage.class_a + objects > classABudget || usage.class_b + objects > classBBudget) {
+      throw new Error("catalog_capacity_limit");
+    }
+    // Budget attempted operations before I/O so retries cannot bypass the ceiling.
+    await db.write([{
+      sql: `INSERT INTO catalog_usage(month,rows_written,r2_class_a,r2_class_b) VALUES(?,?,?,?)
+        ON CONFLICT(month) DO UPDATE SET rows_written=rows_written+excluded.rows_written,
+          r2_class_a=r2_class_a+excluded.r2_class_a,r2_class_b=r2_class_b+excluded.r2_class_b`,
+      args: [month(), writes, objects, objects],
+    }]);
+  }
+
+  return {
+    async initialize() {
+      const { rows } = await db.query<{ name: string }>("SELECT name FROM sqlite_schema WHERE name='catalog_usage'");
+      if (!rows.length) await db.write(schema.map(sql => ({ sql })));
+    },
+    async discover(feeds: Feed[]) {
+      if (!feeds.length) return;
+      await db.write([{
+        sql: `INSERT OR IGNORE INTO catalog_feeds(connection_id,datafeed_id,reference_id,mode,feed_day)
+          SELECT ?,json_extract(value,'$.datafeed_id'),json_extract(value,'$.reference_id'),
+            json_extract(value,'$.mode'),json_extract(value,'$.feed_day') FROM json_each(?)`,
+        args: [connection, JSON.stringify(feeds)],
+      }]);
+    },
+    async cursors() {
+      const recent = new Date(Date.now() - 8 * 24 * 60 * 60_000).toISOString().slice(0, 10);
+      return (await db.query<Cursor>(`SELECT * FROM catalog_feeds WHERE connection_id=?
+        AND (feed_day>=? OR datafeed_id IN (SELECT generation FROM catalog_generations WHERE connection_id=?))`,
+      [connection, recent, connection])).rows;
+    },
+    async apply(cursor: Cursor, page: Page) {
+      const ids = [connection, cursor.datafeed_id];
+      const { rows: [existing] } = await db.query<{ page_offset: number }>(`SELECT page_offset FROM catalog_objects
+        WHERE connection_id=? AND datafeed_id=? AND digest=? LIMIT 1`, [...ids, page.digest]);
+      if (existing) throw new Error("repeated_feed_page");
+      let generation = cursor.datafeed_id;
+      if (cursor.mode === "DELTA") {
+        const { rows: [active] } = await db.query<{ generation: string }>(`SELECT generation FROM catalog_generations
+          WHERE connection_id=? AND reference_id=? AND feed_day<=?`, [connection, cursor.reference_id, cursor.feed_day]);
+        if (!active) throw new Error("catalog_missing_baseline");
+        generation = active.generation;
+      }
+      const base = `shopee/${connection}/${cursor.mode === "FULL" ? "full" : "delta"}/${cursor.datafeed_id}`;
+      const raw = await gzipJson(page.raw);
+      const key = `${base}/${cursor.reference_id}/${cursor.next_offset}.json.gz`;
+      const entry: Archive = { key, bytes: raw.length, digest: page.digest, accepted: page.rows.length, rejected: page.rejected, page_offset: cursor.next_offset };
+      let manifest;
+      if (page.done) {
+        const previous = await db.query<Archive>(`SELECT key,bytes,digest,accepted,rejected,page_offset FROM catalog_objects
+          WHERE connection_id=? AND datafeed_id=? ORDER BY page_offset`, ids);
+        const pages = [...previous.rows, entry];
+        if (cursor.mode === "FULL" && !pages.some(record => record.accepted > 0)) throw new Error("catalog_empty_full");
+        const bytes = encoder.encode(JSON.stringify({
+          schemaVersion: 1, feed: cursor.datafeed_id, reference: cursor.reference_id, nextOffset: page.next,
+          pages, accepted: pages.reduce((total, item) => total + item.accepted, 0),
+          rejected: pages.reduce((total, item) => total + item.rejected, 0),
+        }));
+        manifest = { key: `shopee/${connection}/manifests/${cursor.datafeed_id}.json`, bytes, digest: await sha256(bytes) };
+      }
+      const normalizedBytes = encoder.encode(JSON.stringify(page.rows)).length;
+      if (normalizedBytes > 4_000_000 || raw.length > 6_000_000) throw new Error("catalog_page_too_large");
+      await capacity(normalizedBytes * 4 + page.rows.length * 2048, raw.length + (manifest?.bytes.length ?? 0),
+        page.rows.length * 14 + 8, manifest ? 2 : 1);
+
+      await archive.store(key, raw);
+      if (manifest) await archive.store(manifest.key, manifest.bytes);
+
+      const statements: Statement[] = [{
+        // A conflicting cursor or retry after a committed request aborts the complete transaction.
+        sql: `INSERT INTO catalog_objects(key,connection_id,datafeed_id,page_offset,bytes,digest,accepted,rejected)
+          VALUES((SELECT ? FROM catalog_feeds WHERE connection_id=? AND datafeed_id=? AND next_offset=? AND completed_at IS NULL),
+            ?,?,?,?,?,?,?)`,
+        args: [key, ...ids, cursor.next_offset, ...ids, entry.page_offset, entry.bytes, entry.digest, entry.accepted, entry.rejected],
+      }, ...pageChanges(connection, cursor, generation, page.rows)];
+      if (manifest) statements.push({
+        sql: `INSERT INTO catalog_objects(key,connection_id,datafeed_id,page_offset,bytes,digest,accepted,rejected) VALUES(?,?,?,-1,?,?,0,0)`,
+        args: [manifest.key, ...ids, manifest.bytes.length, manifest.digest],
+      });
+      if (cursor.mode === "FULL" && page.done) statements.push({
+        sql: `INSERT INTO catalog_generations(connection_id,reference_id,generation,feed_day) VALUES(?,?,?,?)
+          ON CONFLICT(connection_id,reference_id) DO UPDATE SET generation=excluded.generation,feed_day=excluded.feed_day
+          WHERE excluded.feed_day>=catalog_generations.feed_day`,
+        args: [connection, cursor.reference_id, cursor.datafeed_id, cursor.feed_day],
+      });
+      statements.push({
+        sql: `UPDATE catalog_feeds SET next_offset=?,last_page_hash=?,completed_at=CASE WHEN ? THEN CURRENT_TIMESTAMP ELSE NULL END
+          WHERE connection_id=? AND datafeed_id=?`,
+        args: [page.next, page.digest, Number(page.done), ...ids],
+      });
+      await db.write(statements);
+    },
+    async retire() {
+      // Keep the active snapshot, its deltas, and thirty days of replaced archives. External backups are independent.
+      const { rows: expired } = await db.query<{ key: string }>(`
+        SELECT o.key FROM catalog_objects o JOIN catalog_feeds f USING(connection_id,datafeed_id)
+        JOIN catalog_generations g USING(connection_id,reference_id)
+        WHERE o.connection_id=? AND o.created_at<datetime('now','-30 days') AND f.feed_day<g.feed_day LIMIT 20`, [connection]);
+      for (const row of expired) {
+        await archive.remove(row.key);
+        await db.write([{ sql: "DELETE FROM catalog_objects WHERE key=?", args: [row.key] }]);
+      }
+      // Rows for a generation are retired only after another validated snapshot is active.
+      await db.write([{
+        sql: `DELETE FROM catalog_memberships WHERE id IN (
+          SELECT m.id FROM catalog_memberships m JOIN catalog_generations g USING(connection_id,reference_id)
+          JOIN catalog_feeds f ON f.connection_id=m.connection_id AND f.datafeed_id=m.generation
+          WHERE m.connection_id=? AND m.generation<>g.generation AND f.feed_day<g.feed_day LIMIT 200)`, args: [connection],
+      }]);
+    },
+  };
+}

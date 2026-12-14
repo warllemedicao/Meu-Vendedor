@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
-import { mergeFeedContent, type FeedContent } from "./feed-content.ts";
+import { mergeFeedContent } from "./feed-content.ts";
+import { details } from "../_shared/shopee-storage/reader.ts";
 import { createFeedWorker } from "./feed-worker.ts";
 import { isShopeeReviewer, type ReviewConnection } from "../_shared/shopee-review.ts";
 import { createGalleryHandler } from "./service.ts";
@@ -25,17 +26,11 @@ const gallery = createGalleryHandler({
       if (!access || access.review_connection_id !== row.connection_id) return mergeFeedContent([]);
       feedConnection = access.source_connection_id;
     }
-    const { data: entries, error: readError } = await admin.from("mv_shopee_feed_items").select("content")
-      .eq("connection_id", feedConnection).eq("shop_id", product.shopId).eq("item_id", product.itemId)
-      .order("feed_day", { ascending: false }).order("updated_at", { ascending: false }).order("reference_id");
-    if (readError) throw readError;
-    const content = mergeFeedContent(entries.map(entry => entry.content as FeedContent));
-    if (entries.length) return { ...content, catalogStatus: "available" as const };
-    const { data: syncing, error: syncError } = await admin.from("mv_shopee_feed_cursors").select("datafeed_id")
-      .eq("connection_id", feedConnection).is("completed_at", null)
-      .gte("feed_day", new Date(Date.now() - 86400000).toISOString().slice(0, 10)).limit(1);
-    if (syncError) throw syncError;
-    return { ...content, catalogStatus: syncing.length ? "syncing" as const : "absent" as const };
+    try {
+      return await details(feedConnection, product.shopId, product.itemId);
+    } catch {
+      return { ...mergeFeedContent([]), catalogStatus: "unavailable" as const };
+    }
   },
   authenticate: async token => { if (!token) return null; const { data, error } = await auth.auth.getUser(token); return error ? null : data.user?.id ?? null; },
   findProduct: async (owner, id) => {

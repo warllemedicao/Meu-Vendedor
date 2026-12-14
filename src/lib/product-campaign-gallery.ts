@@ -12,7 +12,7 @@ export type ProductGallery = {
     advertisingDescription?: string; conflictingVoltage?: boolean; advertisingSpecifications?: string[];
   };
   source?: string;
-  catalogStatus?: "available" | "syncing" | "absent";
+  catalogStatus?: "available" | "syncing" | "absent" | "unavailable";
   incomplete?: boolean;
 };
 
@@ -42,11 +42,15 @@ export async function loadCampaignGallery(productId: string, userId: string, sig
   return { photos: photos.filter(photo => photo !== null), details: data.details, source: data.source, catalogStatus: data.catalogStatus, incomplete: Boolean(data.failed) || photos.some(photo => photo === null) };
 }
 
-export async function loadProductCommercialDetails(productId: string, signal: AbortSignal): Promise<ProductGallery["details"]> {
+export type ListingPhoto = { url: string; source: string };
+export type ProductListing = Pick<ProductGallery, "details" | "catalogStatus" | "incomplete"> & { photos: ListingPhoto[] };
+
+export async function loadShopeeListing(productId: string, signal: AbortSignal): Promise<ProductListing> {
   const client = getSupabase();
-  if (!client) return;
+  if (!client) throw new Error("Conexão indisponível.");
   const { data, error } = await client.functions.invoke("product-gallery", {
-    body: { productId, purpose: "details" }, signal, timeout: 8000,
+    body: { productId, purpose: "listing" }, signal, timeout: 8000,
   });
-  if (!error) return data?.details;
+  if (error || !Array.isArray(data?.photos)) throw new Error("Não foi possível consultar o catálogo complementar.");
+  return data as ProductListing;
 }

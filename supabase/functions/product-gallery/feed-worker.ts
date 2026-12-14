@@ -1,7 +1,8 @@
 import { type SupabaseClient } from "npm:@supabase/supabase-js@2.119.0";
 import { decryptCredentials, encryptionKey } from "../marketplace/_shared/credentials.ts";
 import { validateCredentials } from "../marketplace/_shared/shopee.ts";
-import { feedRetryMinutes, listOfficialFeeds, nextFeedCursors, readOfficialFeedPage, smallerFeedPage, type Cursor } from "./feed-sync.ts";
+import { catalogWriter, supabaseLimit } from "../_shared/shopee-storage/writer.ts";
+import { feedRetryMinutes, listOfficialFeeds, nextFeedCursors, readOfficialFeedPage, smallerFeedPage } from "./feed-sync.ts";
 
 export function createFeedWorker(admin: SupabaseClient) {
   return async (lease: string) => {
@@ -21,6 +22,11 @@ export function createFeedWorker(admin: SupabaseClient) {
       if (error) throw new Error("sync_state_write_failed");
     };
     try {
+      const { data: size, error: sizeError } = await admin.rpc("mv_shopee_database_bytes");
+      if (sizeError || typeof size !== "number") throw new Error("catalog_supabase_capacity_unavailable");
+      if (size >= supabaseLimit) throw new Error("catalog_supabase_capacity_limit");
+      if (size >= 250_000_000) console.warn(JSON.stringify({ event: "shopee_supabase_capacity_alert", bytes: size }));
+
       const { data: connection, error: connectionError } = await admin.from("mv_connections")
         .select("user_id").eq("id", job.connection_id).eq("platform_id", "shopee").eq("status", "connected").single();
       const { data: secret, error: secretError } = await admin.from("mv_connection_secrets")
@@ -29,62 +35,44 @@ export function createFeedWorker(admin: SupabaseClient) {
       const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
       const credentials = validateCredentials(await decryptCredentials(secret.encrypted_value, key, connection.user_id));
 
-      if (job.next_probe <= now || job.next_probe === "-infinity") {
+      const store = catalogWriter(job.connection_id);
+      await store.initialize();
+      const cursors = await store.cursors();
+      if (!cursors.length || job.next_probe <= now || job.next_probe === "-infinity") {
         const feeds = await listOfficialFeeds(credentials, fetcher);
-        if (feeds.length) {
-          const { error } = await admin.from("mv_shopee_feed_cursors").upsert(
-            feeds.map(feed => ({ ...feed, connection_id: job.connection_id })),
-            { onConflict: "connection_id,datafeed_id", ignoreDuplicates: true },
-          );
-          if (error) throw new Error("sync_feed_write_failed");
-        }
+        await store.discover(feeds);
         const { error } = await admin.from("mv_shopee_feed_sync")
           .update({ next_probe: new Date(Date.now() + 4 * 60 * 60_000).toISOString() }).eq("lease", lease);
         if (error) throw new Error("sync_state_write_failed");
       }
 
-      // Seven days covers the FULL/DELTA history reported by the provider.
-      // Keep the latest known FULL separately because it anchors any DELTAs after that snapshot.
-      const recentCutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString().slice(0, 10);
-      const [recent, baseline] = await Promise.all([
-        admin.from("mv_shopee_feed_cursors").select("connection_id,datafeed_id,reference_id,mode,feed_day,next_offset,last_page_hash,completed_at").eq("connection_id", job.connection_id).gte("feed_day", recentCutoff),
-        admin.from("mv_shopee_feed_cursors").select("connection_id,datafeed_id,reference_id,mode,feed_day,next_offset,last_page_hash,completed_at").eq("connection_id", job.connection_id).eq("mode", "FULL").lt("feed_day", recentCutoff)
-          .order("feed_day", { ascending: false }).limit(100),
-      ]);
-      if (recent.error || baseline.error) throw new Error("sync_cursor_read_failed");
-      const cursors = [...recent.data, ...baseline.data] as Cursor[];
-      let cursor = nextFeedCursors(cursors)[0];
-      let limit = job.last_error === "sync_page_timeout" || job.last_error === "sync_page_write_failed" ? 100 : 250;
+      const pending = await store.cursors();
+      let cursor = nextFeedCursors(pending)[0];
+      let limit = ["catalog_page_too_large", "catalog_turso_transaction_failed"].includes(job.last_error) ? 25 : 100;
       let requests = 0;
-      while (cursor && requests < 12 && pages < 10 && Date.now() + 3_000 < deadline) {
+      while (cursor && requests < 12 && pages < 10 && Date.now() + 15_000 < deadline) {
         requests++;
         const page = await readOfficialFeedPage(credentials, cursor, fetcher, limit);
-        const { data: saved, error } = await admin.rpc("mv_apply_shopee_feed_page", {
-          p_lease: lease, p_id: cursor.datafeed_id, p_offset: cursor.next_offset, p_next: page.next,
-          p_done: page.done, p_hash: page.digest, p_rows: page.rows,
-        });
-        if (error) {
-          const code = /^[A-Z0-9]{5,12}$/.test(error.code) ? error.code : "unknown";
-          console.warn(JSON.stringify({ event: "shopee_feed_database_error", code, offset: cursor.next_offset }));
-          if (code === "57014") {
-            const smaller = smallerFeedPage(limit);
-            if (smaller !== null && requests < 12 && Date.now() + 5_000 < deadline) {
-              limit = smaller;
-              continue;
-            }
-            throw new Error("sync_page_timeout");
+        try {
+          await store.apply(cursor, page);
+        } catch (error) {
+          const smaller = smallerFeedPage(limit);
+          if (error instanceof Error && error.message === "catalog_page_too_large" &&
+              smaller !== null && Date.now() + 10_000 < deadline) {
+            limit = smaller;
+            continue;
           }
-          throw new Error("sync_page_write_failed");
+          throw error;
         }
-        if (!saved) throw new Error("sync_cursor_conflict");
         cursor.next_offset = page.next;
         cursor.last_page_hash = page.digest;
         if (page.done) cursor.completed_at = new Date().toISOString();
         pages++; rows += page.rows.length; rejected += page.rejected;
-        const ready = nextFeedCursors(cursors);
+        const ready = nextFeedCursors(pending);
         const reference = cursor.reference_id;
         cursor = ready.find(candidate => candidate.reference_id !== reference) ?? ready[0];
       }
+      if (Date.now() + 12_000 < deadline) await store.retire();
       await finish({ failures: 0, last_error: null, next_run: cursor ? new Date().toISOString() : new Date(Date.now() + 30 * 60_000).toISOString() });
       console.info(JSON.stringify({ event: "shopee_feed_sync", pages, rows, rejected, pending: Boolean(cursor) }));
       return Response.json({ pages, rows, rejected, pending: Boolean(cursor) });

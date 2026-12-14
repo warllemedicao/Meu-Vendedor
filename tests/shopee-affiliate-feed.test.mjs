@@ -152,7 +152,7 @@ test("Shopee gallery reuses stored CDN images and retries failed data", async ()
 });
 
 test("transactional FULL and DELTA cursors isolate membership, preserve partial fields and reject replays", async () => {
-  const db = await createVideoDatabase();
+  const db = await createVideoDatabase({ before: "20261214160247_shopee_external_catalog.sql" });
   const owner = "11111111-1111-4111-8111-111111111111";
   const connection = "22222222-2222-4222-8222-222222222222";
   const lease = "33333333-3333-4333-8333-333333333333";

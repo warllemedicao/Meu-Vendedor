@@ -5,9 +5,10 @@ import { readLimitedObject } from "./_shared/http.ts";
 import { encryptionKey, encryptCredentials, decryptCredentials, secretMatches } from "./_shared/credentials.ts";
 import { discoveryOptions, fetchDiscoveryPage } from "./_shared/ranked-browse.ts";
 import { approvedPhoto } from "../product-gallery/gallery.ts";
-import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers, type CatalogIdentity } from "./_shared/catalog-search.ts";
+import { catalogOptions, matchesKnownPhotos, verifyCatalogOffers } from "./_shared/catalog-search.ts";
 import { shopeeListingIdentity } from "./_shared/shopee.ts";
 import { isShopeeReviewer, reviewRestriction, type ReviewConnection } from "../_shared/shopee-review.ts";
+import { cardContents, discoverCatalog } from "../_shared/shopee-storage/reader.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
 
 type Connection = { id:string;user_id:string;platform_id:string;status:"connected"|"error"|"disconnected";last_sync_at:string|null;last_error_code:string|null;sync_scope:string };
@@ -43,12 +44,15 @@ async function credentialsFor(connectionId:string,userId:string,key:CryptoKey) {
   try{if(!row)throw new Error("missing_credentials");return validateCredentials(await decryptCredentials(row.encrypted_value,key,userId));}
   catch{throw new IntegrationError("credentials_unavailable","Reconecte a conta Shopee para atualizar suas credenciais.",409);}
 }
-type CardContent = { external_id: string; images: number; additional: boolean; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null };
-async function cardContent(userId: string, connectionId: string, ids: string[]) {
-  const { data, error } = !ids.length ? { data: [], error: null } : isShopeeReviewer(userId)
-    ? await db.rpc("mv_shopee_review_card_content", { p_owner: userId, p_ids: ids })
-    : await db.rpc("mv_shopee_card_content", { p_owner: userId, p_connection: connectionId, p_ids: ids });
-  return { byId: new Map(((data ?? []) as CardContent[]).map(row => [row.external_id, row])), partial: Boolean(error) };
+async function cardContent(userId: string, connectionId: string, ids: string[], review?: ReviewConnection) {
+  try {
+    const access = review ?? (isShopeeReviewer(userId) ? await reviewConnection(userId) : undefined);
+    if (isShopeeReviewer(userId) && access?.review_connection_id !== connectionId) return { byId: new Map<string, Awaited<ReturnType<typeof cardContents>>[number]>(), partial: false };
+    const data = await cardContents(access?.source_connection_id ?? connectionId, ids);
+    return { byId: new Map(data.map(row => [row.external_id, row])), partial: false };
+  } catch {
+    return { byId: new Map<string, Awaited<ReturnType<typeof cardContents>>[number]>(), partial: true };
+  }
 }
 async function favoriteContent(userId: string, body: Record<string, unknown>) {
   const connection = await getConnection(userId);
@@ -107,28 +111,14 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
     if (discover) {
       try {
-        const args = {
-          p_owner: review?.source_user_id ?? userId, p_connection: review?.source_connection_id ?? connection.id, p_term: query.keyword,
-          p_description: options.description, p_technical: options.technical,
-          p_sort: options.priority ? "content" : query.sort,
-          p_offset: Math.min(2147483647, (query.page - 1) * candidatesPerPage), p_limit: candidatesPerPage + 1,
-        };
-        const result = discovery
-          ? await db.rpc("mv_shopee_discover_category", {
-            p_owner: args.p_owner, p_connection: args.p_connection, p_term: args.p_term,
-            p_category_ids: discovery.categoryIds.map(String), p_single: options.photoMode === "single",
-            p_description: args.p_description, p_technical: args.p_technical,
-            p_after_shop: catalogAfter?.split(":")[0] ?? null,
-            p_after_item: catalogAfter?.split(":")[1] ?? null,
-            p_offset: catalogAfter === undefined ? args.p_offset : 0, p_limit: args.p_limit,
-          })
-          : options.photoMode && query.keyword
-            ? await db.rpc("mv_shopee_discover_named_images", { ...args, p_single: options.photoMode === "single" })
-            : await db.rpc("mv_shopee_discover", { ...args, p_photos: options.photos });
-        if (result.error?.code === "57014") {
-          throw new IntegrationError("catalog_timeout", "O catálogo complementar demorou para responder.", 503);
-        }
-        const found = checked(result) as CatalogIdentity[];
+        const found = await discoverCatalog(review?.source_connection_id ?? connection.id, {
+          term: query.keyword, categories: discovery?.categoryIds ?? [],
+          photoMode: options.photoMode ?? (options.photos ? "multiple" : null),
+          description: options.description, technical: options.technical,
+          after: catalogAfter as string | null | undefined,
+          offset: catalogAfter === undefined ? (query.page - 1) * candidatesPerPage : 0,
+          limit: candidatesPerPage + 1,
+        });
         catalogNext = found.length > candidatesPerPage;
         const seen = new Set(general?.products.map(product => product.external_id));
         const candidates = found.slice(0, candidatesPerPage);
@@ -141,9 +131,9 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
           if (catalogNext && last) nextCatalogAfter = `${last.shop_id}:${last.item_id}`;
         }
       } catch (error) {
-        if (catalogOnly && error instanceof IntegrationError && error.code === "catalog_timeout") {
+        if (catalogOnly) {
           general = await fetchShopeePage(credentials, query);
-        } else if (discovery || catalogOnly || generalUnavailable) throw error;
+        } else if (generalUnavailable && !providerExhausted) throw error;
         catalogPartial = true;
         console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : "unexpected" }));
       }
@@ -157,14 +147,9 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       return left === right ? 0 : left > right ? -1 : 1;
     });
     const syncedAt = new Date().toISOString();
-    const products = offers.length ? checked(await db.from("mv_products").upsert(offers.map(product => ({ ...product, user_id: userId, connection_id: connection.id, platform_id: "shopee", synced_at: syncedAt, in_latest_sync: true })), { onConflict: "connection_id,external_id" }).select("*")) : [];
-    const ordered = offers.flatMap(product => {
-      const saved = products?.find(row => row.external_id === product.external_id);
-      return saved ? [saved] : [];
-    });
-    const metadata = await cardContent(userId, connection.id, ordered.map(row => row.external_id));
+    const metadata = await cardContent(userId, connection.id, offers.map(row => row.external_id), review);
     catalogPartial ||= metadata.partial;
-    const enriched = ordered.map(row => {
+    const enriched = offers.map(row => {
       const content = metadata.byId.get(row.external_id);
       const knownImages = content?.images ?? Number(Boolean(approvedPhoto(row.image_url)));
       return { ...row, content: content ?? (options.photoMode ? {
@@ -172,13 +157,20 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
         technical: false, original_price: null, promotional_price: null,
       } : undefined), from_catalog: indexedMatches.has(row.external_id) };
     });
-    if (options.filtered && metadata.partial) throw new IntegrationError("storage_error", "Não foi possível conferir o conteúdo complementar. Tente novamente.");
     if (!discovery && options.priority) enriched.sort((a,b) => (b.content?.images ?? 0) - (a.content?.images ?? 0) ||
       Number(Boolean(b.content?.description)) - Number(Boolean(a.content?.description)));
-    const filtered = enriched.filter(row => matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
-      (options.photoMode || !options.photos || row.content?.additional) &&
+    const canShowOfficialOffers = catalogPartial && !options.description && !options.technical;
+    const filtered = enriched.filter(row => (canShowOfficialOffers || matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
+      (options.photoMode || !options.photos || row.content?.additional)) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
-    return { products: filtered, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
+    const eligibleIds = new Set(filtered.map(row => row.external_id));
+    const rows = offers.filter(product => eligibleIds.has(product.external_id)).map(product => ({
+      ...product, user_id: userId, connection_id: connection.id, platform_id: "shopee", synced_at: syncedAt, in_latest_sync: true,
+    }));
+    const saved = rows.length ? checked(await db.from("mv_products").upsert(rows, { onConflict: "connection_id,external_id" }).select("*")) : [];
+    const byId = new Map((saved ?? []).map(row => [row.external_id, row]));
+    const products = filtered.map(row => ({ ...byId.get(row.external_id), content: row.content, from_catalog: row.from_catalog }));
+    return { products, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
       nextMatchIds: nextMatchIds ?? (discovery?.categoryIds.length ? [] : undefined),
       catalogAfter: nextCatalogAfter, providerExhausted: discovery ? !general?.hasNextPage : undefined,
       searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
@@ -256,14 +248,8 @@ Deno.serve(async(request:Request) => {
   if(request.method!=="POST")return reply({error:{code:"method_not_allowed",message:"Use POST."}},405);
   try {
     if(await secretMatches(request.headers.get("x-mv-job-token"),Deno.env.get("MV_SYNC_JOB_TOKEN")??"")) {
-      const cutoff=new Date(Date.now()-25*60000).toISOString();
-      const connections=checked(await db.from("mv_connections").select("user_id").eq("platform_id","shopee").eq("status","connected").lt("last_sync_at",cutoff).order("last_sync_at").limit(2));
-      const results=[];
-      for(const connection of connections??[]) {
-        try{await perform("sync",connection.user_id,{});results.push({ok:true});}
-        catch{results.push({ok:false});}
-      }
-      return reply({processed:results.length,results});
+      const removed = checked(await db.rpc("mv_shopee_trim_offer_cache"));
+      return reply({ processed: 0, results: [], expiredOffersRemoved: removed });
     }
     const token=request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if(!token)throw new IntegrationError("unauthorized","Entre na sua conta do Meu Vendedor.",401);

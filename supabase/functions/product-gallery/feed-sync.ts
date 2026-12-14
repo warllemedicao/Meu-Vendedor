@@ -80,7 +80,7 @@ export async function readOfficialFeedPage(credentials: ShopeeCredentials, curso
   const digest = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, "0")).join("");
   if (digest === cursor.last_page_hash) throw new Error("repeated_feed_page");
   const stride = page.rows.length || 1;
-  return { rows, digest, next: cursor.next_offset + stride, done: !page.pageInfo.hasMore, rejected: page.rows.length - rows.length };
+  return { raw: page.rows, rows, digest, next: cursor.next_offset + stride, done: !page.pageInfo.hasMore, rejected: page.rows.length - rows.length };
 }
 
 export function smallerFeedPage(size: number) {

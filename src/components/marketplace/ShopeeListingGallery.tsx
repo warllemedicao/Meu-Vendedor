@@ -1,26 +1,18 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useState } from "react";
-import type { CampaignGalleryPhoto } from "@/lib/product-campaign-gallery";
+import { useState } from "react";
+import type { ListingPhoto } from "@/lib/product-campaign-gallery";
 
 export function ShopeeListingGallery({ title, cover, photos }: {
   title: string;
   cover: string | null;
-  photos: CampaignGalleryPhoto[];
+  photos: ListingPhoto[];
 }) {
-  const [images, setImages] = useState<string[]>([]);
   const [selected, setSelected] = useState(0);
   const [zoom, setZoom] = useState(false);
   const [unavailable, setUnavailable] = useState<string[]>([]);
-  useEffect(() => {
-    const urls = photos.map(({ file }) => URL.createObjectURL(file));
-    const frame = requestAnimationFrame(() => setImages(urls));
-    return () => {
-      cancelAnimationFrame(frame);
-      urls.forEach(url => URL.revokeObjectURL(url));
-    };
-  }, [photos]);
+  const images = photos.map(photo => photo.url);
   const main = images[selected] ?? cover;
   const informational = images[selected] && photos[selected]?.source === "description";
   return <div className="min-w-0 space-y-2">

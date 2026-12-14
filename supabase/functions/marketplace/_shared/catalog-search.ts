@@ -3,7 +3,7 @@ import { BROWSE_QUERY, IntegrationError, normalizeProduct, shopeeRequest, type S
 export type CatalogIdentity = { shop_id: string; item_id: string };
 export function catalogOptions(body: Record<string, unknown>) {
   const active = body.catalog === true;
-  const photoMode = active && typeof body.singlePhoto === "boolean"
+  const photoMode: "single" | "multiple" | null = active && typeof body.singlePhoto === "boolean"
     ? body.singlePhoto ? "single" : "multiple"
     : null;
   const photos = active && (photoMode === "multiple" || body.photos === true);

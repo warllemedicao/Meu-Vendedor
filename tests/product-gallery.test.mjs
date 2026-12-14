@@ -57,3 +57,36 @@ test('OCR filter excludes specification tables and long descriptions but preserv
  assert.equal(assessProductPhoto('Largura 20 cm',90).decision,'review');
  assert.equal(assessProductPhoto('ilegivel',12).decision,'review');
 });
+
+test("Shopee listing returns approved photo URLs without downloading or storing gallery files", async () => {
+  const handler = createGalleryHandler({
+    authenticate: async token => token === "session" ? user : null,
+    findProduct: async (owner, productId) => owner === user && productId === id ? product : null,
+    affiliateContent: async () => ({
+      photos: [
+        { url: product.imageUrl, source: "affiliate-feed" },
+        { url: image(2), source: "description" },
+        { url: "https://private.example/gallery", source: "affiliate-feed" },
+      ],
+      details: { description: "Aço inox" },
+      catalogStatus: "available",
+    }),
+    fetcher: async () => assert.fail("Listing metadata downloaded an image"),
+    store: async () => assert.fail("Opening a listing wrote an image to Supabase"),
+  });
+  const call = token => handler(new Request("https://example.test/product-gallery", {
+    method: "POST", headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ productId: id, purpose: "listing" }),
+  }));
+  assert.equal((await call("invalid")).status, 401);
+  const result = await call("session");
+  assert.equal(result.status, 200);
+  assert.deepEqual(await result.json(), {
+    photos: [
+      { url: product.imageUrl, source: "catalog" },
+      { url: image(2), source: "description" },
+    ],
+    details: { description: "Aço inox" },
+    catalogStatus: "available",
+  });
+});
