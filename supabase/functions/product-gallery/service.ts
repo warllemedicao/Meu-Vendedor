@@ -32,19 +32,31 @@ export function createGalleryHandler(deps: GalleryDependencies) {
       if (typeof id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) return json({ error: "invalid_product", message: "Selecione um produto do seu catálogo." }, 400);
       const product = await deps.findProduct(user, id); if (!product) return json({ error: "product_not_found", message: "O produto não foi encontrado nesta conta." }, 404);
       const campaign = body?.purpose === "campaign";
-      const key = `${user}:${id}:${body?.purpose === "details" ? "details" : campaign ? "campaign" : "gallery"}`;
+      const listingOnly = body?.purpose === "listing" && product.platform === "shopee";
+      const mode = body?.purpose === "details" ? "details" : listingOnly ? "listing" : campaign ? "campaign" : "gallery";
+      const key = `${user}:${id}:${mode}`;
       if (pending.has(key)) return json(await pending.get(key));
       const now = Date.now();
       for (const [owner, times] of recent) if (now - times[times.length - 1] >= 20000) recent.delete(owner);
-      const bucket = `${user}:${body?.purpose === "details" ? "details" : campaign ? "campaign" : "gallery"}`;
+      const bucket = `${user}:${mode}`;
       const requests = (recent.get(bucket) ?? []).filter(time => now - time < 20000);
-      if (requests.length >= (campaign || body?.purpose === "details" ? 7 : 1)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
+      if (requests.length >= (mode === "gallery" ? 1 : 7)) return json({ error: "rate_limited", message: "Aguarde alguns segundos antes de buscar novas fotos." }, 429);
       recent.set(bucket, [...requests, now]);
       const task = (async () => {
         const cover = approvedPhoto(product.imageUrl);
         const affiliate: Awaited<ReturnType<NonNullable<GalleryDependencies["affiliateContent"]>>> = product.platform === "shopee" && deps.affiliateContent
           ? await deps.affiliateContent(user, id, product)
           : mergeFeedContent([]);
+        if (listingOnly) {
+          const photos = new Map<string, string>();
+          if (cover) photos.set(cover, "catalog");
+          for (const photo of affiliate.photos) {
+            const url = approvedPhoto(photo.url);
+            if (url && !photos.has(url) && photos.size < 30) photos.set(url, photo.source);
+          }
+          return { photos: [...photos].map(([url, source]) => ({ url, source })),
+            details: affiliate.details, catalogStatus: affiliate.catalogStatus };
+        }
         if (body?.purpose === "details" && product.platform === "shopee") {
           return { photos: [], details: affiliate.details, source: "affiliate-feed", catalogStatus: affiliate.catalogStatus };
         }
