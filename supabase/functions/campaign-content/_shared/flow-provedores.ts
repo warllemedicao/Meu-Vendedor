@@ -20,8 +20,8 @@ export async function requestFlowText(instruction: string, data: Record<string, 
     throw new Error("flow_rate_limit");
   }
   if (!response.ok) { await response.body?.cancel(); throw new Error("flow_provider_error"); }
-  const result = await response.json();
-  const choice = result.choices?.[0];
+  const result = await response.json() as { choices?: { finish_reason?: string; message?: { content?: unknown } }[] } | null;
+  const choice = result?.choices?.[0];
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string" || !choice.message.content.trim()) throw new Error("flow_invalid_response");
   return choice.message.content.trim();
 }
