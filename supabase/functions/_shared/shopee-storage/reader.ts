@@ -67,8 +67,8 @@ export async function cardContents(connection: string, ids: string[]) {
   if (!ids.length) return [];
   // Pull only the card fields, leaving full descriptions and attributes for the popup.
   const rows = await catalogQuery<Entry>(`SELECT a.shop_id,a.item_id,
-    json_object('photos',json_extract(a.content,'$.photos'),'description',json_extract(a.content,'$._description'),
-    'attributes',json_extract(a.content,'$._technical'),'originalPrice',json_extract(a.content,'$.originalPrice'),
+    json_object('photos',json_extract(a.content,'$.photos'),'description',(a.has_description=1 OR coalesce(json_extract(a.content,'$._description'),0)=1),
+    'attributes',(a.has_technical=1 OR coalesce(json_extract(a.content,'$._technical'),0)=1),'originalPrice',json_extract(a.content,'$.originalPrice'),
       'promotionalPrice',json_extract(a.content,'$.promotionalPrice')) AS content
     ${lookupById}`, [JSON.stringify(ids), connection], ids.length * 8);
   const byId = new Map<string, { photos: Set<string>; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null }>();
@@ -87,33 +87,33 @@ export async function cardContents(connection: string, ids: string[]) {
 }
 
 export async function details(connection: string, shop: string, item: string) {
-  const legacy = (await contents(connection, [`${shop}:${item}`])).get(`${shop}:${item}`) ?? [];
-  const { rows: objects } = await turso().query<{ key: string; block_offset: number }>(`SELECT d.key,d.block_offset FROM catalog_detail_objects d
-    JOIN catalog_generations g ON g.connection_id=d.connection_id AND g.reference_id=d.reference_id AND g.generation=d.generation
-    WHERE d.connection_id=? AND d.shop_id=? AND d.item_id=? ORDER BY d.generation DESC LIMIT 1`,
-    [connection, shop, item]);
-  if (objects.length) {
-    try {
-      const archive = r2();
-      const block = await archive.load(objects[0].key) as { items?: Array<{ offset: number; shop_id: string; item_id: string; detail: unknown }> } | null;
-      const detail = block && "items" in block
-        ? block.items?.find(entry => entry.offset === objects[0].block_offset &&
-          entry.shop_id === shop && entry.item_id === item)?.detail
-        : block as FeedContent | null;
-      if (detail && typeof detail === "object") {
-        const compactLegacy = legacy.map(row => ({
-          ...row,
-          description: typeof (detail as FeedContent).description === "string" ? (detail as FeedContent).description : row.description,
-          originalDescription: typeof (detail as FeedContent).originalDescription === "string" ? (detail as FeedContent).originalDescription : row.originalDescription,
-          attributes: (detail as FeedContent).attributes ?? row.attributes,
-          models: (detail as FeedContent).models ?? row.models,
-        }));
-        return { ...mergeFeedContent(compactLegacy), catalogStatus: "available" as const };
-      }
-    } catch {
-      // A detail object failure falls back to the compact legacy record only.
+  requireConnection(connection);
+  const rows = await catalogQuery<Entry & { key: string | null; digest: string | null; block_offset: number }>(`
+    SELECT a.shop_id,a.item_id,a.content,d.key,d.digest,d.block_offset
+    FROM catalog_memberships a INDEXED BY catalog_identity
+    JOIN catalog_generations g ON g.connection_id=a.connection_id AND g.reference_id=a.reference_id AND g.generation=a.generation
+    LEFT JOIN catalog_detail_objects d ON d.connection_id=a.connection_id AND d.reference_id=a.reference_id
+      AND d.generation=a.generation AND d.shop_id=a.shop_id AND d.item_id=a.item_id
+    WHERE a.connection_id=? AND a.shop_id=? AND a.item_id=? ORDER BY a.feed_day DESC,a.reference_id`, [connection,shop,item], 8);
+  const archive = rows.some(row=>row.key) ? r2() : undefined;
+  const blocks = new Map<string, Promise<unknown>>();
+  const legacy = await Promise.all(rows.map(async row => {
+    const inline = JSON.parse(row.content) as FeedContent;
+    if (!row.key || !row.digest || !archive) return inline;
+    const month = new Date().toISOString().slice(0,7);
+    if (!blocks.has(row.key)) {
+      blocks.set(row.key, (async () => {
+        const db=turso();
+        await db.write([{sql:`INSERT INTO catalog_usage(month,r2_class_b) VALUES(?,1)
+          ON CONFLICT(month) DO UPDATE SET r2_class_b=CASE WHEN r2_class_b<8000000 THEN r2_class_b+1 END`, args:[month]}]);
+        return archive.load(row.key!,row.digest!);
+      })());
     }
-  }
+    const block = await blocks.get(row.key) as { items?: Array<{ offset:number;shop_id:string;item_id:string;detail:FeedContent }> } | null;
+    const itemDetail = block?.items?.find(entry=>entry.offset===row.block_offset&&entry.shop_id===shop&&entry.item_id===item)?.detail;
+    if (!itemDetail) throw new Error("catalog_detail_missing");
+    return { ...itemDetail, ...inline };
+  }));
   if (legacy.length) return { ...mergeFeedContent(legacy), catalogStatus: "available" as const };
   const { rows: pending } = await turso().query<{ pending: number }>(
     "SELECT 1 AS pending FROM catalog_feeds WHERE connection_id=? AND completed_at IS NULL AND feed_day>=date('now','-2 days') LIMIT 1",
@@ -139,11 +139,11 @@ export async function discoverCatalog(connection: string, options: {
         ? "AND m.id IN (SELECT rowid FROM catalog_search WHERE catalog_search MATCH ?)"
         : "AND catalog_search MATCH ?" : ""}
       ${options.photoMode === "single" ? "AND m.photos=1" : options.photoMode === "multiple" ? "AND m.photos>=2" : ""}
-      ${options.description ? "AND m.has_description=1" : ""}
-      ${options.technical ? "AND m.has_technical=1" : ""}
-    ORDER BY m.shop_id,m.item_id LIMIT ?`, [
+      ${options.description ? "AND (m.has_description=1 OR json_extract(m.content,'$._description')=1)" : ""}
+      ${options.technical ? "AND (m.has_technical=1 OR json_extract(m.content,'$._technical')=1)" : ""}
+    ORDER BY m.shop_id,m.item_id LIMIT ? OFFSET ?`, [
     ...(options.categories.length ? [JSON.stringify(options.categories.map(String)), connection, options.photoMode === "single" ? 1 : 2] : []),
-    connection, shop, item, ...(terms.length ? [match] : []), options.limit,
+    connection, shop, item, ...(terms.length ? [match] : []), options.limit, options.offset,
   ], options.categories.length || terms.length ? 20_000 : 2_000);
   return rows;
 }

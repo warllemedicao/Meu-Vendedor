@@ -10,7 +10,6 @@ import { shopeeListingIdentity } from "./_shared/shopee.ts";
 import { isShopeeReviewer, reviewRestriction, type ReviewConnection } from "../_shared/shopee-review.ts";
 import { cardContents, discoverCatalog } from "../_shared/shopee-storage/reader.ts";
 import { publicConnectionStatus } from "./_shared/status.ts";
-import { decodeCatalogCursor, encodeCatalogCursor, paginateCatalog } from "./_shared/catalog-pagination.ts";
 
 type Connection = { id:string;user_id:string;platform_id:string;status:"connected"|"error"|"disconnected";last_sync_at:string|null;last_error_code:string|null;sync_scope:string };
 const appUrl = "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
@@ -68,11 +67,9 @@ const browseCache = new Map<string, { expires: number; pending: Promise<unknown>
 async function browse(userId: string, body: Record<string, unknown>, review?: ReviewConnection) {
   const options = catalogOptions(body);
   const query = validateBrowseQuery(options.priority || options.active && body.category !== undefined && body.sort === "recommended" ? { ...body, sort: "sales" } : body);
-  const suppliedCursor = decodeCatalogCursor(body.cursor);
-  if (body.cursor !== undefined && !suppliedCursor) throw new IntegrationError("invalid_query", "O cursor desta página é inválido.", 400);
   const exact = shopeeListingIdentity(query.keyword);
   const discovery = options.active && body.category !== undefined && !exact ? discoveryOptions(body, query.page) : null;
-  const catalogAfter = discovery ? body.catalogAfter : undefined;
+  const catalogAfter = body.catalogAfter;
   if (catalogAfter !== undefined && catalogAfter !== null &&
       (typeof catalogAfter !== "string" || !/^\d{1,20}:\d{1,20}$/.test(catalogAfter))) {
     throw new IntegrationError("invalid_query", "A página do catálogo complementar é inválida.", 400);
@@ -81,7 +78,7 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     (body.providerExhausted === true || discovery.categoryIds.length > 0 && !discovery.matchIds.length);
   const connection = await getConnection(userId);
   if (!connection || review && connection.id !== review.review_connection_id) throw new IntegrationError("not_connected", "Conecte sua conta Shopee para consultar os produtos.", 409);
-  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery, catalogAfter, providerExhausted, suppliedCursor, review?.source_connection_id]);
+  const cacheKey = JSON.stringify([userId, connection.id, query, options, discovery, catalogAfter, providerExhausted, review?.source_connection_id]);
   const cached = browseCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.pending;
   const pending = (async () => {
@@ -95,7 +92,7 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       (options.photoMode !== "single" || Boolean(query.keyword));
     let generalUnavailable = false;
     let nextMatchIds: number[] | undefined;
-    const providerQuery = suppliedCursor ? { ...query, page: suppliedCursor.providerPage } : query;
+    const providerQuery = query;
     let general = catalogOnly || providerExhausted ? null : await (discovery
       ? fetchDiscoveryPage(credentials, providerQuery, discovery).then(result => {
         if (discovery.matchIds.length) nextMatchIds = result.nextMatchIds;
@@ -107,23 +104,6 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
       generalUnavailable = true;
       return null;
     });
-    const providerSource = [...(suppliedCursor?.withheld ?? []), ...(general?.products ?? [])] as NonNullable<typeof general>["products"];
-    let providerNext = suppliedCursor?.providerPage ?? providerQuery.page;
-    let providerHasMore = Boolean(general?.hasNextPage);
-    if (!discovery && general && providerSource.length < 40) {
-      const seen = new Set(providerSource.map(row => row.external_id));
-      for (let attempt = 0; attempt < 50 && providerSource.length < 40 && providerHasMore; attempt++) {
-        providerNext++;
-        const extra = await fetchShopeePage(credentials, { ...providerQuery, page: providerNext }).catch(() => {
-          generalUnavailable = true;
-          return null;
-        });
-        if (!extra) break;
-        for (const row of extra.products) if (!seen.has(row.external_id)) { seen.add(row.external_id); providerSource.push(row); }
-        providerHasMore = extra.hasNextPage;
-      }
-      general = { ...general, products: providerSource, hasNextPage: providerHasMore };
-    }
     // Paint eligible official offers first. Supplemental verification stays
     // on the continuation, where it can still exclude duplicate identities.
     const earlyMetadata = discovery && query.page === 1 && !query.keyword &&
@@ -133,13 +113,13 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     const showNativeFirst = earlyMetadata && !earlyMetadata.partial && general?.products.some(product =>
       matchesKnownPhotos(options.photoMode, earlyMetadata.byId.get(product.external_id)?.images ??
         Number(Boolean(approvedPhoto(product.image_url)))));
-    const candidatesPerPage = 40;
+    const candidatesPerPage = 12;
     let catalogNext = Boolean(showNativeFirst);
-    let nextCatalogAfter: string | null | undefined = showNativeFirst ? "0:0" : discovery ? null : undefined;
+    let nextCatalogAfter: string | null | undefined = showNativeFirst ? "0:0" : discover ? null : undefined;
     let catalogPartial = false;
     const indexedMatches = new Set<string>();
     let verified: Awaited<ReturnType<typeof verifyCatalogOffers>> = [];
-    if (discover && !showNativeFirst) {
+    if (discover && catalogAfter !== null && !showNativeFirst) {
       try {
         const found = await discoverCatalog(review?.source_connection_id ?? connection.id, {
           term: query.keyword, categories: discovery?.categoryIds ?? [],
@@ -155,11 +135,9 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
         if (query.keyword) for (const product of candidates) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
         verified = await verifyCatalogOffers(credentials, candidates
           .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
-        if (discovery) {
-          for (const product of verified) indexedMatches.add(product.external_id);
-          const last = candidates.at(-1);
-          if (catalogNext && last) nextCatalogAfter = `${last.shop_id}:${last.item_id}`;
-        }
+        if (discovery) for (const product of verified) indexedMatches.add(product.external_id);
+        const last = candidates.at(-1);
+        if (catalogNext && last) nextCatalogAfter = `${last.shop_id}:${last.item_id}`;
       } catch (error) {
         if (catalogOnly) {
           general = await fetchShopeePage(credentials, query);
@@ -195,27 +173,13 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     const filtered = enriched.filter(row => (canShowOfficialOffers || matchesKnownPhotos(options.photoMode, row.content?.images ?? 0) &&
       (options.photoMode || !options.photos || row.content?.additional)) &&
       (!options.description || row.content?.description) && (!options.technical || row.content?.technical));
-    const eligibleIds = new Set(filtered.map(row => row.external_id));
-    const eligible = filtered.filter(row => eligibleIds.has(row.external_id)).map(row => ({
-      id: row.external_id,
-      ...row,
-      user_id: userId,
-      connection_id: connection.id,
-      platform_id: "shopee",
-      synced_at: syncedAt,
-      in_latest_sync: false,
-      content: row.content,
-      from_catalog: row.from_catalog,
+    const products = filtered.map(row => ({
+      ...row, id: row.external_id, user_id: userId, connection_id: connection.id,
+      platform_id: "shopee", synced_at: syncedAt, in_latest_sync: false,
     }));
-    const visualPage = paginateCatalog(eligible, {
-      providerPage: providerNext,
-      catalogAfter: nextCatalogAfter,
-      withheld: suppliedCursor?.withheld ?? [],
-    }, 40, Boolean(general?.hasNextPage || catalogNext));
-    const nextCursor = encodeCatalogCursor({ ...visualPage.cursor, providerPage: visualPage.cursor.providerPage });
-    return { products: visualPage.products, page: query.page, hasNextPage: visualPage.hasNextPage,
+    return { products, page: query.page, hasNextPage: Boolean(general?.hasNextPage || catalogNext),
       nextMatchIds: nextMatchIds ?? (discovery?.categoryIds.length ? [] : undefined),
-      catalogAfter: visualPage.cursor.catalogAfter ?? nextCatalogAfter, nextCursor,
+      catalogAfter: nextCatalogAfter,
       providerExhausted: discovery ? !general?.hasNextPage : undefined,
       searchFallback: generalUnavailable || Boolean(general?.searchFallback), catalogPartial, fetchedAt: syncedAt };
   })();
@@ -237,19 +201,23 @@ async function perform(action:string,userId:string,body:Record<string,unknown>, 
     }
     const key=await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     if (action === "open_product") {
-      const externalId = typeof body.externalId === "string" ? body.externalId :
-        typeof body.product === "object" && body.product && typeof (body.product as Record<string, unknown>).external_id === "string"
-          ? (body.product as Record<string, unknown>).external_id as string : "";
+      const externalId = typeof body.externalId === "string" ? body.externalId : "";
       const shopItem = /^(\d{1,20}):(\d{1,20})$/.exec(externalId);
       if (!shopItem) {
         throw new IntegrationError("invalid_product", "Produto inválido.", 400);
       }
+      if (!connection || !review && connection.status !== "connected" ||
+          review && connection.id !== review.review_connection_id) {
+        throw new IntegrationError("not_connected", "Conecte a Shopee antes de abrir o produto.", 409);
+      }
+      if (review) await consumeReviewQuota(userId, "browse");
       const credentials = review
         ? await credentialsFor(review.source_connection_id, review.source_user_id, key)
         : await credentialsFor(connection!.id, userId, key);
       const keyword = `https://shopee.com.br/product/${shopItem[1]}/${shopItem[2]}`;
       const official = await fetchShopeePage(credentials, { page: 1, keyword, sort: "sales" });
-      const product = official.products.find(row => row.external_id === externalId);
+      const product = official.products.find(row => row.external_id === externalId &&
+        (!row.offer_ends_at || Date.parse(row.offer_ends_at) > Date.now()));
       if (!product) throw new IntegrationError("product_not_found", "Produto não encontrado na oferta atual da Shopee.", 404);
       const targetConnection = review?.review_connection_id ?? connection!.id;
       const row = checked(await db.from("mv_products").upsert({
@@ -272,7 +240,6 @@ async function perform(action:string,userId:string,body:Record<string,unknown>, 
         discount_percent: product.discount_percent,
         offer_ends_at: product.offer_ends_at,
         synced_at: new Date().toISOString(),
-        in_latest_sync: false,
       }, { onConflict: "connection_id,external_id" }).select("id").single());
       if (!row) throw new IntegrationError("storage_error", "Não foi possível preparar o produto.", 500);
       return { id: row.id };

@@ -112,7 +112,7 @@ test("catalog UI exposes 40-item cursor pagination and browsing does not write m
   assert.match(ui, />Próxima</);
   const browse = backend.slice(backend.indexOf("async function browse("), backend.indexOf("async function perform("));
   assert.doesNotMatch(browse, /from\("mv_products"\).*upsert/s);
-  assert.match(backend, /candidatesPerPage\s*=\s*40/);
+  assert.match(backend, /candidatesPerPage\s*=\s*12/);
 });
 
 test("legacy synchronized rows are blocked even for a privileged writer", async () => {

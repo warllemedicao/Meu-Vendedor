@@ -57,6 +57,11 @@ export const schema = [
     PRIMARY KEY(connection_id,shop_id,item_id,generation,reference_id)
   ) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS catalog_detail_lookup ON catalog_detail_objects(connection_id,shop_id,item_id)`,
+  `CREATE TABLE IF NOT EXISTS catalog_detail_blocks (
+    key TEXT PRIMARY KEY, connection_id TEXT NOT NULL, bytes INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS catalog_detail_key ON catalog_detail_objects(key)`,
   `CREATE TABLE IF NOT EXISTS catalog_usage (
     month TEXT PRIMARY KEY, rows_read INTEGER NOT NULL DEFAULT 0, rows_written INTEGER NOT NULL DEFAULT 0,
     r2_class_a INTEGER NOT NULL DEFAULT 0, r2_class_b INTEGER NOT NULL DEFAULT 0

@@ -55,11 +55,12 @@ export function r2() {
       if (!stored.ok || await sha256(new Uint8Array(await stored.arrayBuffer())) !== digest) throw new Error("catalog_r2_integrity_failed");
       return digest;
     },
-    async load(key: string) {
+    async load(key: string, expectedDigest?: string) {
       const response = await request("GET", key);
       if (response.status === 404) return null;
       if (!response.ok) throw new Error("catalog_r2_read_failed");
       const bytes = new Uint8Array(await response.arrayBuffer());
+      if (expectedDigest && await sha256(bytes) !== expectedDigest) throw new Error("catalog_r2_integrity_failed");
       const payload = key.endsWith(".json.gz")
         ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer())
         : bytes;

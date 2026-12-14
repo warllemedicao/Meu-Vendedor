@@ -20,23 +20,18 @@ export async function handleShopeeCatalogCache(request: Request, env: { MV_SUPAB
     signal: AbortSignal.timeout(5000),
   });
   if (!auth.ok) return Response.json({ error: { code: "unauthorized", message: "Sua sessão expirou." } }, { status: 401 });
-  const user = await auth.json() as { id?: string };
+  const user = await auth.json() as { id?: string; app_metadata?: { purpose?: string } };
   if (!user.id) return Response.json({ error: { code: "unauthorized", message: "Sessão inválida." } }, { status: 401 });
-  const scope = JSON.stringify({
-    userId: user.id,
-    connectionId: typeof body.connectionId === "string" ? body.connectionId : null,
-    keyword: typeof body.keyword === "string" ? body.keyword.slice(0, 120) : "",
-    sort: body.sort,
-    category: body.category,
-    filters: { singlePhoto: body.singlePhoto, description: body.description, technical: body.technical },
-    cursor: body.cursor ?? null,
-    page: body.page ?? 1,
-  });
-  const syntheticUrl = `https://cache.local/shopee/catalog/${await sha256(scope)}`;
-  const cache = (caches as unknown as { default: Cache }).default;
-  const cached = await cache.match(new Request(syntheticUrl, { method: "GET" }));
-  if (cached) {
+  // Normalize field order while keeping every parameter forwarded to the provider.
+  const scope = JSON.stringify([user.id, token, Object.entries(body).sort(([a], [b]) => a.localeCompare(b))]);
+  const cacheKey = new Request(new URL(`/__shopee_cache/v2/${await sha256(scope)}`, request.url));
+  const cache = (caches as unknown as { default?: Cache }).default;
+  // A continuation belongs to a specific browse traversal. Never reuse it at the edge.
+  const cacheable = user.app_metadata?.purpose !== "shopee_product_review" && !body.cursor && (body.page === undefined || body.page === 1);
+  const cached = cacheable ? await cache?.match(cacheKey).catch(() => undefined) : undefined;
+  if (cached && Number(cached.headers.get("X-Shopee-Expires")) > Date.now()) {
     const response = new Response(cached.body, cached);
+    response.headers.delete("X-Shopee-Expires");
     response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Meu-Vendedor-Cache", "hit");
     return response;
@@ -59,9 +54,14 @@ export async function handleShopeeCatalogCache(request: Request, env: { MV_SUPAB
     status: upstream.status,
     headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store", "X-Meu-Vendedor-Cache": "miss" },
   });
-  await cache.put(new Request(syntheticUrl, { method: "GET" }), new Response(bytes, {
-    status: cloned.status,
-    headers: { "Content-Type": "application/json", "Cache-Control": "s-maxage=300, private" },
-  }));
+  const ttl = 15;
+  const payload = JSON.parse(new TextDecoder().decode(bytes));
+  if (cacheable && !payload.catalogPartial && !payload.searchFallback) {
+    await cache?.put(cacheKey, new Response(bytes, {
+      status: cloned.status,
+      headers: { "Content-Type": "application/json", "Cache-Control": `public, max-age=${ttl}`,
+        "X-Shopee-Expires": String(Date.now() + ttl * 1000) },
+    })).catch(() => {});
+  }
   return cloned;
 }

@@ -52,10 +52,9 @@ export function pageChanges(connection: string, cursor: Cursor, generation: stri
     if (writes.length) statements.push({
       sql: `INSERT INTO catalog_memberships(connection_id,reference_id,generation,shop_id,item_id,feed_day,content)
         SELECT ?1,?2,?3,json_extract(incoming.value,'$.shop_id'),json_extract(incoming.value,'$.item_id'),?4,
-        json_remove(CASE WHEN json_extract(incoming.value,'$.operation')='UPDATE' AND previous.id IS NOT NULL
+        CASE WHEN json_extract(incoming.value,'$.operation')='UPDATE' AND previous.id IS NOT NULL
           THEN json_patch(previous.content,json_extract(incoming.value,'$.content'))
-          ELSE json_extract(incoming.value,'$.content') END,
-          '$.description','$.originalDescription','$.attributes','$.models')
+          ELSE json_extract(incoming.value,'$.content') END
         FROM json_each(?5) incoming LEFT JOIN catalog_memberships previous ON previous.connection_id=?1
           AND previous.reference_id=?2 AND previous.generation=?3
           AND previous.shop_id=json_extract(incoming.value,'$.shop_id')
@@ -77,7 +76,8 @@ export function catalogWriter(connection: string) {
   async function capacity(projectedSql: number, projectedR2: number, writes: number, objects: number) {
     const { rows: [usage] } = await db.query<{ sql_bytes: number; r2_bytes: number; writes: number; class_a: number; class_b: number }>(`
       SELECT (SELECT page_count*page_size FROM pragma_page_count(),pragma_page_size()) AS sql_bytes,
-        (SELECT coalesce(sum(bytes),0) FROM catalog_objects) AS r2_bytes,
+        (SELECT coalesce(sum(bytes),0) FROM catalog_objects) +
+        (SELECT coalesce(sum(bytes),0) FROM catalog_detail_blocks) AS r2_bytes,
         coalesce(rows_written,0) AS writes, coalesce(r2_class_a,0) AS class_a, coalesce(r2_class_b,0) AS class_b
       FROM (SELECT 1) LEFT JOIN catalog_usage ON month=?`, [month()]);
     if (usage.sql_bytes > 3 * GB || usage.r2_bytes > 7 * GB) {
@@ -104,6 +104,15 @@ export function catalogWriter(connection: string) {
         await db.write(schema.map(sql => ({ sql })).filter(statement =>
           statement.sql.startsWith("CREATE TABLE IF NOT EXISTS catalog_detail_objects") ||
           statement.sql.startsWith("CREATE INDEX IF NOT EXISTS catalog_detail_lookup")));
+        const {rows: ledger}=await db.query<{name:string}>("SELECT name FROM sqlite_schema WHERE name='catalog_detail_blocks'");
+        if (!ledger.length) {
+          await db.write([
+            ...schema.filter(sql => sql.includes("CREATE TABLE IF NOT EXISTS catalog_detail_blocks") ||
+              sql.includes("CREATE INDEX IF NOT EXISTS catalog_detail_key")).map(sql => ({ sql })),
+            {sql:`INSERT OR IGNORE INTO catalog_detail_blocks(key,connection_id,bytes)
+              SELECT key,connection_id,max(bytes) FROM catalog_detail_objects GROUP BY key,connection_id`},
+          ]);
+        }
         const { rows: columns } = await db.query<{ name: string }>("PRAGMA table_info(catalog_detail_objects)");
         if (!columns.some(column => column.name === "block_offset")) {
           await db.write([{ sql: "ALTER TABLE catalog_detail_objects ADD COLUMN block_offset INTEGER NOT NULL DEFAULT 0" }]);
@@ -139,7 +148,7 @@ export function catalogWriter(connection: string) {
       }
       const base = `shopee/${connection}/${cursor.mode === "FULL" ? "full" : "delta"}/${cursor.datafeed_id}`;
       const raw = await gzipJson(page.raw);
-      const key = `${base}/${cursor.reference_id}/${cursor.next_offset}.json.gz`;
+      const key = `${base}/${cursor.reference_id}/${cursor.next_offset}-${page.digest}.json.gz`;
       const entry: Archive = { key, bytes: raw.length, digest: page.digest, accepted: page.rows.length, rejected: page.rejected, page_offset: cursor.next_offset };
       let manifest;
       if (page.done) {
@@ -158,7 +167,7 @@ export function catalogWriter(connection: string) {
       if (normalizedBytes > 4_000_000 || raw.length > 6_000_000) throw new Error("catalog_page_too_large");
       const detailItems: {offset:number;row:FeedRow;detail:Record<string,unknown>}[] = [];
       for (const row of page.rows) {
-        if (row.operation === "DELETE") continue;
+        if (row.operation !== "FULL") continue;
         const detail = {
           description: row.content.description,
           originalDescription: row.content.originalDescription,
@@ -168,19 +177,18 @@ export function catalogWriter(connection: string) {
         if (!detail.description && !detail.originalDescription && !detail.attributes?.length && !detail.models?.length) continue;
         detailItems.push({ offset: detailItems.length, row, detail });
       }
-      const detailKey = `shopee/${connection}/details/${generation}/${cursor.reference_id}/${cursor.next_offset}.json.gz`;
-      const detailBytes = detailItems.length ? (await gzipJson({ schemaVersion: 1, items: detailItems.map(item => ({
+      const detailPayload = detailItems.length ? await gzipJson({ schemaVersion: 1, items: detailItems.map(item => ({
         offset: item.offset, shop_id: item.row.shop_id, item_id: item.row.item_id, detail: item.detail,
-      })) })).length : 0;
+      })) }) : null;
+      const detailDigest = detailPayload ? await sha256(detailPayload) : "";
+      const detailKey = `shopee/${connection}/details/${generation}/${cursor.reference_id}/${cursor.next_offset}-${detailDigest}.json.gz`;
+      const detailBytes = detailPayload?.length ?? 0;
       await capacity(normalizedBytes * 4 + page.rows.length * 2048, raw.length + detailBytes + (manifest?.bytes.length ?? 0),
-        page.rows.length * 14 + detailItems.length * 2 + 8, manifest ? 2 : 1);
-
-      let detailDigest = "";
-      if (detailItems.length) {
-        const detailPayload = await gzipJson({ schemaVersion: 1, items: detailItems.map(item => ({
-          offset: item.offset, shop_id: item.row.shop_id, item_id: item.row.item_id, detail: item.detail,
-        })) });
-        detailDigest = await archive.store(detailKey, detailPayload);
+        page.rows.length * 14 + detailItems.length * 2 + 8, 1 + Number(Boolean(manifest)) + Number(Boolean(detailPayload)));
+      if (detailPayload) {
+        await db.write([{sql:"INSERT OR IGNORE INTO catalog_detail_blocks(key,connection_id,bytes) VALUES(?,?,?)",
+          args:[detailKey,connection,detailBytes]}]);
+        await archive.store(detailKey, detailPayload);
       }
       await archive.store(key, raw);
       if (manifest) await archive.store(manifest.key, manifest.bytes);
@@ -192,6 +200,16 @@ export function catalogWriter(connection: string) {
             ?,?,?,?,?,?,?)`,
         args: [key, ...ids, cursor.next_offset, ...ids, entry.page_offset, entry.bytes, entry.digest, entry.accepted, entry.rejected],
       }, ...pageChanges(connection, cursor, generation, page.rows)];
+      if (cursor.mode === "DELTA") {
+        const replacements = page.rows.filter(row => row.operation === "NEW" || row.operation === "DELETE");
+        if (replacements.length) statements.splice(1, 0, {
+          sql: `DELETE FROM catalog_detail_objects AS d WHERE connection_id=? AND reference_id=? AND generation=?
+            AND (shop_id,item_id) IN (SELECT json_extract(value,'$.shop_id'),json_extract(value,'$.item_id') FROM json_each(?))
+            AND EXISTS (SELECT 1 FROM catalog_memberships m WHERE m.connection_id=d.connection_id AND m.reference_id=d.reference_id
+              AND m.generation=d.generation AND m.shop_id=d.shop_id AND m.item_id=d.item_id AND m.feed_day<=?)`,
+          args: [connection,cursor.reference_id,generation,JSON.stringify(replacements),cursor.feed_day],
+        });
+      }
       for (const detail of detailItems) statements.push({
         sql: `INSERT INTO catalog_detail_objects(connection_id,shop_id,item_id,generation,reference_id,key,bytes,digest,block_offset)
           VALUES(?,?,?,?,?,?,?,?,?)
@@ -227,6 +245,13 @@ export function catalogWriter(connection: string) {
       for (const row of expired) {
         await archive.remove(row.key);
         await db.write([{ sql: "DELETE FROM catalog_objects WHERE key=?", args: [row.key] }]);
+      }
+      const {rows: expiredBlocks}=await db.query<{key:string}>(`SELECT b.key FROM catalog_detail_blocks b
+        WHERE b.connection_id=? AND b.created_at<datetime('now','-30 days')
+          AND NOT EXISTS (SELECT 1 FROM catalog_detail_objects d WHERE d.key=b.key) LIMIT 20`,[connection]);
+      for(const block of expiredBlocks){
+        await archive.remove(block.key);
+        await db.write([{sql:"DELETE FROM catalog_detail_blocks WHERE key=?",args:[block.key]}]);
       }
       // Rows for a generation are retired only after another validated snapshot is active.
       await db.write([{
