@@ -88,6 +88,17 @@ test("catalog migration compacts descriptions and technical fields independently
   assert.equal(compact._technical, true);
   assert.equal(compact.title, "Produto");
   assert.equal(compact.photos.length, 1);
+  const legacyBytes = Buffer.byteLength(JSON.stringify({
+    title: "Produto",
+    description: "Descrição completa",
+    originalDescription: "JSON bruto",
+    attributes: [{ id: "1", value: "A" }],
+    models: [{ id: "9", name: "Variação" }],
+    photos: [{ url: "https://example.com/a.jpg" }],
+    categories: [{ id: "100" }],
+  }));
+  const cardBytes = Buffer.byteLength(JSON.stringify(compact));
+  assert.ok(cardBytes < legacyBytes);
 });
 
 test("catalog UI exposes 40-item cursor pagination and browsing does not write mv_products", () => {

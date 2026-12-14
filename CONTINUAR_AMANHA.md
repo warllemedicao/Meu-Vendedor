@@ -1193,3 +1193,10 @@ A interface responde à rolagem consumindo primeiro o catálogo salvo. A extens�
 - Branch `fix/mercado-livre-pc-prefetch-20261203`; commit de código `a94b36bc8ec1b3d4032ca725d355e10814f030e4`.
 - Escopo: somente MercadoLivreWorkspace, reserva de 48 cards no desktop, até quatro tentativas por avanço visual, preservação da ordem e atualização de dados por ID. Sem mudanças no Modal, extensão instalada, links, Shopee, Histórias, Edge Function ou schema.
 - Reutiliza paginação assinada e persistência existente; SQL possui upsert por conexão e source_id. Produção e testes reais ainda não validados; não publicar sem regressão aprovada. Próximo passo: validar rolagem, persistência, preços, sessão e links no PC.
+
+## 2026-12-14 — Otimização completa do catálogo Shopee
+- Branch `feat/shopee-catalog-optimize`: commits separados por navegação, desempenho e armazenamento.
+- Navegação mudou para páginas de até 40 produtos com Anterior/Próxima e cursor do catálogo; removida a janela artificial e a escrita indiscriminada em `mv_products` durante a navegação.
+- Cache isolado por usuário/conexão/parâmetros permaneceu privado e com TTL curto; prefetch limitado a duas páginas subsequentes e índices adicionais foram preparados no Turso.
+- Descrições, atributos e variações foram separados em objetos compactados no R2; a migração e o rollback são lotados, idempotentes e não foram executados em produção.
+- Build e typechecks passaram; 20 testes Shopee direcionados passaram. O suite completo terminou por limite de memória do ambiente (exit 137). Não houve merge, deploy ou alteração de bancos/credenciais reais.
