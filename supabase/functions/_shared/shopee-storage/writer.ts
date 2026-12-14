@@ -73,7 +73,7 @@ export function catalogWriter(connection: string) {
   const archive = r2();
   const month = () => new Date().toISOString().slice(0, 7);
 
-  async function capacity(projectedSql: number, projectedR2: number, writes: number, objects: number) {
+  async function capacity(projectedSql: number, projectedR2: number, writes: number, objects: number, reads = objects) {
     const { rows: [usage] } = await db.query<{ sql_bytes: number; r2_bytes: number; writes: number; class_a: number; class_b: number }>(`
       SELECT (SELECT page_count*page_size FROM pragma_page_count(),pragma_page_size()) AS sql_bytes,
         (SELECT coalesce(sum(bytes),0) FROM catalog_objects) +
@@ -84,19 +84,22 @@ export function catalogWriter(connection: string) {
       console.warn(JSON.stringify({ event: "shopee_catalog_capacity_alert", bytesTurso: usage.sql_bytes, bytesR2: usage.r2_bytes }));
     }
     if (usage.sql_bytes + projectedSql > 4 * GB || usage.r2_bytes + projectedR2 > 8 * GB ||
-        usage.writes + writes > rowBudget || usage.class_a + objects > classABudget || usage.class_b + objects > classBBudget) {
+        usage.writes + writes > rowBudget || usage.class_a + objects > classABudget || usage.class_b + reads > classBBudget) {
       throw new Error("catalog_capacity_limit");
     }
     // Budget attempted operations before I/O so retries cannot bypass the ceiling.
     await db.write([{
       sql: `INSERT INTO catalog_usage(month,rows_written,r2_class_a,r2_class_b) VALUES(?,?,?,?)
-        ON CONFLICT(month) DO UPDATE SET rows_written=rows_written+excluded.rows_written,
-          r2_class_a=r2_class_a+excluded.r2_class_a,r2_class_b=r2_class_b+excluded.r2_class_b`,
-      args: [month(), writes, objects, objects],
+        ON CONFLICT(month) DO UPDATE SET
+          rows_written=CASE WHEN rows_written+excluded.rows_written<=? THEN rows_written+excluded.rows_written END,
+          r2_class_a=CASE WHEN r2_class_a+excluded.r2_class_a<=? THEN r2_class_a+excluded.r2_class_a END,
+          r2_class_b=CASE WHEN r2_class_b+excluded.r2_class_b<=? THEN r2_class_b+excluded.r2_class_b END`,
+      args: [month(), writes, objects, reads, rowBudget, classABudget, classBBudget],
     }]);
   }
 
   return {
+    reserveCapacity: capacity,
     async initialize() {
       const { rows } = await db.query<{ name: string }>("SELECT name FROM sqlite_schema WHERE name='catalog_usage'");
       if (!rows.length) await db.write(schema.map(sql => ({ sql })));
@@ -246,6 +249,11 @@ export function catalogWriter(connection: string) {
         await archive.remove(row.key);
         await db.write([{ sql: "DELETE FROM catalog_objects WHERE key=?", args: [row.key] }]);
       }
+      await db.write([{sql:`DELETE FROM catalog_detail_objects AS d WHERE (connection_id,shop_id,item_id,generation,reference_id) IN (
+        SELECT d.connection_id,d.shop_id,d.item_id,d.generation,d.reference_id FROM catalog_detail_objects d
+        WHERE d.connection_id=? AND NOT EXISTS (
+          SELECT 1 FROM catalog_memberships m WHERE m.connection_id=d.connection_id AND m.shop_id=d.shop_id
+            AND m.item_id=d.item_id AND m.generation=d.generation AND m.reference_id=d.reference_id) LIMIT 200)`,args:[connection]}]);
       const {rows: expiredBlocks}=await db.query<{key:string}>(`SELECT b.key FROM catalog_detail_blocks b
         WHERE b.connection_id=? AND b.created_at<datetime('now','-30 days')
           AND NOT EXISTS (SELECT 1 FROM catalog_detail_objects d WHERE d.key=b.key) LIMIT 20`,[connection]);

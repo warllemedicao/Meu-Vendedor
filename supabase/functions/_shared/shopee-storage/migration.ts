@@ -1,6 +1,6 @@
 import { gzipJson, r2, sha256 } from "./r2.ts";
 import { turso, type Statement } from "./turso.ts";
-import { compactCatalogContent } from "./writer.ts";
+import { catalogWriter, compactCatalogContent } from "./writer.ts";
 import { schema } from "./schema.ts";
 
 type Membership = {
@@ -69,10 +69,7 @@ export async function migrateCatalogDetails(limit = 200) {
       const bytes = await gzipJson({ schemaVersion: 1, items });
       const digest = await sha256(bytes);
       const key = `shopee/${connection}/details/${generation}/${reference}/migration-${digest}.json.gz`;
-      await db.write([{sql:`INSERT INTO catalog_usage(month,r2_class_a,r2_class_b) VALUES(?,1,1)
-        ON CONFLICT(month) DO UPDATE SET
-          r2_class_a=CASE WHEN r2_class_a<800000 THEN r2_class_a+1 END,
-          r2_class_b=CASE WHEN r2_class_b<8000000 THEN r2_class_b+1 END`,args:[new Date().toISOString().slice(0,7)]}]);
+      await catalogWriter(connection).reserveCapacity(0,bytes.length,group.length*14,1);
       await db.write([{sql:"INSERT OR IGNORE INTO catalog_detail_blocks(key,connection_id,bytes) VALUES(?,?,?)",
         args:[key,connection,bytes.length]}]);
       // store verifies the complete compressed object before the SQL switch.
@@ -112,16 +109,25 @@ export async function rollbackCatalogDetails(limit = 200) {
     [limit],
   );
   let restored = 0;
+  type Block = { items?: Array<{ offset:number;shop_id:string;item_id:string;detail:Record<string,unknown> }> } | null;
+  const blocks=new Map<string,Block>();
   for (const row of rows) {
-    const block = await archive.load(row.key,row.digest) as { items?: Array<{ offset:number;shop_id:string;item_id:string;detail:Record<string,unknown> }> } | null;
+    const writer=catalogWriter(row.connection_id);
+    if(!blocks.has(row.key)){
+      await writer.reserveCapacity(0,0,1,0,1);
+      blocks.set(row.key,await archive.load(row.key,row.digest) as Block);
+    }
+    const block=blocks.get(row.key);
     const detail = block?.items?.find(item => item.offset === row.block_offset && item.shop_id === row.shop_id && item.item_id === row.item_id)?.detail;
     if (!detail) continue;
     const compact = JSON.parse(row.content) as Record<string, unknown>;
     const restoredContent = { ...detail, ...compact };
     delete restoredContent._description;
     delete restoredContent._technical;
+    const payload=JSON.stringify(restoredContent);
+    await writer.reserveCapacity(new TextEncoder().encode(payload).length*3,0,14,0);
     const result=await db.write([{ sql:"UPDATE catalog_memberships SET content=? WHERE id=? AND content=?",
-      args:[JSON.stringify(restoredContent),row.id,row.content] }]);
+      args:[payload,row.id,row.content] }]);
     restored += result[0]?.affected_row_count??0;
   }
   return { restored };
