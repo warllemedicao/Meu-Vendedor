@@ -12,7 +12,7 @@ export type ProductGallery = {
     advertisingDescription?: string; conflictingVoltage?: boolean; advertisingSpecifications?: string[];
   };
   source?: string;
-  catalogStatus?: "available" | "syncing" | "absent";
+  catalogStatus?: "available" | "syncing" | "absent" | "unavailable";
   incomplete?: boolean;
 };
 

@@ -6,7 +6,7 @@ export interface GalleryDependencies {
   findProduct(userId: string, productId: string): Promise<GalleryProduct | null>;
   store(path: string, bytes: Uint8Array, mime: string, tryUploadFirst?: boolean): Promise<void>;
   fetcher?: typeof fetch;
-  affiliateContent?(userId: string, productId: string, product: GalleryProduct): Promise<ReturnType<typeof mergeFeedContent> & { catalogStatus?: "available" | "syncing" | "absent" }>;
+  affiliateContent?(userId: string, productId: string, product: GalleryProduct): Promise<ReturnType<typeof mergeFeedContent> & { catalogStatus?: "available" | "syncing" | "absent" | "unavailable" }>;
 }
 const verifiedTtl = 10 * 60_000;
 const maxVerified = 512;

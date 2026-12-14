@@ -47,7 +47,7 @@ test('switches between multiple photos by default and exactly one known photo', 
 });
 
 test('searches complementary feeds with AND filters, verifies RPC privileges, and respects ownership', async () => {
-  const db=await createVideoDatabase();
+  const db=await createVideoDatabase({ before: "20261214151400_shopee_external_catalog.sql" });
   const owner='11111111-1111-4111-8111-111111111111';
   const stranger='11111111-1111-4111-8111-111111111112';
   const connection='22222222-2222-4222-8222-222222222222';

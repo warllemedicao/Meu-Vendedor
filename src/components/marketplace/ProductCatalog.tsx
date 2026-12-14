@@ -38,7 +38,9 @@ const categories = [
   ["esportes", "Esportes", Dumbbell],
   ["pets", "Pets", PawPrint],
 ] satisfies [ShopeeCategory, string, typeof Shirt][];
-const shopeeBatchSize = 24;
+const shopeeBatchSize = 100;
+const shopeeInitialCards = 24;
+const shopeeAutomaticPages = 12;
 const shopeePageDelay = 400;
 type DiscoveryContinuation = { nextMatchIds?: number[]; catalogAfter?: string | null; providerExhausted?: boolean };
 const pendingPages = new Map<string, Promise<Awaited<ReturnType<typeof marketplaceAction>>>>();
@@ -53,7 +55,7 @@ function browsePage(userId: string, connectionId: string, keyword: string, sort:
 function UserProducts({userId,connectionId,discovery,view,shopeeStyle,promotional}:{userId:string;connectionId:string;discovery:boolean;view:View;shopeeStyle:boolean;promotional:boolean}) {
   const showCategories = shopeeStyle && view === "products";
   const showRecommendedSort = showCategories && !promotional;
-  const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState(showRecommendedSort ? "recommended" : "sales");
+  const [keyword,setKeyword]=useState(""); const [query,setQuery]=useState(""); const [sort,setSort]=useState("sales");
   const [filters,setFilters]=useState(noFilters);
   const [category, setCategory] = useState<ShopeeCategory>("todos");
   const [onlyDiscounts,setOnlyDiscounts]=useState(false);
@@ -88,6 +90,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   const previousPageIds = useRef("");
   const [continuation, setContinuation] = useState<DiscoveryContinuation>();
   const [batchTarget, setBatchTarget] = useState(shopeeBatchSize);
+  const [automaticUntil, setAutomaticUntil] = useState(shopeeAutomaticPages);
   const maxPagesInView = 6;
   const atWindowEnd = !category && shopeeStyle && page - firstPage + 1 >= maxPagesInView;
   const pageKey = (rows: MarketplaceProduct[]) => rows.map(row => row.external_id).sort().join(",");
@@ -150,13 +153,14 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
       if (sort === "price") return (left.price_min ?? left.price_max ?? Infinity) - (right.price_min ?? right.price_max ?? Infinity);
       if (sort === "commission") return (right.commission_rate ?? -1) - (left.commission_rate ?? -1);
       const a = BigInt(left.sales ?? "0"), b = BigInt(right.sales ?? "0");
-      return a === b ? 0 : a > b ? -1 : 1;
+      return a === b ? left.external_id.localeCompare(right.external_id) : a > b ? -1 : 1;
     });
   }
   const visible = view === "top10" ? filtered.slice(0,10) : category && !favoritesOnly ? filtered.slice(0, batchTarget) : filtered;
   const hasBuffered = category && !favoritesOnly && filtered.length > visible.length;
-  const fillingBatch = Boolean(category && hasNext && visible.length < batchTarget);
+  const fillingBatch = Boolean(category && hasNext && page < automaticUntil && visible.length < batchTarget);
   function requestMore() {
+    if (category) setAutomaticUntil(page + shopeeAutomaticPages);
     if (category && visible.length >= batchTarget) {
       setBatchTarget(target => target + shopeeBatchSize);
       return;
@@ -166,12 +170,12 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   useEffect(() => {
     if (!fillingBatch || loading || error || selected) return;
     // Continue through sparse pages with one request in flight and a delay between pages.
-    const timer = window.setTimeout(() => void more(), shopeePageDelay);
+    const timer = window.setTimeout(() => void more(), visible.length < shopeeInitialCards ? 60 : shopeePageDelay);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fillingBatch, page, loading, error, selected]);
   useEffect(() => {
-    if ((shopeeStyle && selected) || !sentinel.current || loading || error ||
+    if (category && page >= automaticUntil || (shopeeStyle && selected) || !sentinel.current || loading || error ||
       (!hasNext && !hasBuffered) || fillingBatch || view === "top10" || atWindowEnd ||
       (!category && searchFallback && fallbackScans >= 3)) return;
     const observer = new IntersectionObserver(entries => {
@@ -181,13 +185,13 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, loading, error, hasNext, hasBuffered, fillingBatch, batchTarget, view, searchFallback,
-    atWindowEnd, fallbackScans, selected, shopeeStyle, category]);
+    atWindowEnd, fallbackScans, selected, shopeeStyle, category, automaticUntil]);
   return <div className="space-y-5">
     {view==="dashboard"&&<section aria-label="Resumo do catálogo" className="grid gap-3 sm:grid-cols-3">{[["Produtos carregados",products.length],["Com desconto informado",products.filter(p=>Number(p.discount_percent)>0).length],["Páginas consultadas",page]].map(([label,value])=><div key={label} className="rounded-xl border border-border bg-surface p-4"><p className="text-sm text-muted">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}</section>}
     {(view==="trends"||view==="top10")&&<p className="text-sm text-muted">{view==="top10"?"Até dez produtos dos resultados carregados, conforme a ordenação escolhida.":"Explore o volume de vendas informado. Ainda não há medição de crescimento ao longo do tempo."}</p>}
     {!shopeeStyle && <p className="text-xs text-muted">Consulta automática à Shopee: {displayDate(updated)} · {products.length} produtos carregados. Preço, comissão e elegibilidade são confirmados pela plataforma.</p>}
     {shopeeStyle && !category && !favoritesOnly && Object.values(filters).some(Boolean) && <p className="text-xs text-muted">Resultados do catálogo complementar, com ofertas confirmadas na Shopee a cada página.</p>}
-    {catalogPartial && <p role="status" className="text-sm text-muted">Parte dos dados do catálogo complementar está temporariamente indisponível.</p>}
+    {catalogPartial && <p role="status" className="text-sm text-muted">O catálogo complementar está temporariamente indisponível. As ofertas oficiais podem aparecer com a foto de capa.</p>}
     {searchFallback&&<p role="status" className="rounded-lg border border-border bg-accent-soft p-3 text-sm">Resultados parciais para “{keyword}”.</p>}
     {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(page)void more();else{setLoading(true);setRevision(x=>x+1);}}} className="underline">Tentar novamente</button></div>}
     {selected&&<ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle={shopeeStyle} onClose={()=>{setSelected(null);if(favoritesOnly)setRevision(v=>v+1);}}/>}
@@ -200,6 +204,8 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     </li>)}</ul></>}
     {loading&&<p role="status">{page?"Carregando mais produtos da Shopee…":"Atualizando produtos da Shopee…"}</p>}
     {!loading&&!error&&!visible.length&&<p className="rounded-xl border border-dashed border-border p-5 text-sm text-muted">{onlyDiscounts?"Nenhum desconto informado nas páginas carregadas. Continue para consultar mais produtos.":searchFallback?"Nenhum produto com esse nome nas páginas carregadas. Continue carregando ou tente outra busca.":category && hasNext?"Nenhum produto com os filtros escolhidos nas páginas carregadas.":"A Shopee não retornou produtos para esta busca. Tente outro nome de produto."}</p>}
+    {category && hasNext && page >= automaticUntil && visible.length < batchTarget && !loading && !error &&
+      <p role="status" className="text-xs text-muted">Resultados parciais. Carregue mais para continuar desta página.</p>}
     {(hasNext||hasBuffered)&&view!=="top10"&&<div ref={sentinel} className="py-3 text-center"><button type="button" disabled={loading} onClick={requestMore} className="rounded-lg border border-border px-4 py-2 text-sm text-primary disabled:opacity-50">{loading?"Carregando…":"Carregar mais produtos"}</button></div>}
     {firstPage > 1 && <button type="button" disabled={loading} className="text-sm underline" onClick={() => changeWindow(Math.max(1, firstPage - maxPagesInView))}>Voltar aos produtos anteriores</button>}
     {!shopeeStyle&&!hasNext&&page>0&&!loading&&!error&&<p className="text-xs text-muted">Fim dos resultados que a API disponibilizou para esta busca. Pesquise outro produto para explorar outras ofertas.</p>}
@@ -250,6 +256,7 @@ function ProductDetails({product,onClose,discovery,shopeeStyle}:{product:Marketp
           {gallery === null ? <p>Carregando informações complementares…</p> :
             gallery.incomplete ? <p>Algumas informações ou imagens estão temporariamente indisponíveis. <button type="button" className="underline" onClick={()=>{setGallery(null);setAttempt(value=>value+1);}}>Tentar novamente</button></p> :
             gallery.catalogStatus === "syncing" ? <p>Catálogo complementar em sincronização. A oferta já está disponível.</p> :
+            gallery.catalogStatus === "unavailable" ? <p>O catálogo complementar está temporariamente indisponível.</p> :
             gallery.catalogStatus === "absent" ? <p>Anúncio sem correspondência no catálogo complementar.</p> :
             gallery.photos.length <= 1 ? <p>{product.image_url || gallery.photos.length ? "Somente uma imagem disponível." : "Imagem indisponível."}</p> :
             <p>{gallery.photos.length} imagens verificadas.</p>}
