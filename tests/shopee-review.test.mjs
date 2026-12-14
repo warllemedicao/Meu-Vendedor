@@ -301,6 +301,7 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     assert.equal(link.status, 200);
     assert.equal((await link.json()).url, "https://s.shopee.com.br/fixture");
     assert.deepEqual(budget, ["offers", "browse", "browse", "browse", "link"]);
+    assert.equal(providerCalls.length, 5);
   } finally {
     routed?.deregister();
     delete globalThis[clientKey];

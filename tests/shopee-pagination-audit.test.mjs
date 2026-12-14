@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decodeCatalogCursor, encodeCatalogCursor, paginateCatalog } from "../supabase/functions/marketplace/_shared/catalog-pagination.ts";
+import { appendUniqueCatalogRows, decodeCatalogCursor, encodeCatalogCursor, paginateCatalog, takeCatalogWindow } from "../supabase/functions/marketplace/_shared/catalog-pagination.ts";
 
 test("visual cursor preserves excess, deduplicates 1000 products, and supports reverse navigation", () => {
   const source = Array.from({ length: 1000 }, (_, index) => ({
@@ -35,4 +35,17 @@ test("pagination keeps sparse and duplicate overflow for the next page", () => {
   const second = paginateCatalog([], first.cursor, 40, false);
   assert.equal(second.products.length, 6);
   assert.equal(new Set(second.products.map(row => row.external_id)).size, 6);
+});
+
+test("live buffer keeps overflow, rejects cross-page duplicates and keeps payloads out of cursors", () => {
+  const buffer=[],seen=new Set();
+  const products=Array.from({length:81},(_,i)=>({external_id:`1:${i+1}`,title:"Descrição não enviada no cursor ".repeat(200)}));
+  appendUniqueCatalogRows(buffer,seen,products.slice(0,53));
+  const first=takeCatalogWindow(buffer,40);
+  appendUniqueCatalogRows(buffer,seen,products.slice(25));
+  const second=takeCatalogWindow(buffer,40);
+  assert.equal(first.length,40);assert.equal(second.length,40);
+  assert.equal(buffer.length,1);
+  assert.equal(new Set([...first,...second,...buffer].map(row=>row.external_id)).size,81);
+  assert.ok(encodeCatalogCursor({providerPage:5,catalogAfter:"1:80",withheld:products}).length<128);
 });

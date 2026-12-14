@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { CarFront, Dumbbell, Grid2X2, House, Laptop, PawPrint, Shirt, Sparkles } from "lucide-react";
+import { appendUniqueCatalogRows, takeCatalogWindow } from "../../../supabase/functions/marketplace/_shared/catalog-pagination";
 import type { ShopeeCategory } from "../../../supabase/functions/marketplace/_shared/shopee-categories";
 import { getSupabase } from "@/lib/supabase/client";
 import { useAuth } from "@/components/auth/AuthProvider";
@@ -85,6 +86,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   const [selected,setSelected]=useState<MarketplaceProduct|null>(null);
   const [revision,setRevision]=useState(0);
   const [opening,setOpening]=useState(false);
+  const [openError,setOpenError]=useState("");
   const openingLock=useRef(false);
   const active=useRef(true);
   const lock=useRef(false);
@@ -112,20 +114,16 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
         if (!Array.isArray(data.products) || typeof data.hasNextPage !== "boolean") {
           throw new Error("A Shopee não retornou uma lista válida.");
         }
-        for (const product of data.products) {
-          if (cursor.seen.has(product.external_id)) continue;
-          cursor.seen.add(product.external_id);
-          if (onlyDiscounts && !(Number(product.discount_percent) > 0 &&
-              (!product.offer_ends_at || Date.parse(product.offer_ends_at) > Date.parse(data.fetchedAt ?? "")))) continue;
-          cursor.buffered.push(product);
-        }
+        appendUniqueCatalogRows(cursor.buffered,cursor.seen,data.products,product=>!onlyDiscounts ||
+          (Number(product.discount_percent)>0 && (!product.offer_ends_at ||
+            Date.parse(product.offer_ends_at)>Date.parse(data.fetchedAt??""))));
         cursor.metadata = { fetchedAt: data.fetchedAt, catalogPartial: data.catalogPartial,
           searchFallback: cursor.metadata.searchFallback || data.searchFallback };
         cursor.exhausted = !data.hasNextPage;
         cursor.continuation = { nextMatchIds: data.nextMatchIds, catalogAfter: data.catalogAfter, providerExhausted: data.providerExhausted };
         cursor.sourcePage++;
       }
-      cursor.pages.push({ ...cursor.metadata, products: cursor.buffered.splice(0, shopeePageSize) });
+      cursor.pages.push({ ...cursor.metadata, products: takeCatalogWindow(cursor.buffered,shopeePageSize) });
     })().finally(() => { cursor.pending = null; });
     await cursor.pending;
   }
@@ -189,13 +187,13 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
   async function openProduct(product: MarketplaceProduct) {
     if (openingLock.current) return;
     if (favoritesOnly) { setSelected(product); return; }
-    openingLock.current=true;setOpening(true);setError("");
+    openingLock.current=true;setOpening(true);setOpenError("");
     try {
       const result=await marketplaceAction("open_product",{externalId:product.external_id});
       if (!result.id) throw new Error("Não foi possível preparar o produto.");
       if(active.current)setSelected({...product,id:result.id});
     } catch(failure) {
-      if(active.current)setError(failure instanceof Error?failure.message:"Não foi possível abrir a ficha.");
+      if(active.current)setOpenError(failure instanceof Error?failure.message:"Não foi possível abrir a ficha.");
     } finally {openingLock.current=false;if(active.current)setOpening(false);}
   }
   const filtered=[...products];
@@ -216,6 +214,7 @@ function ShopeeResults({userId,connectionId,keyword,sort,filters,discovery,onlyD
     {catalogPartial && <p role="status" className="text-sm text-muted">O catálogo complementar está temporariamente indisponível. As ofertas oficiais podem aparecer com a foto de capa.</p>}
     {searchFallback&&<p role="status" className="rounded-lg border border-border bg-accent-soft p-3 text-sm">Resultados parciais para “{keyword}”.</p>}
     {error&&<div role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-danger">{error} <button type="button" onClick={()=>{if(favoritesOnly)setRevision(x=>x+1);else void showPage(page+1);}} className="underline">Tentar novamente</button></div>}
+    {openError&&<p role="alert" className="text-sm text-danger">{openError}</p>}
     {selected&&<ProductDetails key={selected.id} product={selected} discovery={discovery} shopeeStyle={shopeeStyle} onClose={()=>{setSelected(null);if(favoritesOnly)setRevision(v=>v+1);}}/>}
     {visible.length>0&&<>{!shopeeStyle && <p className="text-xs text-muted">{visible.length} produtos exibidos · Shopee</p>}<ul className={shopeeStyle ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5" : "grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>{visible.map(product=><li key={product.id} className={`overflow-hidden rounded-lg border bg-surface ${shopeeStyle ? "border-[#EE4D2D]/40 hover:border-[#EE4D2D]" : "border-border"}`}>
       <div className={shopeeStyle ? "flex aspect-square items-center justify-center bg-white p-1" : "flex h-44 items-center justify-center bg-white p-3"}>{product.image_url?<Image unoptimized loading="lazy" src={product.image_url} alt={product.title} width={240} height={160} className="h-full w-full object-contain"/>:<span className="text-sm text-slate-500">Imagem não fornecida</span>}</div>

@@ -29,24 +29,32 @@ export function decodeCatalogCursor(value: unknown): PaginatedCursor | null {
   }
 }
 
+export function appendUniqueCatalogRows<T extends { external_id: string }>(
+  buffer: T[], seen: Set<string>, rows: readonly T[], eligible: (row: T) => boolean = () => true,
+) {
+  for (const row of rows) {
+    if (!eligible(row) || seen.has(row.external_id)) continue;
+    seen.add(row.external_id);
+    buffer.push(row);
+  }
+}
+
+export function takeCatalogWindow<T>(buffer: T[], pageSize: number) {
+  return buffer.splice(0, pageSize);
+}
+
 export function paginateCatalog<T extends { external_id: string }>(
   source: readonly T[],
   cursor: PaginatedCursor,
   pageSize = 40,
   providerHasMore = false,
 ) {
-  const withheld = new Map(cursor.withheld.map(row => [row.external_id, row as unknown as T]));
   const seen = new Set<string>();
   const products: T[] = [];
-  for (const row of cursor.withheld) {
-    const preserved = withheld.get(row.external_id);
-    if (preserved && !seen.has(row.external_id)) { products.push(preserved); seen.add(row.external_id); }
-  }
-  for (const row of source) {
-    if (!seen.has(row.external_id)) { seen.add(row.external_id); products.push(row); }
-  }
-  const page = products.slice(0, pageSize);
-  const remaining = products.slice(pageSize).map(row => ({ ...row })) as Array<Record<string, unknown> & { external_id: string }>;
+  appendUniqueCatalogRows(products, seen, cursor.withheld as unknown as T[]);
+  appendUniqueCatalogRows(products, seen, source);
+  const page = takeCatalogWindow(products, pageSize);
+  const remaining = products.map(row => ({ ...row })) as Array<Record<string, unknown> & { external_id: string }>;
   return {
     products: page,
     cursor: { ...cursor, withheld: remaining },

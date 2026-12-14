@@ -35,6 +35,11 @@ test("Cloudflare cache key isolates accounts and reuses only a short-lived first
     assert.equal((await handleShopeeCatalogCache(make("account-a",{fallback:true}), env)).headers.get("X-Meu-Vendedor-Cache"), "miss");
     assert.equal((await handleShopeeCatalogCache(make("account-a",{page:2}), env)).headers.get("X-Meu-Vendedor-Cache"), "miss");
     assert.equal((await handleShopeeCatalogCache(make("account-a",{page:2}), env)).headers.get("X-Meu-Vendedor-Cache"), "miss");
+    const firstEntry=entries.values().next().value;
+    const expired=new Response(firstEntry.cached.clone().body,firstEntry.cached);
+    expired.headers.set("X-Shopee-Expires","0");
+    firstEntry.cached=expired;
+    assert.equal((await handleShopeeCatalogCache(make("account-a"), env)).headers.get("X-Meu-Vendedor-Cache"), "miss");
   } finally {
     globalThis.fetch = priorFetch;
     delete globalThis.caches;
