@@ -36,13 +36,21 @@ async function catalogQuery<T>(sql: string, args: (number | string)[], fallbackR
   return result.rows;
 }
 
+// Freeze the small ID list as the outer loop. Without this, SQLite can scan all
+// memberships of the connection and evaluate json_each for every row.
+const lookupById = `FROM json_each(?) ids
+  CROSS JOIN catalog_memberships a INDEXED BY catalog_identity
+  CROSS JOIN catalog_generations g
+  WHERE a.connection_id=? AND a.shop_id=substr(ids.value,1,instr(ids.value,':')-1)
+    AND a.item_id=substr(ids.value,instr(ids.value,':')+1)
+    AND g.connection_id=a.connection_id AND g.reference_id=a.reference_id AND g.generation=a.generation
+  ORDER BY a.feed_day DESC,a.reference_id`;
+
 export async function contents(connection: string, ids: string[]) {
   requireConnection(connection);
   if (!ids.length) return new Map<string, FeedContent[]>();
-  const rows = await catalogQuery<Entry>(`SELECT a.shop_id,a.item_id,a.content FROM json_each(?) ids
-    JOIN catalog_active a ON a.connection_id=? AND a.shop_id=substr(ids.value,1,instr(ids.value,':')-1)
-    AND a.item_id=substr(ids.value,instr(ids.value,':')+1)
-    ORDER BY a.feed_day DESC,a.reference_id`, [JSON.stringify(ids), connection], ids.length * 8);
+  const rows = await catalogQuery<Entry>(`SELECT a.shop_id,a.item_id,a.content ${lookupById}`,
+    [JSON.stringify(ids), connection], ids.length * 8);
   const byId = new Map<string, FeedContent[]>();
   for (const row of rows) {
     const id = `${row.shop_id}:${row.item_id}`;
@@ -61,9 +69,7 @@ export async function cardContents(connection: string, ids: string[]) {
     json_object('photos',json_extract(a.content,'$.photos'),'description',a.has_description,
       'attributes',a.has_technical,'originalPrice',json_extract(a.content,'$.originalPrice'),
       'promotionalPrice',json_extract(a.content,'$.promotionalPrice')) AS content
-    FROM json_each(?) ids JOIN catalog_active a ON a.connection_id=?
-      AND a.shop_id=substr(ids.value,1,instr(ids.value,':')-1) AND a.item_id=substr(ids.value,instr(ids.value,':')+1)
-    ORDER BY a.feed_day DESC,a.reference_id`, [JSON.stringify(ids), connection], ids.length * 8);
+    ${lookupById}`, [JSON.stringify(ids), connection], ids.length * 8);
   const byId = new Map<string, { photos: Set<string>; description: boolean; technical: boolean; original_price: number | null; promotional_price: number | null }>();
   for (const row of rows) {
     const id = `${row.shop_id}:${row.item_id}`;
