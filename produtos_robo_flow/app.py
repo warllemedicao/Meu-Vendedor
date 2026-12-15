@@ -364,6 +364,7 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "chrome_exited", "chrome_start_failed", "chrome_not_running", "viewer_ticket_issued",
     "viewer_rejected", "viewer_connected", "viewer_disconnected", "viewer_proxy_failed",
     "stage_started", "stage_completed", "stage_failed", "stage_prompt_filled", "stage_upload_failed",
+    "flow_project_opened", "flow_project_navigation_pending",
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
@@ -725,6 +726,13 @@ async def start(request: Request):
                             await flow_pages[0].bring_to_front()
                             await flow_pages[0].keyboard.press("Control+0")
                             record_event("flow_zoom_100_requested")
+                        if not login_only:
+                            try:
+                                await ensure_flow_project(browser, locate_seconds=8, navigation_seconds=12)
+                            except Exception:
+                                # Keep Chrome accessible for login or manual diagnosis.
+                                # Do not treat the home composer as a video editor.
+                                record_event("flow_project_navigation_pending")
                 except Exception:
                     record_event("flow_zoom_100_unverified")
             if not chrome_running():
@@ -1262,9 +1270,10 @@ async def flow_ready(request: Request):
                 if not pages:
                     return {"ready": False, "stage": "flow_page_not_active"}
                 page = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), pages[0])
-                purpose = "prompt" if page.url.startswith("https://flow.google.com/project/") else "new_project"
+                if not page.url.startswith("https://flow.google.com/project/"):
+                    return {"ready": False, "stage": "flow_project_not_active"}
                 try:
-                    control, _ = await resolve_flow_control(page, purpose)
+                    control, _ = await resolve_flow_control(page, "prompt")
                 except Exception:
                     return {"ready": False, "stage": "flow_control_not_ready"}
                 return {"ready": control is not None,
@@ -1288,7 +1297,7 @@ async def inspect(request: Request):
                          if not p.is_closed() and p.url.startswith("https://flow.google.com/")]
                 if not pages:
                     raise HTTPException(409, "flow_page_not_active")
-                page = pages[0]
+                page = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), pages[0])
                 # Structural inspection only: never collect field values, user text or URLs.
                 report = []
                 issues = []
@@ -1336,7 +1345,7 @@ async def inspect(request: Request):
                              "visible": item["w"] > 0 and item["h"] > 0,
                              "enabled": item["enabled"]} for i, item in enumerate(report)]
                 return {"running": True, "inspectionAvailable": bool(report),
-                        "automationReady": target is not None,
+                        "automationReady": project_open and prompt_target is not None,
                         "readinessStage": "editor_ready" if target is not None and project_open else
                                           "home_ready" if target is not None else "control_not_ready",
                         "flowProjectOpen": project_open,
@@ -1355,8 +1364,8 @@ async def inspect(request: Request):
 # Revalidate on every use; discard stale locators and rescan when UI changes.
 FLOW_LOCATORS = {
     "new_project": [
-        ("role", "button", r"novo projeto|new project"),
-        ("text", None, r"^\\s*(novo projeto|new project)\\s*$"),
+        ("role", "button", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project)\s*$"),
+        ("role", "link", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project)\s*$"),
     ],
     "prompt": [
         ("css", '[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]', r"o que você quer criar|what do you want to create"),
@@ -1405,43 +1414,37 @@ async def resolve_flow_control(page, purpose):
     return None, None
 
 
-async def resolve_home_composer(page):
-    """Recognize the observed home composer without relying on coordinates or labels."""
-    candidates = []
-    for frame in page.frames[:8]:
-        try:
-            fields = frame.locator('div[role="textbox"]')
-            for index in range(min(await fields.count(), 30)):
-                field = fields.nth(index)
-                if not await field.is_visible() or not await field.is_enabled() or not await field.is_editable():
-                    continue
-                # Require both neighboring controls in a compact common ancestor.
-                matched = await field.evaluate("""el => {
-                  const r = el.getBoundingClientRect();
-                  if (r.width < 100 || r.height <= 0) return false;
-                  const visible = node => {
-                    const b = node.getBoundingClientRect(), s = getComputedStyle(node);
-                    return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
-                  };
-                  let parent = el.parentElement;
-                  for (let depth = 0; parent && depth < 5; depth++, parent = parent.parentElement) {
-                    const add = [...parent.querySelectorAll('button')].filter(b =>
-                      visible(b) && !b.disabled && b.textContent.trim() === 'add');
-                    const generate = [...parent.querySelectorAll('flow-generate-icon-button button')].filter(visible);
-                    if (add.length !== 1 || generate.length !== 1) continue;
-                    const a = add[0].getBoundingClientRect(), g = generate[0].getBoundingClientRect();
-                    if (a.right <= r.left + 20 && g.left >= r.right - 20 &&
-                        Math.abs(a.y + a.height / 2 - r.y - r.height / 2) < 100 &&
-                        Math.abs(g.y + g.height / 2 - r.y - r.height / 2) < 100) return true;
-                  }
-                  return false;
-                }""")
-                if matched:
-                    candidates.append(field)
-        except Exception as exc:
-            print("mv_home_composer_scan " + type(exc).__name__, flush=True)
-    print("mv_home_composer_candidates " + str(len(candidates)), flush=True)
-    return candidates[0] if len(candidates) == 1 else None
+async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=25):
+    """Open the real project editor, never submit the home prompt or generate."""
+    prefix = "https://flow.google.com/project/"
+    deadline = time.monotonic() + locate_seconds
+    while time.monotonic() < deadline:
+        pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
+        project = next((p for p in pages if p.url.startswith(prefix)), None)
+        if project is not None:
+            await project.bring_to_front()
+            return project
+        home = next((p for p in pages if p.url.startswith("https://flow.google.com/")), None)
+        if home is not None:
+            candidate, _ = await resolve_flow_control(home, "new_project")
+            if candidate is not None:
+                # Click a uniquely identified project-creation control once.
+                await candidate.click(trial=True, timeout=3000)
+                await show_red_click(home, candidate, "click_new_project")
+                await candidate.click(timeout=4000)
+                # Flow can navigate this tab or open another one.
+                until = time.monotonic() + navigation_seconds
+                while time.monotonic() < until:
+                    pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
+                    project = next((p for p in pages if p.url.startswith(prefix)), None)
+                    if project is not None:
+                        await project.bring_to_front()
+                        record_event("flow_project_opened")
+                        return project
+                    await asyncio.sleep(0.4)
+                raise RuntimeError("flow_project_not_active")
+        await asyncio.sleep(0.4)
+    raise RuntimeError("new_project_button_not_found")
 
 
 # Manual teaching mode: metadata only, bounded in memory, no page text or inputs.
@@ -1790,44 +1793,6 @@ async def flow_upload_references(page, images, prompt_control):
         )
         prompt_frame = await prompt_handle.owner_frame()
         if prompt_frame is not None:
-            # New home composer: the visible Add control is horizontally
-            # adjacent to the textbox and has the material icon text "add".
-            # Wait for hydration, then require a unique local DOM match.
-            if not page.url.startswith("https://flow.google.com/project/"):
-                deadline = time.monotonic() + 8
-                while time.monotonic() < deadline:
-                    current = await resolve_home_composer(page)
-                    if current is not None:
-                        current_handle = await current.element_handle()
-                        current_frame = await current_handle.owner_frame()
-                        matches = await current_handle.evaluate("""prompt => {
-                          const p = prompt.getBoundingClientRect();
-                          const nodes = [...document.querySelectorAll('button')];
-                          let panel = prompt.parentElement;
-                          for (let depth=0; panel && depth<5; depth++,panel=panel.parentElement) {
-                            if (!panel.querySelector('flow-generate-icon-button button')) continue;
-                            const found = nodes.flatMap((b,index)=>{
-                              if (!panel.contains(b) || b.disabled || b.getAttribute('aria-disabled')==='true' ||
-                                  b.textContent.trim()!=='add') return [];
-                              const r=b.getBoundingClientRect(), css=getComputedStyle(b);
-                              if (!r.width || !r.height || css.visibility==='hidden' || css.display==='none' ||
-                                  r.right>p.left+20 || p.left-r.right>90 ||
-                                  Math.abs(r.y+r.height/2-p.y-p.height/2)>100) return [];
-                              return [index];
-                            });
-                            if (found.length) return found;
-                          }
-                          return [];
-                        }""")
-                        if len(matches) > 1:
-                            raise RuntimeError("flow_add_elements_ambiguous")
-                        if len(matches) == 1:
-                            button = current_frame.locator('button').nth(matches[0])
-                            if await button.is_visible() and await button.is_enabled():
-                                print("mv_home_add_resolved", flush=True)
-                                await click_add_elements_once(page, button)
-                                return True
-                    await page.wait_for_timeout(400)
             named = prompt_frame.get_by_role("button", name=add_name)
             for index in range(min(await named.count(), 20)):
                 button = named.nth(index)
@@ -2744,32 +2709,7 @@ async def stage_flow(request: Request):
                             await frame.evaluate(LEARNING_SCRIPT)
                         except Exception:
                             pass
-                home_prompt = None
-                if not page.url.startswith("https://flow.google.com/project/"):
-                    home_prompt = await resolve_home_composer(page)
-                if home_prompt is None and not page.url.startswith("https://flow.google.com/project/"):
-                    candidate, _ = await resolve_flow_control(page, "new_project")
-                    if candidate is None:
-                        raise RuntimeError("new_project_button_not_found")
-                    await show_red_click(page, candidate, "click_new_project")
-                    await candidate.click(timeout=8000)
-                    # Project creation is asynchronous. Keep the same request
-                    # alive until the project editor is ready; never require
-                    # a second click on the Meu Vendedor submit button.
-                    try:
-                        await page.wait_for_url(re.compile(
-                            r"^https://flow\.google\.com/project/"), timeout=25000)
-                    except Exception:
-                        # Flow can open the new project in another tab.
-                        for _ in range(20):
-                            pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
-                            found = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), None)
-                            if found:
-                                page = found
-                                break
-                            await asyncio.sleep(0.5)
-                if home_prompt is None and not page.url.startswith("https://flow.google.com/project/"):
-                    raise RuntimeError("flow_project_not_active")
+                page = await ensure_flow_project(browser)
                 # Only a new, user-triggered generation attempt may leave the
                 # previous video's /edit/ view and return to the same project's
                 # composer. Keep Chrome, its profile and downloaded MP4 intact.
@@ -2785,35 +2725,32 @@ async def stage_flow(request: Request):
                             await frame.evaluate(LEARNING_SCRIPT)
                         except Exception:
                             pass
-                if home_prompt is not None:
-                    prompt_control = home_prompt
+                # The URL can change before the composer has hydrated.
+                # Wait for its interactive field rather than a fixed sleep.
+                try:
+                    await page.get_by_role("textbox", name=re.compile(
+                        r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
+                        state="visible", timeout=15000)
+                except Exception:
+                    await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
+                        state="visible", timeout=10000)
+                # Preserve the previously working Flow prompt locator as primary.
+                matches = []
+                for frame in page.frames[:8]:
+                    fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
+                    for idx in range(min(await fields.count(), 30)):
+                        field = fields.nth(idx)
+                        if not await field.is_visible():
+                            continue
+                        label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
+                        if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
+                            matches.append(field)
+                if len(matches) == 1:
+                    prompt_control = matches[0]
                 else:
-                    # The URL can change before the composer has hydrated.
-                    # Wait for its interactive field rather than a fixed sleep.
-                    try:
-                        await page.get_by_role("textbox", name=re.compile(
-                            r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
-                            state="visible", timeout=15000)
-                    except Exception:
-                        await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
-                            state="visible", timeout=10000)
-                    # Preserve the previously working Flow prompt locator as primary.
-                    matches = []
-                    for frame in page.frames[:8]:
-                        fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                        for idx in range(min(await fields.count(), 30)):
-                            field = fields.nth(idx)
-                            if not await field.is_visible():
-                                continue
-                            label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
-                            if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
-                                matches.append(field)
-                    if len(matches) == 1:
-                        prompt_control = matches[0]
-                    else:
-                        prompt_control, _ = await resolve_flow_control(page, "prompt")
-                        if prompt_control is None:
-                            raise RuntimeError("prompt_field_not_unique")
+                    prompt_control, _ = await resolve_flow_control(page, "prompt")
+                    if prompt_control is None:
+                        raise RuntimeError("prompt_field_not_unique")
                 await show_red_click(page, prompt_control, "click_prompt")
                 await prompt_control.click(timeout=4000)
                 await prompt_control.fill(prompt.strip(), timeout=8000)
