@@ -1733,3 +1733,16 @@ Quando a rolagem chega ao fim dos produtos salvos, a interface pode pedir a pró
 - Branch `fix/mercado-livre-pc-prefetch-20261203`; commit de código `a94b36bc8ec1b3d4032ca725d355e10814f030e4`.
 - Escopo: somente MercadoLivreWorkspace, reserva de 48 cards no desktop, até quatro tentativas por avanço visual, preservação da ordem e atualização de dados por ID. Sem mudanças no Modal, extensão instalada, links, Shopee, Histórias, Edge Function ou schema.
 - Reutiliza paginação assinada e persistência existente; SQL possui upsert por conexão e source_id. Produção e testes reais ainda não validados; não publicar sem regressão aprovada. Próximo passo: validar rolagem, persistência, preços, sessão e links no PC.
+
+## 2026-12-14 — Otimização completa do catálogo Shopee
+- Implementados na branch `feat/shopee-catalog-optimize` três commits separados: paginação de 40 com cursor, cache privado/prefetch/índices e detalhes compactados no R2 com migração reversível.
+- Navegação não grava todos os cards em `mv_products`; o registro só é preparado ao abrir o produto ou executar uma ação dependente.
+- Testes direcionados: 20/20 aprovados. Frontend e edge typechecks aprovados. Build Next.js aprovado. Suite completa foi encerrada pelo ambiente por memória (exit 137), sem falha funcional identificada.
+- Não houve merge, deploy, alteração de Secrets ou acesso/modificação de bancos de produção. Migração Turso/R2 não foi executada.
+
+## 2026-12-14 — Correção da auditoria do catálogo Shopee
+- PR #91 corrigido sem reiniciar branch ou criar novo PR.
+- Navegação usa página visual de 40, cursor com excedentes preservados e histórico real; favoritos, Top 10 e galeria preservados.
+- Worker Cloudflare recebeu Cache API privada por usuário/escopo/conexão/parâmetros, TTL de 300 segundos e prefetch adaptativo de até duas páginas.
+- R2 usa blocos compactados indexados; migração incremental prepara compatibilidade, rollback e retomada sem aplicação em produção.
+- Testes em lotes aprovados para paginação 1000, sparse/duplicados, cache isolado, FULL/DELTA, catálogo, revisão e galeria. Typechecks, lint e build aprovados.

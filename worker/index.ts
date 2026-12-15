@@ -1,4 +1,5 @@
 import { handleGoogleFlow } from "./google-flow.ts";
+import { handleShopeeCatalogCache } from "./shopee-catalog-cache.ts";
 
 interface WorkerEnv extends WorkerBindings {
   MV_SYNC_JOB_TOKEN: string;
@@ -69,6 +70,7 @@ async function processVideoQueue(env: WorkerEnv): Promise<void> {
 const worker = {
   fetch(request: Request, env: WorkerEnv) {
     if (new URL(request.url).pathname.startsWith("/api/google-flow/")) return handleGoogleFlow(request, env);
+    if (new URL(request.url).pathname === "/api/shopee-catalog") return handleShopeeCatalogCache(request, env);
     return env.ASSETS.fetch(request);
   },
   async scheduled(controller: { cron: string }, env: WorkerEnv): Promise<void> {

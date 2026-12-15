@@ -11,6 +11,7 @@ on:
       - fix/campaign-review-resilience
       - fix/campaign-review-routing
       - feat/produtos-flow-duas-etapas
+      - feat/shopee-catalog-optimize
   workflow_dispatch:
     inputs:
       frontend_only:

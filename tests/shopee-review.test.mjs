@@ -163,11 +163,11 @@ test("marketplace isolates the review session and uses only approved Shopee oper
         eq(field, value) { filters[field] = value; return api; },
         upsert(rows) {
           assert.equal(table, "mv_products");
-          assert.equal(rows.length, 1);
-          assert.equal(rows[0].user_id, reviewer);
-          assert.equal(rows[0].connection_id, reviewConnection);
-          savedProduct = { id: productId, ...rows[0] };
-          return { select: async () => ({ data: [savedProduct] }) };
+          assert.equal(rows.user_id, reviewer);
+          assert.equal(rows.connection_id, reviewConnection);
+          assert.equal(rows.title, "Ração para cães");
+          savedProduct = { id: productId, ...rows };
+          return { select: () => ({ single: async () => ({ data: savedProduct }) }) };
         },
         select() { return api; },
         async maybeSingle() {
@@ -249,7 +249,7 @@ test("marketplace isolates the review session and uses only approved Shopee oper
       assert.equal(aliases.length, 11); // The native offer is not verified a second time.
       return Response.json({ data: Object.fromEntries(aliases.map(alias => [alias, { nodes: [] }])) });
     }
-    assert.match(query, /listType:3,matchId:100631/);
+    assert.match(query, /listType:3,matchId:100631|shopId:1,itemId:2/);
     return Response.json({ data: { productOfferV2: {
       nodes: [{ itemId: 2, shopId: 1, productName: "Ração para cães", productLink: "https://shopee.com.br/product/1/2" }],
       pageInfo: { hasNextPage: false },
@@ -283,6 +283,7 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     const { products, hasNextPage, catalogAfter, providerExhausted, nextMatchIds } = await browse.json();
     assert.equal(hasNextPage, true);
     assert.equal(catalogAfter, "1:13");
+    assert.equal(savedProduct, undefined);
     assert.equal(providerExhausted, true);
     const later = await call("browse_products", {
       catalog: true, category: "pets", singlePhoto: false, sort: "recommended", keyword: "ração",
@@ -290,14 +291,17 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     });
     assert.equal(later.status, 200);
     assert.equal((await later.json()).hasNextPage, false);
-    assert.equal(products[0].id, productId);
+    assert.equal(products[0].id, "1:2");
     assert.equal(products[0].content.images, 2);
     assert.equal((await call("generate_link", { productId: foreignProductId })).status, 404);
+    const opened = await call("open_product", { externalId: "1:2", product: { title: "forged" } });
+    assert.equal(opened.status, 200);
+    assert.equal((await opened.json()).id, productId);
     const link = await call("generate_link", { productId });
     assert.equal(link.status, 200);
     assert.equal((await link.json()).url, "https://s.shopee.com.br/fixture");
-    assert.deepEqual(budget, ["offers", "browse", "browse", "link"]);
-    assert.equal(providerCalls.length, 4);
+    assert.deepEqual(budget, ["offers", "browse", "browse", "browse", "link"]);
+    assert.equal(providerCalls.length, 5);
   } finally {
     routed?.deregister();
     delete globalThis[clientKey];

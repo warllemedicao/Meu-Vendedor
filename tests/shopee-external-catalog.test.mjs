@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createVideoDatabase } from "./helpers/video-db.mjs";
 import { schema } from "../supabase/functions/_shared/shopee-storage/schema.ts";
 import { pageChanges } from "../supabase/functions/_shared/shopee-storage/writer.ts";
+import { compactMigrationContent } from "../supabase/functions/_shared/shopee-storage/migration.ts";
 
 test("external FULL generations stay hidden until switched and DELTA mutates only the matching reference", () => {
   const db = new DatabaseSync(":memory:");
@@ -23,6 +25,7 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
     const full = (item_id, title) => ({
       shop_id: "21", item_id, operation: "FULL", content: {
         title, photos: [{ url: "a" }, { url: "b" }], categories: [{ id: "100636" }],
+        description: "Descrição preservada",
         attributes: [{ id: "1", value: "a" }], originalPrice: 29.99, promotionalPrice: 19.99,
       },
     });
@@ -49,6 +52,8 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
     assert.equal(content.title, "Câmera atual");
     assert.equal(content.photos.length, 2);
     assert.equal(content.promotionalPrice, 19.99);
+    assert.equal(Boolean(content._description), true);
+    assert.equal(Boolean(content._technical), true);
     const { count } = db.prepare(`SELECT count(*) AS count FROM catalog_search
       JOIN catalog_active a ON a.id=catalog_search.rowid WHERE catalog_search MATCH ? AND a.connection_id=?`)
       .get("terms:camera", connection);
@@ -67,6 +72,47 @@ test("external FULL generations stay hidden until switched and DELTA mutates onl
   } finally {
     db.close();
   }
+});
+
+test("catalog migration compacts descriptions and technical fields independently of Turso card data", () => {
+  const compact = compactMigrationContent({
+    title: "Produto",
+    description: "Descrição completa",
+    originalDescription: "JSON bruto",
+    attributes: [{ id: "1", value: "A" }],
+    models: [{ id: "9", name: "Variação" }],
+    photos: [{ url: "https://example.com/a.jpg" }],
+    categories: [{ id: "100" }],
+  });
+  assert.equal(compact.description, undefined);
+  assert.equal(compact.attributes, undefined);
+  assert.equal(compact.models, undefined);
+  assert.equal(compact._description, true);
+  assert.equal(compact._technical, true);
+  assert.equal(compact.title, "Produto");
+  assert.equal(compact.photos.length, 1);
+  const legacyBytes = Buffer.byteLength(JSON.stringify({
+    title: "Produto",
+    description: "Descrição completa",
+    originalDescription: "JSON bruto",
+    attributes: [{ id: "1", value: "A" }],
+    models: [{ id: "9", name: "Variação" }],
+    photos: [{ url: "https://example.com/a.jpg" }],
+    categories: [{ id: "100" }],
+  }));
+  const cardBytes = Buffer.byteLength(JSON.stringify(compact));
+  assert.ok(cardBytes < legacyBytes);
+});
+
+test("catalog UI exposes 40-item cursor pagination and browsing does not write mv_products", () => {
+  const ui = readFileSync(new URL("../src/components/marketplace/ProductCatalog.tsx", import.meta.url), "utf8");
+  const backend = readFileSync(new URL("../supabase/functions/marketplace/index.ts", import.meta.url), "utf8");
+  assert.match(ui, /shopeePageSize\s*=\s*40/);
+  assert.match(ui, />Anterior</);
+  assert.match(ui, />Próxima</);
+  const browse = backend.slice(backend.indexOf("async function browse("), backend.indexOf("async function perform("));
+  assert.doesNotMatch(browse, /from\("mv_products"\).*upsert/s);
+  assert.match(backend, /candidatesPerPage\s*=\s*12/);
 });
 
 test("legacy synchronized rows are blocked even for a privileged writer", async () => {
