@@ -75,8 +75,14 @@ export function createFeedWorker(admin: SupabaseClient) {
       }
       // Recompact only incremental overlays under this connection lease.
       // A small bounded batch avoids competing with the initial bulk migration.
-      if (!cursor && Date.now() + 25_000 < deadline) {
-        await migrateCatalogDetails(5, job.connection_id, true);
+      if (Deno.env.get("SHOPEE_DETAIL_COMPACTION_ENABLED") === "true" &&
+          !cursor && Date.now() + 25_000 < deadline) {
+        try {
+          await migrateCatalogDetails(5, job.connection_id, true);
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "catalog_capacity_limit") throw error;
+          console.info(JSON.stringify({ event: "shopee_detail_compaction_deferred", reason: "capacity" }));
+        }
       }
       if (Date.now() + 12_000 < deadline) await store.retire();
       await finish({ failures: 0, last_error: null, next_run: cursor ? new Date().toISOString() : new Date(Date.now() + 30 * 60_000).toISOString() });
