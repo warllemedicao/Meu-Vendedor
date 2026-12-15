@@ -1308,6 +1308,35 @@ async def inspect(request: Request):
                                          type: item["type"][:24],
                                          visible: bool(item["visible"]),
                                          enabled: bool(item["enabled"])})
+                # Structural inspection only: never collect field values, user text or URLs.
+                report = []
+                for frame_index, frame in enumerate(page.frames[:8]):
+                    items = await frame.locator('button,[role="button"],[role="menuitem"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all("""elements => {
+                      const known = /^(novo projeto|new project|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
+                      const safe = s => {s=(s||'').trim();return known.test(s)?s:'';};
+                      return elements.filter(el=>{
+                        const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                        return el.matches('input[type="file"]') || (r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none');
+                      }).slice(0,70).map(el=>{
+                        const r=el.getBoundingClientRect(),parent=el.parentElement;
+                        const editable=el.matches('textarea,[contenteditable="true"],[role="textbox"]');
+                        const file=el.matches('input[type="file"]');
+                        const icon=el.querySelector('i,span.material-symbols-outlined,span.material-icons');
+                        return {tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',
+                          label:safe(el.getAttribute('aria-label')),title:safe(el.getAttribute('title')),
+                          placeholder:safe(el.getAttribute('placeholder')||el.getAttribute('data-placeholder')),
+                          text:editable||file?'':safe(el.textContent),icon:icon?safe(icon.textContent):'',
+                          svg:!!el.querySelector('svg'),editable,file,enabled:!el.disabled&&el.getAttribute('aria-disabled')!=='true',
+                          parent:parent?parent.tagName.toLowerCase():'',
+                          x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};
+                      });
+                    }""")
+                    report.extend({"frame": frame_index, **item} for item in items)
+                report = report[:100]
+                prompt_target, _ = await resolve_flow_control(page, "prompt")
+                diagnostic = {"pageState": "project" if page.url.startswith("https://flow.google.com/project/") else "home",
+                              "promptRecognized": prompt_target is not None, "controls": report}
+                print("mv_flow_inspection " + __import__("json").dumps(diagnostic, ensure_ascii=False), flush=True)
                 project_open = page.url.startswith("https://flow.google.com/project/")
                 target_kind = "prompt" if project_open else "new_project"
                 target, _ = await resolve_flow_control(page, target_kind)
@@ -1318,7 +1347,7 @@ async def inspect(request: Request):
                         "readinessStage": "editor_ready" if target is not None and project_open else
                                           "home_ready" if target is not None else "control_not_ready",
                         "flowProjectOpen": project_open,
-                        "frameCount": min(len(page.frames), 8), "controls": controls[:120]}
+                        "frameCount": min(len(page.frames), 8), "controls": controls[:120], "inspection": diagnostic}
         except HTTPException:
             raise
         except Exception:
