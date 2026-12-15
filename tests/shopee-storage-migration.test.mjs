@@ -99,6 +99,14 @@ test("isolated legacy SQLite and R2 migration verifies bytes, resumes, merges or
     assert.deepEqual(updated.details.specifications,["Alumínio"]);
     assert.deepEqual(updated.details.variations,["Azul"]);
     assert.equal(updated.details.description,item.details.description);
+    assert.equal((await migrateCatalogDetails(200)).migrated,1);
+    assert.equal((await migrateCatalogDetails(200)).migrated,0);
+    const compacted=JSON.parse(db.prepare("SELECT content FROM catalog_memberships WHERE reference_id='2' AND item_id='1'").get().content);
+    assert.equal(compacted.attributes,undefined);
+    const afterDelta=await details(connection,"21","1");
+    assert.deepEqual(afterDelta.details.specifications,["Alumínio"]);
+    assert.deepEqual(afterDelta.details.variations,["Azul"]);
+    assert.equal(afterDelta.details.description,item.details.description);
     db.exec("VACUUM");
     assert.ok(size()<before);
     assert.equal((await rollbackCatalogDetails(200)).restored,40);
