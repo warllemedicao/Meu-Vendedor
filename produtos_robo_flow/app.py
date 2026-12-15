@@ -1790,6 +1790,44 @@ async def flow_upload_references(page, images, prompt_control):
         )
         prompt_frame = await prompt_handle.owner_frame()
         if prompt_frame is not None:
+            # New home composer: the visible Add control is horizontally
+            # adjacent to the textbox and has the material icon text "add".
+            # Wait for hydration, then require a unique local DOM match.
+            if not page.url.startswith("https://flow.google.com/project/"):
+                deadline = time.monotonic() + 8
+                while time.monotonic() < deadline:
+                    current = await resolve_home_composer(page)
+                    if current is not None:
+                        current_handle = await current.element_handle()
+                        current_frame = await current_handle.owner_frame()
+                        matches = await current_handle.evaluate("""prompt => {
+                          const p = prompt.getBoundingClientRect();
+                          const nodes = [...document.querySelectorAll('button')];
+                          let panel = prompt.parentElement;
+                          for (let depth=0; panel && depth<5; depth++,panel=panel.parentElement) {
+                            if (!panel.querySelector('flow-generate-icon-button button')) continue;
+                            const found = nodes.flatMap((b,index)=>{
+                              if (!panel.contains(b) || b.disabled || b.getAttribute('aria-disabled')==='true' ||
+                                  b.textContent.trim()!=='add') return [];
+                              const r=b.getBoundingClientRect(), css=getComputedStyle(b);
+                              if (!r.width || !r.height || css.visibility==='hidden' || css.display==='none' ||
+                                  r.right>p.left+20 || p.left-r.right>90 ||
+                                  Math.abs(r.y+r.height/2-p.y-p.height/2)>100) return [];
+                              return [index];
+                            });
+                            if (found.length) return found;
+                          }
+                          return [];
+                        }""")
+                        if len(matches) > 1:
+                            raise RuntimeError("flow_add_elements_ambiguous")
+                        if len(matches) == 1:
+                            button = current_frame.locator('button').nth(matches[0])
+                            if await button.is_visible() and await button.is_enabled():
+                                print("mv_home_add_resolved", flush=True)
+                                await click_add_elements_once(page, button)
+                                return True
+                    await page.wait_for_timeout(400)
             named = prompt_frame.get_by_role("button", name=add_name)
             for index in range(min(await named.count(), 20)):
                 button = named.nth(index)
