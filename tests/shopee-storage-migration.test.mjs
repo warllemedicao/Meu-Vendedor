@@ -80,6 +80,21 @@ test("isolated legacy SQLite and R2 migration verifies bytes, resumes, merges or
     assert.deepEqual(item.details.specifications,["Aço"]);
     db.prepare("UPDATE catalog_memberships SET content=json_patch(content,?) WHERE reference_id='2' AND item_id='1'")
       .run(JSON.stringify({attributes:[{id:"1",value:"Alumínio"}]}));
+    const month=new Date().toISOString().slice(0,7);
+    db.prepare("UPDATE catalog_usage SET r2_class_b=8000000 WHERE month=?").run(month);
+    const priorObjectReads=globalThis.fetch;
+    let blockedReads=0;
+    globalThis.fetch=async (url,init)=>{
+      if(new URL(url).hostname.endsWith("r2.cloudflarestorage.com"))blockedReads++;
+      return priorObjectReads(url,init);
+    };
+    try{
+      await assert.rejects(details(connection,"21","1"),/catalog_turso_transaction_failed/);
+      assert.equal(blockedReads,0);
+    }finally{
+      globalThis.fetch=priorObjectReads;
+      db.prepare("UPDATE catalog_usage SET r2_class_b=0 WHERE month=?").run(month);
+    }
     const updated=await details(connection,"21","1");
     assert.deepEqual(updated.details.specifications,["Alumínio"]);
     assert.deepEqual(updated.details.variations,["Azul"]);
