@@ -30,7 +30,7 @@ export async function ensureCatalogDetailSchema() {
   return { compatible: true };
 }
 
-export async function migrateCatalogDetails(limit = 200) {
+export async function migrateCatalogDetails(limit = 200, connectionId?: string, incrementalOnly = false) {
   const db = turso(7500);
   const archive = r2();
   const { rows: columns } = await db.query<{ name: string }>("PRAGMA table_info(catalog_detail_objects)");
@@ -43,14 +43,14 @@ export async function migrateCatalogDetails(limit = 200) {
       FROM catalog_memberships m LEFT JOIN catalog_detail_objects d
         ON d.connection_id=m.connection_id AND d.reference_id=m.reference_id AND d.generation=m.generation
         AND d.shop_id=m.shop_id AND d.item_id=m.item_id
-      WHERE json_type(m.content,'$._description') IS NULL
+      WHERE (? IS NULL OR m.connection_id=?) AND ((?=0 AND json_type(m.content,'$._description') IS NULL)
         OR json_type(m.content,'$.description') IS NOT NULL
         OR json_type(m.content,'$.originalDescription') IS NOT NULL
         OR json_type(m.content,'$.attributes') IS NOT NULL
-        OR json_type(m.content,'$.models') IS NOT NULL
+        OR json_type(m.content,'$.models') IS NOT NULL)
       ORDER BY m.id
       LIMIT ?`,
-    [limit],
+    [connectionId ?? null, connectionId ?? null, Number(incrementalOnly), limit],
   );
   let migrated = 0;
   let archived = 0;
