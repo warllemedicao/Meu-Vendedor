@@ -5,6 +5,7 @@ import { getSupabase } from "@/lib/supabase/client";
 
 type BrowserResponse = {
   running?: boolean; status?: string; viewUrl?: string; error?: string;
+  inspection?: { pageState: string; promptRecognized: boolean; controls: Array<Record<string, unknown>> };
   recorded?: number; active?: boolean;
   generationStarted?: boolean; promptStaged?: boolean; imagesSubmitted?: number;
   referencesIncluded?: boolean; settingsApplied?: boolean;
@@ -56,6 +57,7 @@ export function PrivateBrowserConnection() {
   const [images, setImages] = useState<File[]>([]);
   const [creditConsent, setCreditConsent] = useState(false);
   const [events, setEvents] = useState<string[]>([]);
+  const [inspection, setInspection] = useState("");
   const [recording, setRecording] = useState(false);
   const [monitorStartedAt, setMonitorStartedAt] = useState<number | null>(null);
   const [monitorStep, setMonitorStep] = useState(0);
@@ -162,8 +164,10 @@ export function PrivateBrowserConnection() {
         setViewUrl(url.toString());
         setMessage("Tela privada do Chrome de Produtos conectada.");
       } else {
-        setMessage("Inspeção recebida. Consulte também os registros do Modal.");
-        log("Inspeção do editor concluída.");
+        if (!data.inspection) throw new Error("O executor não retornou o relatório detalhado.");
+        setInspection(JSON.stringify(data.inspection, null, 2));
+        setMessage("Inspeção concluída sem cliques. Consulte o relatório abaixo.");
+        log("Inspeção: " + data.inspection.pageState + " · " + data.inspection.controls.length + " controles.");
       }
     });
   }
@@ -477,6 +481,11 @@ export function PrivateBrowserConnection() {
           className="mx-auto max-h-[420px] w-full rounded-lg bg-black" />
         <a href={videoUrl} download="produto-google-flow.mp4" className={control + " inline-block"}>Baixar MP4</a>
       </div>}
+      {inspection && <details open className="rounded-lg border border-border p-2">
+        <summary>Inspeção detalhada do Flow</summary>
+        <button type="button" className={control} onClick={() => void navigator.clipboard.writeText(inspection)}>Copiar inspeção</button>
+        <pre className="max-h-96 overflow-auto whitespace-pre-wrap text-xs">{inspection}</pre>
+      </details>}
       {events.length > 0 && <details open className="rounded-lg border border-border p-2">
         <summary className="cursor-pointer text-sm font-medium">Relatório do robô ({events.length} eventos)</summary>
         <ol className="mt-2 max-h-52 list-decimal space-y-1 overflow-y-auto pl-5 font-mono text-xs">
