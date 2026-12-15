@@ -1284,74 +1284,71 @@ async def inspect(request: Request):
         try:
             async with async_playwright() as pw:
                 browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=10000)
-                await restore_native_download_behavior(browser, stage="learning_stop")
                 pages = [p for ctx in browser.contexts for p in ctx.pages
                          if not p.is_closed() and p.url.startswith("https://flow.google.com/")]
                 if not pages:
                     raise HTTPException(409, "flow_page_not_active")
                 page = pages[0]
-                controls = []
-                for frame in page.frames[:8]:
-                    found = await frame.locator('button, [role="button"], [role="dialog"], [role="menuitem"], input[type="file"], [role="textbox"], textarea').evaluate_all("""elements => elements.slice(0, 120).map(el => {
-                      const r = el.getBoundingClientRect();
-                      const style = getComputedStyle(el);
-                      const visible = r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
-                      const role = el.getAttribute('role') || el.tagName.toLowerCase();
-                      const type = el.getAttribute('type') || '';
-                      const label = (el.getAttribute('aria-label') || el.getAttribute('data-placeholder') || el.getAttribute('placeholder') || '').slice(0, 100);
-                      return {role, type, label, visible, enabled: !el.disabled && el.getAttribute('aria-disabled') !== 'true'};
-                    })""")
-                    # Only allow structural data. Labels may contain private content,
-                    # so do not send them outside the Modal container.
-                    for item in found:
-                        controls.append({key: len(controls), role: item["role"][:32],
-                                         type: item["type"][:24],
-                                         visible: bool(item["visible"]),
-                                         enabled: bool(item["enabled"])})
                 # Structural inspection only: never collect field values, user text or URLs.
                 report = []
+                issues = []
                 for frame_index, frame in enumerate(page.frames[:8]):
-                    items = await frame.locator('button,[role="button"],[role="menuitem"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all("""elements => {
-                      const known = /^(novo projeto|new project|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
-                      const safe = s => {s=(s||'').trim();return known.test(s)?s:'';};
-                      return elements.filter(el=>{
-                        const r=el.getBoundingClientRect(),s=getComputedStyle(el);
-                        return el.matches('input[type="file"]') || (r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none');
-                      }).slice(0,70).map(el=>{
-                        const r=el.getBoundingClientRect(),parent=el.parentElement;
-                        const editable=el.matches('textarea,[contenteditable="true"],[role="textbox"]');
-                        const file=el.matches('input[type="file"]');
-                        const icon=el.querySelector('i,span.material-symbols-outlined,span.material-icons');
-                        return {tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',
-                          label:safe(el.getAttribute('aria-label')),title:safe(el.getAttribute('title')),
-                          placeholder:safe(el.getAttribute('placeholder')||el.getAttribute('data-placeholder')),
-                          text:editable||file?'':safe(el.textContent),icon:icon?safe(icon.textContent):'',
-                          svg:!!el.querySelector('svg'),editable,file,enabled:!el.disabled&&el.getAttribute('aria-disabled')!=='true',
-                          parent:parent?parent.tagName.toLowerCase():'',
-                          x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};
-                      });
-                    }""")
-                    report.extend({"frame": frame_index, **item} for item in items)
+                    try:
+                        items = await frame.locator('button,[role="button"],[role="menuitem"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all("""elements => {
+                          const known = /^(novo projeto|new project|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
+                          const safe = s => {s=(s||'').trim();return known.test(s)?s:'';};
+                          return elements.filter(el=>{
+                            const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+                            return el.matches('input[type="file"]') || (r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none');
+                          }).slice(0,70).map(el=>{
+                            const r=el.getBoundingClientRect(),parent=el.parentElement;
+                            const editable=el.matches('textarea,[contenteditable="true"],[role="textbox"]');
+                            const file=el.matches('input[type="file"]');
+                            const icon=el.querySelector('i,span.material-symbols-outlined,span.material-icons');
+                            return {tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',
+                              label:safe(el.getAttribute('aria-label')),title:safe(el.getAttribute('title')),
+                              placeholder:safe(el.getAttribute('placeholder')||el.getAttribute('data-placeholder')),
+                              text:editable||file?'':safe(el.textContent),icon:icon?safe(icon.textContent):'',
+                              svg:!!el.querySelector('svg'),editable,file,enabled:!el.disabled&&el.getAttribute('aria-disabled')!=='true',
+                              parent:parent?parent.tagName.toLowerCase():'',
+                              x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};
+                          });
+                        }""")
+                        report.extend({"frame": frame_index, **item} for item in items)
+                    except Exception as exc:
+                        issues.append({"frame": frame_index, "step": "dom_scan", "category": type(exc).__name__})
                 report = report[:100]
-                prompt_target, _ = await resolve_flow_control(page, "prompt")
-                diagnostic = {"pageState": "project" if page.url.startswith("https://flow.google.com/project/") else "home",
-                              "promptRecognized": prompt_target is not None, "controls": report}
-                print("mv_flow_inspection " + __import__("json").dumps(diagnostic, ensure_ascii=False), flush=True)
                 project_open = page.url.startswith("https://flow.google.com/project/")
-                target_kind = "prompt" if project_open else "new_project"
-                target, _ = await resolve_flow_control(page, target_kind)
-                # Readiness is based on the same trained selector used by stage,
-                # not merely on Chrome running or arbitrary page buttons.
-                return {"running": True, "inspectionAvailable": True,
+                prompt_target = None
+                target = None
+                try:
+                    prompt_target, _ = await resolve_flow_control(page, "prompt")
+                    target = prompt_target if project_open else (await resolve_flow_control(page, "new_project"))[0]
+                except Exception as exc:
+                    issues.append({"step": "legacy_locator", "category": type(exc).__name__})
+                diagnostic = {"pageState": "project" if project_open else "home",
+                              "promptRecognized": prompt_target is not None,
+                              "controls": report, "issues": issues,
+                              "frameCount": min(len(page.frames), 8)}
+                print("mv_flow_inspection " + __import__("json").dumps(diagnostic, ensure_ascii=False), flush=True)
+                controls = [{"key": i, "role": item["role"] or item["tag"],
+                             "type": "file" if item["file"] else "",
+                             "visible": item["w"] > 0 and item["h"] > 0,
+                             "enabled": item["enabled"]} for i, item in enumerate(report)]
+                return {"running": True, "inspectionAvailable": bool(report),
                         "automationReady": target is not None,
                         "readinessStage": "editor_ready" if target is not None and project_open else
                                           "home_ready" if target is not None else "control_not_ready",
                         "flowProjectOpen": project_open,
-                        "frameCount": min(len(page.frames), 8), "controls": controls[:120], "inspection": diagnostic}
+                        "frameCount": min(len(page.frames), 8), "controls": controls,
+                        "inspection": diagnostic}
         except HTTPException:
             raise
-        except Exception:
-            raise HTTPException(502, "inspection_failed") from None
+        except Exception as exc:
+            print("mv_flow_inspection_failure " + type(exc).__name__, flush=True)
+            return {"running": chrome_running(), "inspectionAvailable": False, "automationReady": False,
+                    "inspection": {"pageState": "unknown", "promptRecognized": False, "controls": [],
+                                   "issues": [{"step": "browser_connection", "category": type(exc).__name__}]}}
 
 
 # Per-process semantic locator cache. Never persist page text or coordinates.
