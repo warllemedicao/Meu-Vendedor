@@ -364,7 +364,7 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "chrome_exited", "chrome_start_failed", "chrome_not_running", "viewer_ticket_issued",
     "viewer_rejected", "viewer_connected", "viewer_disconnected", "viewer_proxy_failed",
     "stage_started", "stage_completed", "stage_failed", "stage_prompt_filled", "stage_upload_failed",
-    "flow_project_opened", "flow_project_navigation_pending",
+    "flow_project_opened", "flow_project_navigation_pending", "flow_project_list_opened",
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
@@ -1269,8 +1269,8 @@ async def flow_ready(request: Request):
                          if not page.is_closed() and page.url.startswith("https://flow.google.com/")]
                 if not pages:
                     return {"ready": False, "stage": "flow_page_not_active"}
-                page = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), pages[0])
-                if not page.url.startswith("https://flow.google.com/project/"):
+                page = next((p for p in pages if is_flow_project_editor(p)), pages[0])
+                if not is_flow_project_editor(page):
                     return {"ready": False, "stage": "flow_project_not_active"}
                 try:
                     control, _ = await resolve_flow_control(page, "prompt")
@@ -1297,15 +1297,28 @@ async def inspect(request: Request):
                          if not p.is_closed() and p.url.startswith("https://flow.google.com/")]
                 if not pages:
                     raise HTTPException(409, "flow_page_not_active")
-                page = next((p for p in pages if p.url.startswith("https://flow.google.com/project/")), pages[0])
+                page = next((p for p in pages if is_flow_project_editor(p)), pages[0])
                 # Structural inspection only: never collect field values, user text or URLs.
                 report = []
                 issues = []
                 for frame_index, frame in enumerate(page.frames[:8]):
                     try:
-                        items = await frame.locator('button,[role="button"],[role="menuitem"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all("""elements => {
-                          const known = /^(novo projeto|new project|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
-                          const safe = s => {s=(s||'').trim();return known.test(s)?s:'';};
+                        items = await frame.locator('button,a[href],[role="button"],[role="menuitem"],[role="tab"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all(r"""elements => {
+                          const known = /^(novo projeto|new project|criar projeto|create project|projetos|projects|meus projetos|my projects|todos os projetos|all projects|criar v[ií]deo|create (?:a )?video|gerar v[ií]deo|generate (?:a )?video|a[cç][oõ]es r[aá]pidas|quick actions|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
+                          const safe = s => {s=(s||'').trim().replace(/\s+/g,' ');return known.test(s)?s:'';};
+                          const navKind=el=>{
+                            const link=el.closest('a[href]');
+                            if(!link)return '';
+                            try{
+                              const u=new URL(link.getAttribute('href'),document.baseURI);
+                              if(u.origin!=='https://flow.google.com')return 'external';
+                              const p=u.pathname.replace(/\/$/,'');
+                              if(/^\/(?:projects|project)$/.test(p))return 'project_list';
+                              if(/^\/(?:projects?|project)\/(?:new|create)$/.test(p))return 'create_project';
+                              if(/^\/project\//.test(p))return 'existing_project';
+                              return p?'other_flow_page':'home';
+                            }catch{return '';}
+                          };
                           return elements.filter(el=>{
                             const r=el.getBoundingClientRect(),s=getComputedStyle(el);
                             return el.matches('input[type="file"]') || (r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none');
@@ -1318,6 +1331,9 @@ async def inspect(request: Request):
                               label:safe(el.getAttribute('aria-label')),title:safe(el.getAttribute('title')),
                               placeholder:safe(el.getAttribute('placeholder')||el.getAttribute('data-placeholder')),
                               text:editable||file?'':safe(el.textContent),icon:icon?safe(icon.textContent):'',
+                              navigation:navKind(el),
+                              quickAction:parent&&parent.tagName.toLowerCase()==='flow-quick-action-card'?
+                                safe(parent.querySelector('h2,h3,h4,[role="heading"]')?.textContent||parent.getAttribute('aria-label')):'',
                               svg:!!el.querySelector('svg'),editable,file,enabled:!el.disabled&&el.getAttribute('aria-disabled')!=='true',
                               parent:parent?parent.tagName.toLowerCase():'',
                               x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)};
@@ -1327,7 +1343,7 @@ async def inspect(request: Request):
                     except Exception as exc:
                         issues.append({"frame": frame_index, "step": "dom_scan", "category": type(exc).__name__})
                 report = report[:100]
-                project_open = page.url.startswith("https://flow.google.com/project/")
+                project_open = is_flow_project_editor(page)
                 prompt_target = None
                 target = None
                 try:
@@ -1364,8 +1380,8 @@ async def inspect(request: Request):
 # Revalidate on every use; discard stale locators and rescan when UI changes.
 FLOW_LOCATORS = {
     "new_project": [
-        ("role", "button", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project)\s*$"),
-        ("role", "link", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project)\s*$"),
+        ("role", "button", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project|criar projeto|create project)\s*$"),
+        ("role", "link", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project|criar projeto|create project)\s*$"),
     ],
     "prompt": [
         ("css", '[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]', r"o que você quer criar|what do you want to create"),
@@ -1414,37 +1430,83 @@ async def resolve_flow_control(page, purpose):
     return None, None
 
 
+def is_flow_project_editor(page):
+    u = urlsplit(page.url)
+    parts = u.path.strip("/").split("/")
+    return (u.scheme == "https" and u.hostname == "flow.google.com" and
+            len(parts) >= 2 and parts[0] == "project" and
+            parts[1] not in ("new", "create", "projects"))
+
+
+async def resolve_project_navigation(page):
+    """Follow only visible, explicit Flow navigation links; never invent a URL."""
+    # The home layout contains unnamed anchors. Inspect their real destinations
+    # instead of assuming that a button called New project must exist.
+    candidates = {"create_project": [], "project_list": []}
+    for frame in page.frames[:8]:
+        links = frame.locator("a[href]")
+        for i in range(min(await links.count(), 100)):
+            item = links.nth(i)
+            try:
+                kind = await item.evaluate(r"""el => {
+                  const u = new URL(el.getAttribute('href'), document.baseURI);
+                  if (u.origin !== 'https://flow.google.com') return '';
+                  const p = u.pathname.replace(/\/$/, '');
+                  if (/^\/projects?\/(new|create)$/.test(p)) return 'create_project';
+                  if (/^\/projects?$/.test(p)) return 'project_list';
+                  return '';
+                }""")
+                if kind in candidates and await item.is_visible() and await item.is_enabled():
+                    candidates[kind].append(item)
+            except Exception:
+                continue
+    for kind in ("create_project", "project_list"):
+        if len(candidates[kind]) == 1:
+            return candidates[kind][0], kind
+        if len(candidates[kind]) > 1:
+            return None, None
+    return None, None
+
+
 async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=25):
-    """Open the real project editor, never submit the home prompt or generate."""
-    prefix = "https://flow.google.com/project/"
+    """Open a real project editor via discovered navigation, without generating."""
     deadline = time.monotonic() + locate_seconds
+    list_opened = False
+    creation_clicked = False
     while time.monotonic() < deadline:
         pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
-        project = next((p for p in pages if p.url.startswith(prefix)), None)
+        project = next((p for p in pages if is_flow_project_editor(p)), None)
         if project is not None:
             await project.bring_to_front()
+            if creation_clicked:
+                record_event("flow_project_opened")
             return project
-        home = next((p for p in pages if p.url.startswith("https://flow.google.com/")), None)
-        if home is not None:
+        flow_pages = [p for p in pages if p.url.startswith("https://flow.google.com/")]
+        # Prefer an explicitly opened project list (including a new tab).
+        home = next((p for p in flow_pages if urlsplit(p.url).path.rstrip("/") in ("/projects", "/project")), None)
+        if home is None:
+            home = flow_pages[0] if flow_pages else None
+        if home is not None and not creation_clicked:
             candidate, _ = await resolve_flow_control(home, "new_project")
-            if candidate is not None:
-                # Click a uniquely identified project-creation control once.
+            kind = "create_project" if candidate is not None else None
+            if candidate is None:
+                candidate, kind = await resolve_project_navigation(home)
+            if candidate is not None and (kind == "create_project" or not list_opened):
                 await candidate.click(trial=True, timeout=3000)
-                await show_red_click(home, candidate, "click_new_project")
+                if kind == "create_project":
+                    creation_clicked = True
+                    await show_red_click(home, candidate, "click_new_project")
+                else:
+                    list_opened = True
                 await candidate.click(timeout=4000)
-                # Flow can navigate this tab or open another one.
-                until = time.monotonic() + navigation_seconds
-                while time.monotonic() < until:
-                    pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
-                    project = next((p for p in pages if p.url.startswith(prefix)), None)
-                    if project is not None:
-                        await project.bring_to_front()
-                        record_event("flow_project_opened")
-                        return project
-                    await asyncio.sleep(0.4)
-                raise RuntimeError("flow_project_not_active")
+                if kind == "project_list":
+                    record_event("flow_project_list_opened")
+                # Wait for SPA navigation or another tab, without repeat clicks.
+                deadline = time.monotonic() + navigation_seconds
         await asyncio.sleep(0.4)
-    raise RuntimeError("new_project_button_not_found")
+    if not creation_clicked:
+        print("mv_flow_editor_navigation_unresolved", flush=True)
+    raise RuntimeError("flow_project_not_active")
 
 
 # Manual teaching mode: metadata only, bounded in memory, no page text or inputs.
