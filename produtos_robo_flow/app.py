@@ -1405,6 +1405,45 @@ async def resolve_flow_control(page, purpose):
     return None, None
 
 
+async def resolve_home_composer(page):
+    """Recognize the observed home composer without relying on coordinates or labels."""
+    candidates = []
+    for frame in page.frames[:8]:
+        try:
+            fields = frame.locator('div[role="textbox"]')
+            for index in range(min(await fields.count(), 30)):
+                field = fields.nth(index)
+                if not await field.is_visible() or not await field.is_enabled() or not await field.is_editable():
+                    continue
+                # Require both neighboring controls in a compact common ancestor.
+                matched = await field.evaluate("""el => {
+                  const r = el.getBoundingClientRect();
+                  if (r.width < 100 || r.height <= 0) return false;
+                  const visible = node => {
+                    const b = node.getBoundingClientRect(), s = getComputedStyle(node);
+                    return b.width > 0 && b.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
+                  };
+                  let parent = el.parentElement;
+                  for (let depth = 0; parent && depth < 5; depth++, parent = parent.parentElement) {
+                    const add = [...parent.querySelectorAll('button')].filter(b =>
+                      visible(b) && !b.disabled && b.textContent.trim() === 'add');
+                    const generate = [...parent.querySelectorAll('flow-generate-icon-button button')].filter(visible);
+                    if (add.length !== 1 || generate.length !== 1) continue;
+                    const a = add[0].getBoundingClientRect(), g = generate[0].getBoundingClientRect();
+                    if (a.right <= r.left + 20 && g.left >= r.right - 20 &&
+                        Math.abs(a.y + a.height / 2 - r.y - r.height / 2) < 100 &&
+                        Math.abs(g.y + g.height / 2 - r.y - r.height / 2) < 100) return true;
+                  }
+                  return false;
+                }""")
+                if matched:
+                    candidates.append(field)
+        except Exception as exc:
+            print("mv_home_composer_scan " + type(exc).__name__, flush=True)
+    print("mv_home_composer_candidates " + str(len(candidates)), flush=True)
+    return candidates[0] if len(candidates) == 1 else None
+
+
 # Manual teaching mode: metadata only, bounded in memory, no page text or inputs.
 LEARNING_DIR = Path.home() / "Imagens-Treinamento"
 learning_state = {"active": False, "events": []}
@@ -2667,7 +2706,10 @@ async def stage_flow(request: Request):
                             await frame.evaluate(LEARNING_SCRIPT)
                         except Exception:
                             pass
+                home_prompt = None
                 if not page.url.startswith("https://flow.google.com/project/"):
+                    home_prompt = await resolve_home_composer(page)
+                if home_prompt is None and not page.url.startswith("https://flow.google.com/project/"):
                     candidate, _ = await resolve_flow_control(page, "new_project")
                     if candidate is None:
                         raise RuntimeError("new_project_button_not_found")
@@ -2688,7 +2730,7 @@ async def stage_flow(request: Request):
                                 page = found
                                 break
                             await asyncio.sleep(0.5)
-                if not page.url.startswith("https://flow.google.com/project/"):
+                if home_prompt is None and not page.url.startswith("https://flow.google.com/project/"):
                     raise RuntimeError("flow_project_not_active")
                 # Only a new, user-triggered generation attempt may leave the
                 # previous video's /edit/ view and return to the same project's
@@ -2705,32 +2747,35 @@ async def stage_flow(request: Request):
                             await frame.evaluate(LEARNING_SCRIPT)
                         except Exception:
                             pass
-                # The URL can change before the composer has hydrated.
-                # Wait for its interactive field rather than a fixed sleep.
-                try:
-                    await page.get_by_role("textbox", name=re.compile(
-                        r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
-                        state="visible", timeout=15000)
-                except Exception:
-                    await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
-                        state="visible", timeout=10000)
-                # Preserve the previously working Flow prompt locator as primary.
-                matches = []
-                for frame in page.frames[:8]:
-                    fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                    for idx in range(min(await fields.count(), 30)):
-                        field = fields.nth(idx)
-                        if not await field.is_visible():
-                            continue
-                        label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
-                        if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
-                            matches.append(field)
-                if len(matches) == 1:
-                    prompt_control = matches[0]
+                if home_prompt is not None:
+                    prompt_control = home_prompt
                 else:
-                    prompt_control, _ = await resolve_flow_control(page, "prompt")
-                    if prompt_control is None:
-                        raise RuntimeError("prompt_field_not_unique")
+                    # The URL can change before the composer has hydrated.
+                    # Wait for its interactive field rather than a fixed sleep.
+                    try:
+                        await page.get_by_role("textbox", name=re.compile(
+                            r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
+                            state="visible", timeout=15000)
+                    except Exception:
+                        await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
+                            state="visible", timeout=10000)
+                    # Preserve the previously working Flow prompt locator as primary.
+                    matches = []
+                    for frame in page.frames[:8]:
+                        fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
+                        for idx in range(min(await fields.count(), 30)):
+                            field = fields.nth(idx)
+                            if not await field.is_visible():
+                                continue
+                            label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
+                            if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
+                                matches.append(field)
+                    if len(matches) == 1:
+                        prompt_control = matches[0]
+                    else:
+                        prompt_control, _ = await resolve_flow_control(page, "prompt")
+                        if prompt_control is None:
+                            raise RuntimeError("prompt_field_not_unique")
                 await show_red_click(page, prompt_control, "click_prompt")
                 await prompt_control.click(timeout=4000)
                 await prompt_control.fill(prompt.strip(), timeout=8000)
