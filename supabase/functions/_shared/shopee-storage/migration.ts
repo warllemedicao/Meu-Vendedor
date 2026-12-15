@@ -11,6 +11,9 @@ type Membership = {
   shop_id: string;
   item_id: string;
   content: string;
+  detail_key?: string | null;
+  detail_digest?: string | null;
+  block_offset?: number | null;
 };
 
 export function compactMigrationContent(content: Record<string, unknown>) {
@@ -35,9 +38,17 @@ export async function migrateCatalogDetails(limit = 200) {
     await db.write([{ sql: "ALTER TABLE catalog_detail_objects ADD COLUMN block_offset INTEGER NOT NULL DEFAULT 0" }]);
   }
   const { rows } = await db.query<Membership>(
-    `SELECT id,connection_id,reference_id,generation,shop_id,item_id,content
-      FROM catalog_memberships
-      WHERE json_type(content,'$._description') IS NULL ORDER BY id
+    `SELECT m.id,m.connection_id,m.reference_id,m.generation,m.shop_id,m.item_id,m.content,
+      d.key AS detail_key,d.digest AS detail_digest,d.block_offset
+      FROM catalog_memberships m LEFT JOIN catalog_detail_objects d
+        ON d.connection_id=m.connection_id AND d.reference_id=m.reference_id AND d.generation=m.generation
+        AND d.shop_id=m.shop_id AND d.item_id=m.item_id
+      WHERE json_type(m.content,'$._description') IS NULL
+        OR json_type(m.content,'$.description') IS NOT NULL
+        OR json_type(m.content,'$.originalDescription') IS NOT NULL
+        OR json_type(m.content,'$.attributes') IS NOT NULL
+        OR json_type(m.content,'$.models') IS NOT NULL
+      ORDER BY m.id
       LIMIT ?`,
     [limit],
   );
@@ -51,8 +62,25 @@ export async function migrateCatalogDetails(limit = 200) {
   for (const [groupKey, group] of groups) {
     const [connection, generation, reference] = groupKey.split("|");
     const items: Array<{ offset: number; shop_id: string; item_id: string; detail: Record<string, unknown> }> = [];
+    const mergedById = new Map<number, Record<string, unknown>>();
+    type DetailBlock = { items?: Array<{ offset:number;shop_id:string;item_id:string;detail:Record<string,unknown> }> } | null;
+    const blocks = new Map<string, DetailBlock>();
     for (const row of group) {
-      const content = JSON.parse(row.content) as Record<string, unknown>;
+      const inline = JSON.parse(row.content) as Record<string, unknown>;
+      let prior: Record<string, unknown> = {};
+      if (row.detail_key) {
+        if (!row.detail_digest) throw new Error("catalog_detail_missing");
+        if (!blocks.has(row.detail_key)) {
+          await catalogWriter(connection).reserveCapacity(0,0,1,0,1);
+          blocks.set(row.detail_key, await archive.load(row.detail_key,row.detail_digest) as DetailBlock);
+        }
+        const item = blocks.get(row.detail_key)?.items?.find(entry =>
+          entry.offset===row.block_offset && entry.shop_id===row.shop_id && entry.item_id===row.item_id);
+        if (!item) throw new Error("catalog_detail_missing");
+        prior = item.detail;
+      }
+      const content = { ...prior, ...inline };
+      mergedById.set(row.id,content);
       const detail = {
         description: content.description,
         originalDescription: content.originalDescription,
@@ -88,7 +116,7 @@ export async function migrateCatalogDetails(limit = 200) {
     }
     for (const row of group) statements.push({
       sql:"UPDATE catalog_memberships SET content=? WHERE id=? AND content=?",
-      args:[JSON.stringify(compactMigrationContent(JSON.parse(row.content))),row.id,row.content],
+      args:[JSON.stringify(compactMigrationContent(mergedById.get(row.id)!)),row.id,row.content],
     });
     const result = await db.write(statements);
     const changes = result.slice(-group.length).reduce((total,entry)=>total+(entry?.affected_row_count??0),0);
