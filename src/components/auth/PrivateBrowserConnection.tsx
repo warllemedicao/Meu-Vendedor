@@ -5,6 +5,7 @@ import { getSupabase } from "@/lib/supabase/client";
 
 type BrowserResponse = {
   running?: boolean; status?: string; viewUrl?: string; error?: string;
+  inspection?: { pageState: string; promptRecognized: boolean; controls: Array<Record<string, unknown>> };
   recorded?: number; active?: boolean;
   generationStarted?: boolean; promptStaged?: boolean; imagesSubmitted?: number;
   referencesIncluded?: boolean; settingsApplied?: boolean;
@@ -162,8 +163,9 @@ export function PrivateBrowserConnection() {
         setViewUrl(url.toString());
         setMessage("Tela privada do Chrome de Produtos conectada.");
       } else {
-        setMessage("Inspeção recebida. Consulte também os registros do Modal.");
-        log("Inspeção do editor concluída.");
+        if (!data.inspection) throw new Error("O executor não retornou o relatório detalhado.");
+        setMessage("Inspeção concluída sem cliques. Consulte o relatório abaixo.");
+        log("Inspeção: " + data.inspection.pageState + " · " + data.inspection.controls.length + " controles.\n" + JSON.stringify(data.inspection, null, 2));
       }
     });
   }
