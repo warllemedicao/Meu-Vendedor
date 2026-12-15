@@ -105,7 +105,7 @@ export async function details(connection: string, shop: string, item: string) {
       blocks.set(row.key, (async () => {
         const db=turso();
         await db.write([{sql:`INSERT INTO catalog_usage(month,r2_class_b) VALUES(?,1)
-          ON CONFLICT(month) DO UPDATE SET r2_class_b=CASE WHEN r2_class_b<8000000 THEN r2_class_b+1 END`, args:[month]}]);
+          ON CONFLICT(month) DO UPDATE SET r2_class_b=CASE WHEN r2_class_b<8000000 THEN r2_class_b+1 ELSE NULL END`, args:[month]}]);
         return archive.load(row.key!,row.digest!);
       })());
     }
