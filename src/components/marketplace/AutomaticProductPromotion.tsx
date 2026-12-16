@@ -3,8 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 
-type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;createdAt:string;videoReady:boolean};
-type Result = {jobs?:Job[];job?:Job;downloadUrl?:string;bytes?:number;error?:string};
+type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;createdAt:string;videoReady:boolean;scheduled?:boolean;sequence?:number|null};
+type Rule={day:number;time:string;count:number};
+type Schedule={enabled:boolean;rules:Rule[]};
+type Batch={date:string;target:number;status:string;completed:number};
+type Result = {jobs?:Job[];job?:Job;downloadUrl?:string;bytes?:number;error?:string;schedule?:Schedule;batch?:Batch|null};
 const labels:Record<string,string>={
  selecting:"Selecionando produto",linking:"Gerando link",analyzing:"Criando e aprovando roteiro",
  starting:"Aguardando navegador de Produtos",ready_to_send:"Preparando geração",sending:"Enviando comando ao Flow",
@@ -55,6 +58,45 @@ function JobProgress({job,stale,lastChecked}:{job:Job;stale:boolean;lastChecked:
    </div>
  </div>;
 }
+const weekdays=[{day:1,name:"Segunda-feira"},{day:2,name:"Terça-feira"},{day:3,name:"Quarta-feira"},{day:4,name:"Quinta-feira"},{day:5,name:"Sexta-feira"},{day:6,name:"Sábado"},{day:0,name:"Domingo"}];
+function Programmer({schedule,batch,busy,onSave}:{schedule:Schedule;batch:Batch|null;busy:boolean;onSave:(schedule:Schedule)=>Promise<boolean>}){
+ const [rules,setRules]=useState<Rule[]>(schedule.rules);
+ const [enabled,setEnabled]=useState(schedule.enabled);
+ const [consent,setConsent]=useState(false);
+ const [notice,setNotice]=useState("");
+ const batchLabels:Record<string,string>={active:"Em andamento",completed:"Concluído",failed:"Interrompido por falha",cancelled:"Pausado"};
+ const valid=rules.length>0&&rules.every(rule=>/^([01]\d|2[0-3]):[0-5]\d$/.test(rule.time)&&Number.isInteger(rule.count)&&rule.count>=1&&rule.count<=20);
+ function toggle(day:number){setRules(prev=>prev.some(rule=>rule.day===day)?prev.filter(rule=>rule.day!==day):[...prev,{day,time:"08:00",count:1}]);}
+ function edit(day:number,patch:Partial<Rule>){setRules(prev=>prev.map(rule=>rule.day===day?{...rule,...patch}:rule));}
+ async function save(){
+   setNotice("");
+   const ok=await onSave({enabled,rules:!enabled&&!valid&&rules.length>0?schedule.rules:rules});
+   if(ok){setConsent(false);setNotice(enabled?"Programação salva e ativada.":"Programação pausada; a geração em curso não será interrompida.");}
+   else setNotice("Não foi possível salvar a programação. Tente novamente.");
+ }
+ return <details className="rounded-lg border border-border">
+   <summary className="cursor-pointer px-3 py-3 font-semibold text-sm">Programador <span className={`ml-2 text-xs font-normal ${schedule.enabled?"text-emerald-600 dark:text-emerald-400":"text-muted"}`}>{schedule.enabled?"Ativo":"Desativado"}</span></summary>
+   <div className="border-t border-border px-3 py-3 space-y-3">
+     <p className="text-xs text-muted">Horário de Brasília. Escolha o início e a quantidade de vídeos de cada dia. Um vídeo por vez, mesmo com o app fechado.</p>
+     <div className="space-y-2">
+       {weekdays.map(({day,name})=>{
+         const rule=rules.find(item=>item.day===day);
+         return <div key={day} className="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[1fr_8rem_7rem] sm:items-center">
+           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(rule)} onChange={()=>toggle(day)} disabled={busy}/>{name}</label>
+           {rule&&<><label className="text-xs text-muted">Início<input type="time" aria-label={`Horário de ${name}`} value={rule.time} onChange={e=>edit(day,{time:e.target.value})} disabled={busy} className="block w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm text-foreground"/></label>
+           <label className="text-xs text-muted">Vídeos<input type="number" aria-label={`Vídeos de ${name}`} min={1} max={20} value={Number.isFinite(rule.count)?rule.count:""} onChange={e=>edit(day,{count:e.target.valueAsNumber})} disabled={busy} className="block w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm text-foreground"/></label></>}
+         </div>;
+       })}
+     </div>
+     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setConsent(false);}}/>Ativar programação semanal</label>
+     {enabled&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)}/>Autorizo as gerações programadas e o consumo de créditos do Flow.</label>}
+     <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy||(enabled&&(!valid||!consent))} onClick={()=>void save()}>{enabled?"Salvar e ativar":"Salvar e pausar"}</button>
+     {notice&&<p role="status" className="text-xs">{notice}</p>}
+     <p className="text-xs text-muted">O horário precisa ser futuro no dia da ativação. O lote não repete vídeos; se uma geração falhar, interrompe o lote. Pausar cancela os vídeos não iniciados.</p>
+     {batch&&<p className="text-xs border-t border-border pt-2"><strong>Último lote:</strong> {batch.date.split("-").reverse().join("/")} · {batch.completed}/{batch.target} vídeos · {batchLabels[batch.status]??batch.status}</p>}
+   </div>
+ </details>;
+}
 async function invoke(body:Record<string,unknown>):Promise<Result>{
  const client=getSupabase();if(!client)throw new Error("Entre na sua conta.");
  const {data,error}=await client.functions.invoke<Result>("divulgador-produtos-automatico",{body});
@@ -69,6 +111,7 @@ async function invoke(body:Record<string,unknown>):Promise<Result>{
 export function AutomaticProductPromotion(){
  const [jobs,setJobs]=useState<Job[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const pending=useRef(false), requestId=useRef<string|null>(null), mutation=useRef(0);
+ const [schedule,setSchedule]=useState<Schedule|null>(null),[batch,setBatch]=useState<Batch|null>(null);
  const [statusStale,setStatusStale]=useState(false),[lastChecked,setLastChecked]=useState<number|null>(null);
  useEffect(()=>{
    let disposed=false, running=false, hasActive=false;
@@ -81,7 +124,7 @@ export function AutomaticProductPromotion(){
        const data=await invoke({action:"status"});
        if(!disposed&&revision===mutation.current&&!pending.current){
          const current=data.jobs??[];hasActive=current.some(active);
-         setJobs(current);setAvailable(true);setStatusStale(false);setLastChecked(Date.now());
+         setJobs(current);if(data.schedule)setSchedule(data.schedule);setBatch(data.batch??null);setAvailable(true);setStatusStale(false);setLastChecked(Date.now());
        }
      }
      catch(e){
@@ -131,6 +174,15 @@ export function AutomaticProductPromotion(){
    catch{setMessage("Não foi possível encerrar a tarefa. Aguarde e tente novamente.");}
    finally{mutation.current++;pending.current=false;setBusy(false);}
  }
+ async function saveSchedule(value:Schedule){
+   if(pending.current)return false;
+   pending.current=true;mutation.current++;setBusy(true);
+   try{const result=await invoke({action:"schedule_save",...value,consent:value.enabled});
+     if(!result.schedule)return false;
+     setSchedule(result.schedule);return true;
+   }catch{return false;}
+   finally{mutation.current++;pending.current=false;setBusy(false);}
+ }
  if(!available)return null;
  const blocked=jobs.some(j=>active(j)||j.phase==="needs_review");
  return <section className="rounded-xl border border-border p-4 space-y-3" aria-label="Divulgador automático">
@@ -138,11 +190,12 @@ export function AutomaticProductPromotion(){
      <button type="button" disabled={busy||blocked} onClick={()=>void enqueue()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Divulgador automático</button>
      <span className="text-xs text-muted">Inicia uma divulgação Shopee e autoriza o consumo de créditos do Flow.</span>
    </div>
+   {schedule&&<Programmer schedule={schedule} batch={batch} busy={busy} onSave={saveSchedule}/>}
    {message&&<p role="status" className="text-sm">{message}</p>}
    {statusStale&&<p role="status" className="text-xs text-amber-600 dark:text-amber-400">Estado não atualizado. Mantendo o último resultado confirmado pelo servidor.</p>}
    {jobs.length>0&&<div className="space-y-2" aria-label="Histórico de divulgações">
      {jobs.map(job=><div key={job.id} className="rounded-lg border border-border p-3 text-sm">
-       <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}</strong>{!active(job)&&<span>{labels[job.phase]??job.phase}</span>}</div>
+       <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}{job.scheduled&&<span className="ml-2 text-xs font-normal text-muted">Programado{job.sequence?` #${job.sequence}`:""}</span>}</strong>{!active(job)&&<span>{labels[job.phase]??job.phase}</span>}</div>
        {active(job)&&<JobProgress job={job} stale={statusStale} lastChecked={lastChecked}/>}
        {job.phase==="needs_review"&&<p className="text-xs mt-1 text-muted">A geração não será repetida automaticamente. Encerrar libera o navegador sem solicitar outro vídeo.</p>}
        {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{job.failure==="no_eligible_product"?"Nenhum produto elegível encontrado.":"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
