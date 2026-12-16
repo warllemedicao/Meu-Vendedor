@@ -121,7 +121,7 @@ export async function fetchShopeePage(credentials: ShopeeCredentials, query: Sho
     const products = result.nodes.map(normalizeProduct).filter(row => row.shop_id === exact.shop && row.item_id === exact.item).slice(0, 1);
     return { products, hasNextPage: false, searchFallback: false, page: 1 };
   }
-  const variables = { page: checked.page, limit: 20, keyword: checked.keyword, sortType: checked.sort === "price" ? 4 : checked.sort === "commission" ? 5 : 2 };
+  const variables = { page: checked.page, limit: checked.keyword ? 10 : 20, keyword: checked.keyword, sortType: checked.sort === "price" ? 4 : checked.sort === "commission" ? 5 : 2 };
   let data: Record<string, unknown>;
   const searchFallback = false;
   try { data = await shopeeRequest(credentials, BROWSE_QUERY, variables, fetcher); }
@@ -132,7 +132,7 @@ export async function fetchShopeePage(credentials: ShopeeCredentials, query: Sho
     data = await shopeeRequest(credentials, unsortedQuery, unsortedVariables, fetcher);
   }
   const connection = data.productOfferV2 as { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
-  if (!connection || !Array.isArray(connection.nodes) || connection.nodes.length > 20 || typeof connection.pageInfo?.hasNextPage !== "boolean") throw new IntegrationError("invalid_response", "A lista de ofertas recebida é inválida.");
+  if (!connection || !Array.isArray(connection.nodes) || connection.nodes.length > variables.limit || typeof connection.pageInfo?.hasNextPage !== "boolean") throw new IntegrationError("invalid_response", "A lista de ofertas recebida é inválida.");
   const products = [...new Map(connection.nodes.map(row => { const product = normalizeProduct(row); return [product.external_id, product] as const; })).values()];
   return { products, page: checked.page, hasNextPage: connection.pageInfo.hasNextPage, searchFallback };
 }
