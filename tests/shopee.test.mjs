@@ -74,12 +74,22 @@ test('paginação valida entrada, propaga fim de resultados e não transforma fa
  await assert.rejects(fetchShopeePage(credentials,{page:1,keyword:'',sort:'sales'},async()=>new Response('',{status:429})),e=>e.code==='rate_limited');
 });
 
-test('System Error apenas na busca mantém catálogo paginado e sinaliza filtro local sem culpar credenciais', async () => {
+test('System Error na busca repete sem ordenação preservando palavra-chave', async () => {
  const {fetchShopeePage}=await import('../supabase/functions/marketplace/_shared/shopee.ts');let calls=0;
  const result=await fetchShopeePage(credentials,{page:4,keyword:'vestido',sort:'sales'},async(_url,options)=>{
   const body=JSON.parse(options.body);assert.equal(body.variables.page,4);calls++;
-  if(body.variables.keyword)return Response.json({errors:[{message:'System Error',extensions:{code:10000}}]});
+  assert.equal(body.variables.keyword,'vestido');
+  if(calls===1)return Response.json({errors:[{message:'System Error',extensions:{code:10000}}]});
+  assert.ok(!('sortType' in body.variables));assert.ok(!body.query.includes('sortType'));
   return Response.json({data:{productOfferV2:{nodes:[product],pageInfo:{hasNextPage:true}}}});
  });
- assert.equal(calls,2);assert.equal(result.searchFallback,true);assert.equal(result.products.length,1);assert.equal(result.hasNextPage,true);
+ assert.equal(calls,2);assert.equal(result.searchFallback,false);assert.equal(result.products.length,1);assert.equal(result.hasNextPage,true);
 });
+
+ test('partial Shopee keyword is never erased even when both requests fail', async () => {
+ const {fetchShopeePage}=await import('../supabase/functions/marketplace/_shared/shopee.ts');let calls=0;
+ await assert.rejects(fetchShopeePage(credentials,{page:1,keyword:'Espanta Mosca',sort:'sales'},async(_url,options)=>{
+ const body=JSON.parse(options.body);calls++;assert.equal(body.variables.keyword,'Espanta Mosca');
+ return Response.json({errors:[{message:'System Error',extensions:{code:10000}}]});
+ }),e=>e.code==='provider_system_error');assert.equal(calls,2);
+ });
