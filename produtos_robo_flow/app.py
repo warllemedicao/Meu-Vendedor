@@ -2266,7 +2266,7 @@ async def flow_upload_references(page, images, prompt_control):
 
 
 async def configure_flow_agent(page, prompt_control):
-    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → Back → Back.
+    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → 10s → Back → Back.
 
     This deliberately does not look for the old Save dialog: the current
     Google Flow UI has nested settings pages with back arrows instead.
@@ -2274,6 +2274,8 @@ async def configure_flow_agent(page, prompt_control):
     def locators(frame, pattern):
         return (
             frame.get_by_role("button", name=re.compile(pattern, re.I)),
+            frame.get_by_role("radio", name=re.compile(pattern, re.I)),
+            frame.get_by_role("option", name=re.compile(pattern, re.I)),
             frame.get_by_text(re.compile(pattern, re.I), exact=True),
         )
 
@@ -2291,7 +2293,7 @@ async def configure_flow_agent(page, prompt_control):
                         continue
                     # A text node inside a button resolves to the same button.
                     button = await control.evaluate_handle(
-                        "el => el.closest('button,[role=button]') || el")
+                        "el => el.closest('button,[role=button],[role=radio],[role=option],[role=tab],label') || el")
                     target = button.as_element() or handle
                     identity = await target.evaluate(
                         "el => {if(!el.dataset.mvSettingsProbe) el.dataset.mvSettingsProbe="
@@ -2465,6 +2467,65 @@ async def configure_flow_agent(page, prompt_control):
         await show_red_click(page, ratio, "click_video_ratio")
         await ratio.click(timeout=4000)
     record_event("settings_video_ratio_9_16_applied")
+
+    # Select the ten-second control in this confirmed Video defaults panel.
+    # Fail closed rather than generate with an unverified duration.
+    duration_pattern = r"^\s*10\s*(?:s|sec\.?|seg\.?|seconds?|segundos?)\s*$"
+    duration_value_pattern = r"(?:^|\b)10\s*(?:s|sec\.?|seg\.?|seconds?|segundos?)\b"
+    async def duration_options():
+        return await unique_visible(settings_frame, duration_pattern)
+    async def duration_confirmed(control):
+        return await control.evaluate("""el=>{
+            const selected=n=>n&&(n.checked===true||
+              n.getAttribute('aria-checked')==='true'||n.getAttribute('aria-pressed')==='true'||
+              n.getAttribute('aria-selected')==='true'||['checked','active','selected','on'].includes(n.getAttribute('data-state')));
+            return selected(el)||selected(el.closest('[role=radio],[role=option],[role=tab]'))||
+              !!el.querySelector('input:checked,[aria-checked=true],[aria-selected=true]');
+        }""")
+    duration = await duration_options()
+    duration_menu = None
+    current_text = ""
+    if not duration:
+        menus = await unique_visible(settings_frame,
+            r"^\s*(?:(?:video )?duration|dura[cç][aã]o(?: do v[ií]deo)?)(?:\s*[:–-]?\s*\d+\s*(?:s|sec|seg|seconds?|segundos?))?\s*$")
+        if len(menus) != 1 or not await menus[0].is_enabled():
+            raise RuntimeError("flow_settings_duration_not_found")
+        duration_menu = menus[0]
+        current_text = await duration_menu.evaluate("""el=>[el.getAttribute('aria-label'),el.innerText].filter(Boolean).join(' ')""")
+        if not re.search(duration_value_pattern, current_text, re.I):
+            await show_red_click(page, duration_menu, "click_video_duration_menu")
+            await duration_menu.click(timeout=4000)
+            for _ in range(12):
+                duration = await duration_options()
+                if duration:
+                    break
+                await page.wait_for_timeout(300)
+    if duration:
+        if len(duration) != 1 or not await duration[0].is_enabled():
+            raise RuntimeError("flow_settings_duration_ambiguous")
+        if not await duration_confirmed(duration[0]):
+            await show_red_click(page, duration[0], "click_video_duration_10s")
+            await duration[0].click(timeout=4000)
+        duration_verified = False
+        for _ in range(12):
+            options = await duration_options()
+            if len(options)==1 and await duration_confirmed(options[0]):
+                duration_verified = True
+                break
+            if duration_menu is not None:
+                try:
+                    label = await duration_menu.evaluate("""el=>[el.getAttribute('aria-label'),el.innerText].filter(Boolean).join(' ')""", timeout=600)
+                    if re.search(duration_value_pattern, label, re.I):
+                        duration_verified = True
+                        break
+                except Exception:
+                    pass
+            await page.wait_for_timeout(250)
+        if not duration_verified:
+            raise RuntimeError("flow_settings_duration_unverified")
+    elif duration_menu is None or not re.search(duration_value_pattern, current_text, re.I):
+        raise RuntimeError("flow_settings_duration_not_found")
+    record_event("settings_video_duration_10s_verified")
 
     # 4. Back to Agent settings, 5. Back to the composer.
     video_heading = await visible_title(settings_frame, video_title)
@@ -2907,7 +2968,8 @@ async def stage_flow(request: Request):
                        "flow_settings_missing_confirmation", "flow_settings_missing_image_ratio",
                        "flow_settings_missing_image_count", "flow_settings_missing_video_ratio",
                        "flow_settings_missing_video_count", "flow_settings_missing_image_model",
-                       "flow_generate_button_unverified"}
+                       "flow_settings_duration_not_found", "flow_settings_duration_ambiguous",
+                       "flow_settings_duration_unverified", "flow_generate_button_unverified"}
             code = str(exc) if str(exc) in allowed else "flow_interaction_failed"
             # Sanitized failure code and exception class only; never log browser text.
             print("mv_stage_failure_diagnostic " + __import__("json").dumps({
