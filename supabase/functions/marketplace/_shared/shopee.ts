@@ -122,11 +122,14 @@ export async function fetchShopeePage(credentials: ShopeeCredentials, query: Sho
     return { products, hasNextPage: false, searchFallback: false, page: 1 };
   }
   const variables = { page: checked.page, limit: 20, keyword: checked.keyword, sortType: checked.sort === "price" ? 4 : checked.sort === "commission" ? 5 : 2 };
-  let data: Record<string, unknown>; let searchFallback = Boolean(checked.fallback && checked.keyword);
-  try { data = await shopeeRequest(credentials, BROWSE_QUERY, searchFallback ? { ...variables, keyword: "" } : variables, fetcher); }
+  let data: Record<string, unknown>;
+  const searchFallback = false;
+  try { data = await shopeeRequest(credentials, BROWSE_QUERY, variables, fetcher); }
   catch (error) {
-    if (searchFallback || !checked.keyword || !(error instanceof IntegrationError) || error.code !== "provider_system_error") throw error;
-    data = await shopeeRequest(credentials, BROWSE_QUERY, { ...variables, keyword: "" }, fetcher); searchFallback = true;
+    if (!checked.keyword || !(error instanceof IntegrationError) || !["provider_system_error", "provider_rejected"].includes(error.code)) throw error;
+    const unsortedQuery = BROWSE_QUERY.replace(",$sortType:Int", "").replace(",sortType:$sortType", "");
+    const { sortType: _sortType, ...unsortedVariables } = variables;
+    data = await shopeeRequest(credentials, unsortedQuery, unsortedVariables, fetcher);
   }
   const connection = data.productOfferV2 as { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
   if (!connection || !Array.isArray(connection.nodes) || connection.nodes.length > 20 || typeof connection.pageInfo?.hasNextPage !== "boolean") throw new IntegrationError("invalid_response", "A lista de ofertas recebida é inválida.");
