@@ -40,11 +40,14 @@ export async function fetchDiscoveryPage(
   async function read(matchId?: number) {
     const listArgs = matchId !== undefined ? `listType:3,matchId:${matchId},` : query.keyword ? "" : "listType:2,";
     const sortType = recommended ? undefined : query.sort === "price" ? 4 : query.sort === "commission" ? 5 : 2;
+    // The Brazilian Open API returns system error 10000 for some 20-item
+    // keyword searches that succeed with 10. Keep the same limit on every page.
+    const limit = query.keyword ? 10 : providerLimit;
 
     async function request(keyword?: string, sort?: number) {
       const declarations = ["$page:Int", "$limit:Int"];
       const args = ["page:$page", "limit:$limit"];
-      const variables: Record<string, unknown> = { page: query.page, limit: providerLimit };
+      const variables: Record<string, unknown> = { page: query.page, limit };
       if (keyword) {
         declarations.push("$keyword:String");
         args.push("keyword:$keyword");
@@ -59,7 +62,7 @@ export async function fetchDiscoveryPage(
       const source = `query Browse(${declarations.join(",")}){productOfferV2(${listArgs}${args.join(",")})${fields}`;
       const data = await shopeeRequest(credentials, source, variables, fetcher);
       const result = data.productOfferV2 as { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
-      if (!Array.isArray(result?.nodes) || result.nodes.length > providerLimit || typeof result.pageInfo?.hasNextPage !== "boolean") {
+      if (!Array.isArray(result?.nodes) || result.nodes.length > limit || typeof result.pageInfo?.hasNextPage !== "boolean") {
         throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
       }
       const products = result.nodes.map(normalizeProduct)

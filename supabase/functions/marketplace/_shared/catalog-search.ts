@@ -3,8 +3,11 @@ import { BROWSE_QUERY, IntegrationError, normalizeProduct, shopeeRequest, type S
 export type CatalogIdentity = { shop_id: string; item_id: string };
 export function catalogOptions(body: Record<string, unknown>) {
   const active = body.catalog === true;
+  const namedSearch = typeof body.keyword === "string" && Boolean(body.keyword.trim());
+  // Clearing filters during a name search must not silently exclude listings
+  // that have only the official cover. Keep the initial multi-photo feed.
   const photoMode: "single" | "multiple" | null = active && typeof body.singlePhoto === "boolean"
-    ? body.singlePhoto ? "single" : "multiple"
+    ? body.singlePhoto ? "single" : namedSearch && body.photos !== true ? null : "multiple"
     : null;
   const photos = active && (photoMode === "multiple" || body.photos === true);
   const description = active && body.description === true;

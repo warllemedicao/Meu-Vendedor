@@ -61,7 +61,7 @@ test('corpo de requisição é limitado inclusive sem Content-Length e só aceit
 test('busca pagina além dos primeiros 60, encaminha palavra à API e não restringe Top Performing', async () => {
  const {fetchShopeePage}=await import('../supabase/functions/marketplace/_shared/shopee.ts');
  const result=await fetchShopeePage(credentials,{page:4,keyword:'vestido midi',sort:'commission'},async(_url,options)=>{
-  const body=JSON.parse(options.body);assert.equal(body.variables.page,4);assert.equal(body.variables.keyword,'vestido midi');assert.equal(body.variables.sortType,5);assert.ok(!body.query.includes('listType:2'));
+  const body=JSON.parse(options.body);assert.equal(body.variables.page,4);assert.equal(body.variables.limit,10);assert.equal(body.variables.keyword,'vestido midi');assert.equal(body.variables.sortType,5);assert.ok(!body.query.includes('listType:2'));
   return Response.json({data:{productOfferV2:{nodes:[product],pageInfo:{hasNextPage:true}}}});
  });
  assert.equal(result.page,4);assert.equal(result.hasNextPage,true);assert.equal(result.products[0].item_id,product.itemId);

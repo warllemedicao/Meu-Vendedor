@@ -143,9 +143,11 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
         console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : knownStorageCode ?? (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name) ? "catalog_timeout" : "unexpected"), providerUnavailable: generalUnavailable }));
         if (catalogOnly) {
           general = await fetchShopeePage(credentials, query);
-        } else if (generalUnavailable && !providerExhausted) throw error;
+        } else if (generalUnavailable && !providerExhausted && query.page === 1) throw error;
+        // A failed continuation must not erase offers already gathered by the client.
+        catalogNext = false;
+        nextCatalogAfter = null;
         catalogPartial = true;
-
       }
     }
     const order = new Map((discovery ? [...(general?.products ?? []), ...verified] : [...verified, ...(general?.products ?? [])]).map(product => [product.external_id, product]));
