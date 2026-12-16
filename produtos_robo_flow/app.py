@@ -1380,8 +1380,11 @@ async def inspect(request: Request):
 # Revalidate on every use; discard stale locators and rescan when UI changes.
 FLOW_LOCATORS = {
     "new_project": [
-        ("role", "button", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project|criar projeto|create project)\s*$"),
-        ("role", "link", r"^\s*(?:\+|add)?\s*(?:novo projeto|new project|criar projeto|create project)\s*$"),
+        ("role", "button", r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:novo projeto|new project|criar projeto|create project)\s*$"),
+        ("role", "link", r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:novo projeto|new project|criar projeto|create project)\s*$"),
+    ],
+    "projects_tab": [
+        ("role", "tab", r"(?:projetos|projects)\s*$"),
     ],
     "prompt": [
         ("css", '[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]', r"o que você quer criar|what do you want to create"),
@@ -1472,6 +1475,8 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
     """Open a real project editor via discovered navigation, without generating."""
     deadline = time.monotonic() + locate_seconds
     list_opened = False
+    project_tab_clicked = False
+    tutorial_dismissed = False
     creation_clicked = False
     while time.monotonic() < deadline:
         pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
@@ -1487,7 +1492,37 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
         if home is None:
             home = flow_pages[0] if flow_pages else None
         if home is not None and not creation_clicked:
+            # The redesigned homepage opens Quick Flows by default. The
+            # observed Projects tab leads to the project's own creation UI.
+            # Never confuse the Quick Flow project-choice chip with a create action.
+            if not tutorial_dismissed:
+                welcome = home.get_by_text(re.compile(
+                    r"welcome to the new flow homepage|boas-vindas à nova página inicial do flow", re.I))
+                skips = home.get_by_role("button", name=re.compile(r"^\s*(skip|pular)\s*$", re.I))
+                if await welcome.count() and await skips.count() == 1 and await skips.is_visible() and await skips.is_enabled():
+                    try:
+                        await skips.click(trial=True, timeout=1000)
+                        await skips.click(timeout=2500)
+                        tutorial_dismissed = True
+                        deadline = time.monotonic() + locate_seconds
+                        continue
+                    except Exception:
+                        pass
+            tabs, _ = await resolve_flow_control(home, "projects_tab")
+            if tabs is not None and not project_tab_clicked:
+                selected = await tabs.get_attribute("aria-selected")
+                if selected != "true":
+                    await tabs.click(trial=True, timeout=3000)
+                    await tabs.click(timeout=4000)
+                    project_tab_clicked = True
+                    record_event("flow_project_list_opened")
+                    deadline = time.monotonic() + navigation_seconds
+                    continue
+                project_tab_clicked = True
             candidate, _ = await resolve_flow_control(home, "new_project")
+            if candidate is not None and await candidate.evaluate(
+                    "el => !!el.closest('flow-prompt-box-chip')"):
+                candidate = None
             kind = "create_project" if candidate is not None else None
             if candidate is None:
                 candidate, kind = await resolve_project_navigation(home)
@@ -2827,8 +2862,9 @@ async def stage_flow(request: Request):
                 generation_clicked = False
                 # All supported reference counts use the same verified composer
                 # Generate locator; never generate if references were not included.
-                generate_authorized = bool(images) and uploaded in (1, 2, 3) and references_included
-                if data.get("configureSettings") is True or data.get("configureAndGenerate") is True or generate_authorized:
+                references_ready = bool(images) and uploaded == len(images) and references_included
+                generate_authorized = references_ready and data.get("configureAndGenerate") is True
+                if data.get("configureSettings") is True or data.get("configureAndGenerate") is True or references_ready:
                     settings_applied = await configure_flow_agent(page, prompt_control)
                 if generate_authorized and settings_applied:
                     from flow_video_download import gallery_thumbnail_fingerprints
