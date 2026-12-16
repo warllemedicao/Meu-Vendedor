@@ -15,12 +15,12 @@ const storage = db.storage.from("mv-video-assets");
 const table = "mv_auto_product_jobs";
 const origin = "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-type Row = {id:string;user_id:string;phase:Job["phase"];version:number;state:Partial<Job>&{scanPosition?:Position};next_run_at:string;lease_id:string|null;lease_until:string|null;created_at:string};
+type Row = {id:string;user_id:string;phase:Job["phase"];version:number;state:Partial<Job>&{scanPosition?:Position};next_run_at:string;lease_id:string|null;lease_until:string|null;created_at:string;schedule_batch_id?:string|null;schedule_sequence?:number|null};
 class Failure extends Error { constructor(readonly code:string, readonly status=503){super(code);} }
 function ownerId(){return Deno.env.get("MV_PRIVATE_BROWSER_OWNER_USER_ID") ?? "";}
 function jobFrom(row:Row):Job { return {...row.state,id:row.id,userId:row.user_id,phase:row.phase,version:row.version,nextRunAt:Date.parse(row.next_run_at)}; }
 function checked<T>(result:{data:T;error:unknown}):T {if(result.error)throw new Failure("storage_unavailable");return result.data;}
-function summary(row:Row){const j=jobFrom(row);return {id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,videoReady:j.phase==="completed"&&j.outputId===j.id};}
+function summary(row:Row){const j=jobFrom(row);return {id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id};}
 function serviceBase(){
  const base=new URL(Deno.env.get("MV_PRIVATE_BROWSER_URL")??"");
  if(base.protocol!=="https:"||base.pathname!=="/"||base.search||base.hash||base.username||base.password)throw new Failure("flow_not_configured");
@@ -102,8 +102,17 @@ async function selectProduct(job:Job,position:Position,onPosition:(next:Position
  if(result.kind==="exhausted")return null;
  return selected;
 }
-function launchWorker(){
- const task=runOne().catch(()=>console.warn("auto_product_worker_failed"));
+async function runScheduledTick(){
+ const owner=ownerId();
+ if(uuid.test(owner)&&!isShopeeReviewer(owner)){
+   // Schedule errors must not stop an existing manual or automatic job.
+   try{checked(await db.rpc("mv_auto_product_schedule_tick",{p_user_id:owner}));}
+   catch{console.warn("auto_product_schedule_tick_failed");}
+ }
+ await runOne();
+}
+function launchWorker(scheduled=false){
+ const task=(scheduled?runScheduledTick():runOne()).catch(()=>console.warn("auto_product_worker_failed"));
  const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil(p:Promise<unknown>):void}}).EdgeRuntime;
  if(runtime)runtime.waitUntil(task);
  return task;
@@ -194,7 +203,7 @@ Deno.serve(async request=>{
    const body=JSON.parse(text) as Record<string,unknown>;
    if(body.action==="tick"){
      if(!await secretMatches(request.headers.get("x-worker-secret"),Deno.env.get("MV_VIDEO_WORKER_SECRET")??""))return reply({error:"forbidden"},403);
-     void launchWorker();
+     void launchWorker(true);
      return reply({accepted:true},202);
    }
    const token=request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
@@ -207,9 +216,30 @@ Deno.serve(async request=>{
      checked(await db.from("mv_auto_product_manual_history").upsert({user_id:user.id,platform:"shopee",external_id:product.external_id},{onConflict:"user_id,platform,external_id",ignoreDuplicates:true}));
      return reply({recorded:true});
    }
+   if(body.action==="schedule_save"){
+     const rules=body.rules;
+     if(typeof body.enabled!=="boolean"||!Array.isArray(rules)||rules.length>7||
+       body.enabled&&(body.consent!==true||rules.length===0))return reply({error:"invalid_schedule"},400);
+     const days=new Set<number>();
+     for(const rule of rules){
+       if(!rule||typeof rule!=="object"||!Number.isInteger(rule.day)||rule.day<0||rule.day>6||
+          days.has(rule.day)||typeof rule.time!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(rule.time)||
+          !Number.isInteger(rule.count)||rule.count<1||rule.count>20)return reply({error:"invalid_schedule"},400);
+       days.add(rule.day);
+     }
+     checked(await db.rpc("mv_auto_product_schedule_save",{p_user_id:user.id,p_enabled:body.enabled,p_rules:rules}));
+     return reply({schedule:{enabled:body.enabled,rules}});
+   }
    if(body.action==="status"){
      const rows=checked(await db.from(table).select("*").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30)) as Row[];
-     return reply({jobs:rows.map(summary)});
+     const cfg=checked(await db.from("mv_auto_product_schedules").select("enabled,rules").eq("user_id",user.id).maybeSingle()) as {enabled:boolean;rules:unknown[]}|null;
+     const batch=checked(await db.from("mv_auto_product_batches").select("id,local_date,target,status").eq("user_id",user.id).order("local_date",{ascending:false}).limit(1).maybeSingle()) as {id:string;local_date:string;target:number;status:string}|null;
+     let batchSummary=null;
+     if(batch){
+       const jobs=checked(await db.from(table).select("phase").eq("schedule_batch_id",batch.id).eq("user_id",user.id)) as {phase:string}[];
+       batchSummary={date:batch.local_date,target:batch.target,status:batch.status,completed:jobs.filter(j=>j.phase==="completed").length};
+     }
+     return reply({jobs:rows.map(summary),schedule:cfg??{enabled:false,rules:[]},batch:batchSummary});
    }
    if(body.action==="enqueue"){
      if(body.consent!==true||typeof body.requestId!=="string"||!uuid.test(body.requestId))return reply({error:"consent_required"},400);
