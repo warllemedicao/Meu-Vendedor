@@ -113,6 +113,10 @@ def browser_gateway():
             await profile_volume.commit.aio()
         return response
 
+    # The new admission route commits only with Chrome stopped; download is
+    # committed at release before the worker declares success.
+    browser_service.persist_automatic_volume = profile_volume.commit.aio
+
     # The FastAPI instance from app.py owns the routes; install the startup
     # manager without changing the authenticated endpoints.
     browser_service.app.router.lifespan_context = lifecycle

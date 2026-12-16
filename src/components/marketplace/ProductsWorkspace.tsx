@@ -6,6 +6,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { useMarketplace } from "./MarketplaceProvider";
 import { ShopeeWorkspace } from "./ShopeeWorkspace";
 import { PublicProductCatalog } from "./PublicProductCatalog";
+import { AutomaticProductPromotion } from "./AutomaticProductPromotion";
 
 /** Página Produtos: somente catálogo. A gestão de lojas e conexões pertence a Conta e conexões. */
 export function ProductsWorkspace() {
@@ -31,6 +32,7 @@ export function ProductsWorkspace() {
           else setMarket("mercado-livre");
         }}>Mercado Livre</button>
     </nav>
+    {connected && <AutomaticProductPromotion key={user?.id}/>}
     {showMercadoLivre && <MercadoLivreWorkspace refreshRequest={mercadoLivreRefresh} />}
     {market === "shopee" && <ShopeeWorkspace connected={connected} signedIn={Boolean(user)} />}
     <section hidden={market !== "others"} aria-label="Produtos da vitrine pública">

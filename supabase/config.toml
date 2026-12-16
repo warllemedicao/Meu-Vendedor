@@ -69,3 +69,7 @@ verify_jwt = true
 [functions.editor-drive]
 # POST verifica a sessão Supabase. O callback Google usa state, PKCE e vínculo com o navegador.
 verify_jwt = false
+
+[functions.divulgador-produtos-automatico]
+# User access validates Auth; technical tick validates the dedicated worker secret.
+verify_jwt = false

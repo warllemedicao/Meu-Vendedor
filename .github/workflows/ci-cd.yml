@@ -12,6 +12,7 @@ on:
       - fix/campaign-review-routing
       - feat/produtos-flow-duas-etapas
       - feat/shopee-catalog-optimize
+      - feat/divulgador-produtos-automatico
   workflow_dispatch:
     inputs:
       frontend_only:

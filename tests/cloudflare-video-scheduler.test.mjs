@@ -108,3 +108,14 @@ test('unknown cron schedules fail instead of invoking either workflow', async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+test('divulgador tem cron técnico próprio e não chama outros workers', async () => {
+ const calls=[];
+ globalThis.fetch=async(url,init)=>{calls.push({url,init});return new Response(null,{status:202})};
+ try{await worker.scheduled({cron:'*/2 * * * *'},env);}finally{globalThis.fetch=originalFetch;}
+ assert.equal(calls.length,1);
+ assert.match(calls[0].url,/\/divulgador-produtos-automatico$/);
+ assert.equal(calls[0].init.headers['x-worker-secret'],videoSecret);
+ assert.equal(calls[0].init.redirect,'manual');
+ assert.deepEqual(JSON.parse(calls[0].init.body),{action:'tick'});
+});
