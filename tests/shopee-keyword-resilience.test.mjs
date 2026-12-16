@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { schema } from "../supabase/functions/_shared/shopee-storage/schema.ts";
 import { discoverCatalog } from "../supabase/functions/_shared/shopee-storage/reader.ts";
-import { verifyCatalogOffers } from "../supabase/functions/marketplace/_shared/catalog-search.ts";
+import { catalogOptions, verifyCatalogOffers } from "../supabase/functions/marketplace/_shared/catalog-search.ts";
 import { fetchDiscoveryPage, discoveryOptions } from "../supabase/functions/marketplace/_shared/ranked-browse.ts";
 
 const credentials = { appId: "test", secret: "test" };
@@ -101,4 +101,27 @@ test("relevance search retries the same partial keyword with a supported sort", 
   assert.equal(calls[1].variables.sortType,2);
   assert.ok(calls.every(call=>call.variables.keyword==="espanta mosca"));
   assert.equal(results.products[0].item_id,"22");
+});
+
+test("named searches use a stable ten-offer provider page without restricting the Shopee list", async () => {
+  const seen=[];
+  for (const page of [1,2,3]) {
+    const result=await fetchDiscoveryPage(credentials,{page,keyword:"espanta mosca",sort:"sales"},discoveryOptions({category:"todos",sort:"recommended"},page),async (_url,init)=>{
+      const {query,variables}=JSON.parse(init.body);
+      seen.push(variables);
+      assert.doesNotMatch(query,/listType|matchId/);
+      return variables.limit===20 ? systemError() : Response.json({data:{productOfferV2:{nodes:[offer(String(page))],pageInfo:{hasNextPage:page<3}}}});
+    });
+    assert.equal(result.products.length,1);
+    assert.equal(result.hasNextPage,page<3);
+    assert.equal(result.searchFallback,false);
+  }
+  assert.deepEqual(seen,[1,2,3].map(page=>({page,limit:10,keyword:"espanta mosca"})));
+});
+
+test("cleared photo filters do not hide official search hits without complementary photos", () => {
+  assert.equal(catalogOptions({catalog:true,keyword:"espanta mosca",singlePhoto:false}).photoMode,null);
+  assert.equal(catalogOptions({catalog:true,keyword:"espanta mosca",singlePhoto:true}).photoMode,"single");
+  assert.equal(catalogOptions({catalog:true,keyword:"espanta mosca",singlePhoto:false,photos:true}).photoMode,"multiple");
+  assert.equal(catalogOptions({catalog:true,keyword:"",singlePhoto:false}).photoMode,"multiple");
 });
