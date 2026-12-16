@@ -85,7 +85,7 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     const key = await encryptionKey(Deno.env.get("MV_CREDENTIAL_ENCRYPTION_KEY") ?? "");
     if (review) await consumeReviewQuota(userId, "browse");
     const credentials = await credentialsFor(review?.source_connection_id ?? connection.id, review?.source_user_id ?? userId, key);
-    const catalogOnly = !discovery && options.filtered && options.photoMode !== "single" && !exact;
+    const catalogOnly = !query.keyword && !discovery && options.filtered && options.photoMode !== "single" && !exact;
     const discoverySupplement = discovery && catalogAfter !== null;
     const discover = Boolean(discoverySupplement) || !discovery && options.active && !exact &&
       (catalogOnly || options.priority || Boolean(query.keyword)) &&
@@ -148,7 +148,7 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
     }
     const order = new Map((discovery ? [...(general?.products ?? []), ...verified] : [...verified, ...(general?.products ?? [])]).map(product => [product.external_id, product]));
     const offers = [...order.values()].filter(product =>
-      !query.keyword || exact || matchesShopeeName(product.title, query.keyword));
+      !query.keyword || exact || general?.products.some(row => row.external_id === product.external_id) || matchesShopeeName(product.title, query.keyword));
     if (!discovery && discover && !options.priority) offers.sort((a,b) => {
       if (query.sort === "price") return (a.price_min ?? a.price_max ?? Infinity) - (b.price_min ?? b.price_max ?? Infinity);
       if (query.sort === "commission") return (b.commission_rate ?? -1) - (a.commission_rate ?? -1);
