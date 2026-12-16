@@ -99,8 +99,11 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
         return result;
       })
       : fetchShopeePage(credentials, providerQuery)).catch(error => {
-      if (!discover || discovery && (!query.keyword || !(error instanceof IntegrationError) ||
-        !["provider_system_error", "provider_rejected"].includes(error.code))) throw error;
+      const recoverableKeywordError = Boolean(query.keyword) && error instanceof IntegrationError &&
+        ["provider_system_error", "provider_rejected", "provider_unavailable", "rate_limited"].includes(error.code);
+      // On continuation, even if the complementary index has ended, return a
+      // partial page instead of causing the client to discard earlier offers.
+      if (query.keyword ? !recoverableKeywordError || (!discover && query.page === 1) : !discover || Boolean(discovery)) throw error;
       generalUnavailable = true;
       return null;
     });

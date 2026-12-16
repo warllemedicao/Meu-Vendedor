@@ -44,30 +44,44 @@ export async function fetchDiscoveryPage(
     // keyword searches that succeed with 10. Keep the same limit on every page.
     const limit = query.keyword ? 10 : providerLimit;
 
-    async function request(keyword?: string, sort?: number) {
-      const declarations = ["$page:Int", "$limit:Int"];
-      const args = ["page:$page", "limit:$limit"];
-      const variables: Record<string, unknown> = { page: query.page, limit };
-      if (keyword) {
-        declarations.push("$keyword:String");
-        args.push("keyword:$keyword");
-        variables.keyword = keyword;
-      }
+    async function request(keyword?: string, sort?: number, page = query.page, pageLimit = limit) {
+      const declarations = keyword ? ["$keyword:String"] : ["$page:Int", "$limit:Int"];
+      const args = keyword ? ["keyword:$keyword"] : ["page:$page", "limit:$limit"];
+      const variables: Record<string, unknown> = keyword ? { keyword } : { page, limit: pageLimit };
       if (sort !== undefined) {
         declarations.push("$sortType:Int");
         args.push("sortType:$sortType");
         variables.sortType = sort;
       }
+      // Match the live-working request format: keyword variable, numeric paging literals.
+      if (keyword) args.push(`page:${page}`, `limit:${pageLimit}`);
       const fields = BROWSE_QUERY.slice(BROWSE_QUERY.indexOf("{nodes{"));
       const source = `query Browse(${declarations.join(",")}){productOfferV2(${listArgs}${args.join(",")})${fields}`;
       const data = await shopeeRequest(credentials, source, variables, fetcher);
       const result = data.productOfferV2 as { nodes?: unknown[]; pageInfo?: { hasNextPage?: boolean } } | undefined;
-      if (!Array.isArray(result?.nodes) || result.nodes.length > limit || typeof result.pageInfo?.hasNextPage !== "boolean") {
+      if (!Array.isArray(result?.nodes) || result.nodes.length > pageLimit || typeof result.pageInfo?.hasNextPage !== "boolean") {
         throw new IntegrationError("invalid_response", "A Shopee retornou uma página de produtos inválida.");
       }
       const products = result.nodes.map(normalizeProduct)
         .filter(product => matchId === undefined || !query.keyword || matchesShopeeName(product.title, query.keyword));
       return { products, hasNextPage: result.pageInfo.hasNextPage, matchId };
+    }
+
+    async function splitKeywordPage(original: unknown) {
+      if (!(original instanceof IntegrationError) || original.code !== "provider_system_error" ||
+          !query.keyword || matchId !== undefined || query.page > 1073741823) throw original;
+      // A 10-item logical page corresponds to two 5-item provider pages.
+      // Do not reset the offset or remove terms when the provider rejects it.
+      const firstPage = query.page * 2 - 1;
+      const first = await request(query.keyword, undefined, firstPage, 5);
+      if (!first.hasNextPage) return { ...first, searchFallback: false };
+      try {
+        const second = await request(query.keyword, undefined, firstPage + 1, 5);
+        return { ...second, products: [...first.products, ...second.products], searchFallback: false };
+      } catch (error) {
+        if (!(error instanceof IntegrationError)) throw error;
+        return { ...first, searchFallback: true };
+      }
     }
 
     try {
@@ -78,12 +92,14 @@ export async function fetchDiscoveryPage(
         try {
           return { ...await request(query.keyword), searchFallback: false };
         } catch (keywordError) {
-          if (!unsupportedOptions(keywordError) || !query.keyword || matchId === undefined) throw keywordError;
+          if (matchId === undefined && query.keyword) return await splitKeywordPage(keywordError);
+          if (!unsupportedOptions(keywordError) || !query.keyword) throw keywordError;
         }
       } else if (query.keyword) {
         try { return { ...await request(query.keyword, 2), searchFallback: false }; }
         catch (keywordError) {
-          if (!unsupportedOptions(keywordError) || matchId === undefined) throw keywordError;
+          if (matchId === undefined) return await splitKeywordPage(keywordError);
+          if (!unsupportedOptions(keywordError)) throw keywordError;
         }
       } else throw error;
       return { ...await request(), searchFallback: true };
