@@ -6,7 +6,7 @@ test("fila persistente impede duplicidade, exige lease e protege os dados",async
  const db=new PGlite();
  try{
   await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select null::uuid$$;");
-  await db.exec(await readFile(new URL("../supabase/migrations/20261216110000_divulgador_produtos_automatico.sql",import.meta.url),"utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261216105825_divulgador_produtos_automatico.sql",import.meta.url),"utf8"));
   const owner="00000000-0000-0000-0000-000000000001",lease="00000000-0000-0000-0000-000000000002";
   const req="00000000-0000-0000-0000-000000000003",req2="00000000-0000-0000-0000-000000000004";
   await db.query("insert into auth.users values($1)",[owner]);

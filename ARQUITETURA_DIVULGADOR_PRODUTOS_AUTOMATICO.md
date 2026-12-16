@@ -29,7 +29,7 @@ O componente ProductFlowProduction usa setTimeout, fetch e Blob/URL.createObject
 
 - _shared/orchestrator.ts: máquina de estados, portas de integração, checkpoints, validação, proteção contra reenvio de geração e resultado obrigatório antes de conclusão.
 - _shared/catalog-selection.ts: seleção por cursor com volta ao início e limites de leitura, não termina ao receber um lote sem elegível.
-- Migração 20261216110000_divulgador_produtos_automatico.sql: fila, unicidade, lease e controle de acesso; validar em banco de teste antes de aplicar.
+- Migração 20261216105825_divulgador_produtos_automatico.sql: fila, unicidade, lease e controle de acesso; testada na suíte de banco e aplicada ao Supabase; RLS e permissões verificadas; fila vazia, nenhuma geração solicitada.
 - Edge Function real e botão Produtos, cron técnico Cloudflare e reserva/entrega exclusiva no Modal. Testes de integração do executor com dependências simuladas. Não houve ainda um vídeo real desta ferramenta.
 - Testes de unidade simulados: elegibilidade, busca em páginas diferentes, esgotamento real, conflito de reserva, sequência, retomada sem reenvio, navegador ocupado, prompt/link inválidos, download não confirmado.
 

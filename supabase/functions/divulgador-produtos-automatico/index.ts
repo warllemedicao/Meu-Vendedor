@@ -35,9 +35,10 @@ async function flow(job:Job,path:string,method:"GET"|"POST"="POST",payload?:unkn
 }
 async function marketplace(action:"open_product"|"generate_link",payload:Record<string,unknown>){
  const res=await fetch(url+"/functions/v1/marketplace",{method:"POST",headers:{apikey:key,authorization:"Bearer "+key,"x-mv-auto-service":key,"content-type":"application/json"},body:JSON.stringify({action,platform:"shopee",...payload}),signal:AbortSignal.timeout(25_000)});
- const data=await res.json().catch(()=>({}));
- if(!res.ok)throw new Failure(typeof data.error?.code==="string"&&["product_not_found","offer_expired","stale_product","operation_busy","not_connected"].includes(data.error.code)?data.error.code:"marketplace_unavailable",res.status);
- return data as Record<string,unknown>;
+ const data=await res.json().catch(()=>({})) as {error?:{code?:unknown}}&Record<string,unknown>;
+ const code=data?.error?.code;
+ if(!res.ok)throw new Failure(typeof code==="string"&&["product_not_found","offer_expired","stale_product","operation_busy","not_connected"].includes(code)?code:"marketplace_unavailable",res.status);
+ return data;
 }
 function ownedReference(job:Job,path:string){return path.startsWith(job.userId+"/inputs/auto-"+job.id+"-");}
 async function cleanupReferences(job:Job){
