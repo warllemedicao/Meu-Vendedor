@@ -134,16 +134,18 @@ async function browse(userId: string, body: Record<string, unknown>, review?: Re
         const candidates = found.slice(0, candidatesPerPage);
         if (query.keyword) for (const product of candidates) indexedMatches.add(`${product.shop_id}:${product.item_id}`);
         verified = await verifyCatalogOffers(credentials, candidates
-          .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)));
+          .filter(product => !seen.has(`${product.shop_id}:${product.item_id}`)), fetch, () => { catalogPartial = true; });
         if (discovery) for (const product of verified) indexedMatches.add(product.external_id);
         const last = candidates.at(-1);
         if (catalogNext && last) nextCatalogAfter = `${last.shop_id}:${last.item_id}`;
       } catch (error) {
+        const knownStorageCode = error instanceof Error && /^catalog_[a-z_]+$/.test(error.message) ? error.message : undefined;
+        console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : knownStorageCode ?? (error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name) ? "catalog_timeout" : "unexpected"), providerUnavailable: generalUnavailable }));
         if (catalogOnly) {
           general = await fetchShopeePage(credentials, query);
         } else if (generalUnavailable && !providerExhausted) throw error;
         catalogPartial = true;
-        console.warn(JSON.stringify({ event: "shopee_browse_catalog_partial", code: error instanceof IntegrationError ? error.code : "unexpected" }));
+
       }
     }
     const order = new Map((discovery ? [...(general?.products ?? []), ...verified] : [...verified, ...(general?.products ?? [])]).map(product => [product.external_id, product]));
