@@ -13,6 +13,48 @@ const labels:Record<string,string>={
 };
 const active=(j:Job)=>!["completed","failed","needs_review"].includes(j.phase);
 const button="rounded-lg border border-border px-3 py-2 text-sm disabled:opacity-50";
+const steps = ["Produto", "Link", "Prompt", "Navegador", "Vídeo", "Download"];
+const stepByPhase:Record<string,number>={selecting:0,linking:1,analyzing:2,starting:3,ready_to_send:4,sending:4,monitoring:4,downloading:5,finalizing:5};
+const phaseDetails:Record<string,string>={
+ selecting:"Aguardando seleção e conferência do produto.",
+ linking:"Aguardando confirmação do link de afiliado.",
+ analyzing:"Aguardando o roteiro e a validação do prompt.",
+ starting:"Aguardando navegador disponível. Se houver uma sessão manual aberta, a tarefa aguarda.",
+ ready_to_send:"Navegador reservado. Aguardando envio das referências e do prompt.",
+ sending:"Aguardando confirmação do comando de geração.",
+ monitoring:"Aguardando o resultado do Flow; o tempo depende da plataforma.",
+ downloading:"Aguardando a transferência do vídeo já gerado.",
+ finalizing:"Aguardando gravação e confirmação do arquivo.",
+};
+function JobProgress({job,stale,lastChecked}:{job:Job;stale:boolean;lastChecked:number|null}){
+ const step=stepByPhase[job.phase]??0;
+ return <div className="mt-3 flex items-start gap-4">
+   <div className="relative isolate aspect-[9/16] w-20 shrink-0 sm:w-24" aria-hidden="true">
+     <div className="absolute inset-0 -z-10 translate-x-1.5 rotate-3 rounded-xl bg-slate-500/20 blur-[2px]" />
+     <div className="absolute inset-0 -z-10 -translate-x-1.5 -rotate-3 rounded-xl bg-indigo-500/15 blur-[2px]" />
+     <div className="absolute inset-0 overflow-hidden rounded-xl bg-slate-800 shadow-md">
+       <div className={`absolute -inset-6 scale-110 blur-xl ${stale?"":"motion-safe:animate-pulse"}`} style={{background:"radial-gradient(ellipse at 28% 24%, #8396b7 0%, transparent 46%), radial-gradient(ellipse at 75% 72%, #695f88 0%, transparent 55%), linear-gradient(155deg, #303d50, #151d2c)"}} />
+       <div className={`absolute -inset-4 blur-lg ${stale?"":"motion-safe:animate-pulse"}`} style={{background:"radial-gradient(ellipse at 58% 38%, rgba(226,232,240,.32), transparent 38%), radial-gradient(ellipse at 37% 83%, rgba(80,113,135,.48), transparent 45%)",animationDelay:"900ms",animationDuration:"3.5s"}} />
+       <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-white/5" />
+     </div>
+     <div className="absolute inset-0 grid place-items-center">
+       <div className="grid size-10 place-items-center rounded-full bg-slate-950/70 text-white">
+         {stale?<span className="text-sm font-semibold">?</span>:<span className="size-5 rounded-full border-2 border-white/30 border-t-white motion-safe:animate-spin" />}
+       </div>
+     </div>
+   </div>
+   <div className="min-w-0 flex-1 space-y-2" role="status" aria-live="polite">
+     <div className="text-sm font-semibold">{stale?"Última etapa conhecida: ":"Etapa registrada: "}{labels[job.phase]??job.phase}</div>
+     <p className="text-xs text-muted">{stale?"Não foi possível atualizar o estado. A tarefa pode continuar no servidor.":phaseDetails[job.phase]??"Aguardando confirmação do servidor."}</p>
+     <div className="grid grid-cols-3 gap-1 sm:grid-cols-6" aria-label="Etapas confirmadas">
+       {steps.map((label,index)=><div key={label} aria-current={index===step?"step":undefined} className={`rounded-md border px-1 py-1.5 text-center text-[10px] leading-tight ${index<step?"border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400":index===step?"border-primary bg-primary/10 font-semibold text-primary":"border-border text-muted"}`}>
+         <span className="block tabular-nums">{index<step?"✓":index+1}</span>{label}
+       </div>)}
+     </div>
+     <p className="text-[11px] text-muted">Etapa {step+1} de {steps.length}{lastChecked?` · Consultado às ${new Date(lastChecked).toLocaleTimeString("pt-BR")}`:""}{!stale?" · O processamento continua mesmo com o app fechado.":""}</p>
+   </div>
+ </div>;
+}
 async function invoke(body:Record<string,unknown>):Promise<Result>{
  const client=getSupabase();if(!client)throw new Error("Entre na sua conta.");
  const {data,error}=await client.functions.invoke<Result>("divulgador-produtos-automatico",{body});
@@ -26,28 +68,47 @@ async function invoke(body:Record<string,unknown>):Promise<Result>{
 }
 export function AutomaticProductPromotion(){
  const [jobs,setJobs]=useState<Job[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
- const pending=useRef(false), requestId=useRef<string|null>(null);
+ const pending=useRef(false), requestId=useRef<string|null>(null), mutation=useRef(0);
+ const [statusStale,setStatusStale]=useState(false),[lastChecked,setLastChecked]=useState<number|null>(null);
  useEffect(()=>{
-   let disposed=false, running=false;
+   let disposed=false, running=false, hasActive=false;
+   let timer:ReturnType<typeof setTimeout>|undefined;
    async function refresh(){
-     if(running)return;running=true;
-     try{const data=await invoke({action:"status"});if(!disposed){setJobs(data.jobs??[]);setAvailable(true);}}
-     catch(e){if(!disposed&&e instanceof Error&&e.message==="forbidden")setAvailable(false);}
-     finally{running=false;}
+     if(disposed||running)return;
+     if(timer)clearTimeout(timer);
+     running=true;const revision=mutation.current;
+     try{
+       const data=await invoke({action:"status"});
+       if(!disposed&&revision===mutation.current&&!pending.current){
+         const current=data.jobs??[];hasActive=current.some(active);
+         setJobs(current);setAvailable(true);setStatusStale(false);setLastChecked(Date.now());
+       }
+     }
+     catch(e){
+       if(!disposed&&revision===mutation.current){
+         if(e instanceof Error&&e.message==="forbidden")setAvailable(false);
+         setStatusStale(true);
+       }
+     }
+     finally{
+       running=false;
+       if(!disposed)timer=setTimeout(()=>void refresh(),document.hidden?30000:hasActive?5000:10000);
+     }
    }
-   void refresh();const timer=setInterval(()=>void refresh(),15000);
-   return()=>{disposed=true;clearInterval(timer);};
+   const onVisible=()=>{if(!document.hidden)void refresh();};
+   void refresh();window.addEventListener("focus",onVisible);document.addEventListener("visibilitychange",onVisible);
+   return()=>{disposed=true;if(timer)clearTimeout(timer);window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible);};
  },[]);
  async function enqueue(){
    if(pending.current)return;
-   pending.current=true;setBusy(true);setMessage("");
+   pending.current=true;mutation.current++;setBusy(true);setMessage("");
    requestId.current??=crypto.randomUUID();
    try{
      const result=await invoke({action:"enqueue",requestId:requestId.current,consent:true});
      if(result.job){const job=result.job;setJobs(prev=>[job,...prev.filter(j=>j.id!==job.id)]);}
-     requestId.current=null;setMessage("Solicitação registrada. Você pode fechar o aplicativo.");
+     requestId.current=null;setStatusStale(false);setLastChecked(Date.now());setMessage("Solicitação registrada. Continue acompanhando aqui ou feche o app; o servidor mantém a tarefa.");
    }catch{setMessage("Não foi possível confirmar a solicitação. Tente novamente; o mesmo pedido será consultado.");}
-   finally{pending.current=false;setBusy(false);}
+   finally{mutation.current++;pending.current=false;setBusy(false);}
  }
  async function download(job:Job){
    if(pending.current)return;pending.current=true;setBusy(true);setMessage("");
@@ -65,22 +126,24 @@ export function AutomaticProductPromotion(){
  }
  async function resolve(job:Job){
    if(pending.current||!window.confirm("Encerrar esta tarefa sem repetir a geração?"))return;
-   pending.current=true;setBusy(true);
+   pending.current=true;mutation.current++;setBusy(true);
    try{await invoke({action:"resolve",jobId:job.id,confirm:true});setJobs(prev=>prev.map(item=>item.id===job.id?{...item,phase:"failed"}:item));}
    catch{setMessage("Não foi possível encerrar a tarefa. Aguarde e tente novamente.");}
-   finally{pending.current=false;setBusy(false);}
+   finally{mutation.current++;pending.current=false;setBusy(false);}
  }
  if(!available)return null;
  const blocked=jobs.some(j=>active(j)||j.phase==="needs_review");
  return <section className="rounded-xl border border-border p-4 space-y-3" aria-label="Divulgador automático">
    <div className="flex flex-wrap items-center gap-3">
      <button type="button" disabled={busy||blocked} onClick={()=>void enqueue()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Divulgador automático</button>
-     <span className="text-xs text-muted">Inicia uma divulgação Shopee e autoriza o consumo de créditos do Flow. Você pode fechar o app.</span>
+     <span className="text-xs text-muted">Inicia uma divulgação Shopee e autoriza o consumo de créditos do Flow.</span>
    </div>
    {message&&<p role="status" className="text-sm">{message}</p>}
+   {statusStale&&<p role="status" className="text-xs text-amber-600 dark:text-amber-400">Estado não atualizado. Mantendo o último resultado confirmado pelo servidor.</p>}
    {jobs.length>0&&<div className="space-y-2" aria-label="Histórico de divulgações">
      {jobs.map(job=><div key={job.id} className="rounded-lg border border-border p-3 text-sm">
-       <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}</strong><span role={active(job)?"status":undefined}>{labels[job.phase]??job.phase}</span></div>
+       <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}</strong>{!active(job)&&<span>{labels[job.phase]??job.phase}</span>}</div>
+       {active(job)&&<JobProgress job={job} stale={statusStale} lastChecked={lastChecked}/>}
        {job.phase==="needs_review"&&<p className="text-xs mt-1 text-muted">A geração não será repetida automaticamente. Encerrar libera o navegador sem solicitar outro vídeo.</p>}
        {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{job.failure==="no_eligible_product"?"Nenhum produto elegível encontrado.":"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
        <div className="mt-2 flex flex-wrap items-center gap-2">
