@@ -9,6 +9,7 @@ interface WorkerEnv extends WorkerBindings {
 
 const marketplaceCron = "*/30 * * * *";
 const videoCron = "* * * * *";
+const automaticProductsCron = "*/2 * * * *";
 const videoWorkerUrl = "https://jzchlrvxdaffnrgbvabv.supabase.co/functions/v1/video-generation-worker";
 
 async function auditBrowserLimits(env: WorkerEnv): Promise<void> {
@@ -86,7 +87,8 @@ const worker = {
   },
   async scheduled(controller: { cron: string }, env: WorkerEnv): Promise<void> {
     if (controller.cron === marketplaceCron) return syncMarketplace(env);
-    if (controller.cron === videoCron) { await Promise.all([processVideoQueue(env), auditBrowserLimits(env), processAutomaticProducts(env)]); return; }
+    if (controller.cron === videoCron) { await Promise.all([processVideoQueue(env), auditBrowserLimits(env)]); return; }
+    if (controller.cron === automaticProductsCron) return processAutomaticProducts(env);
     throw new Error("unsupported_cron_trigger");
   },
 };

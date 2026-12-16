@@ -79,3 +79,11 @@ test('lote sem produto elegível continua a seleção em vez de marcar catálogo
  assert.equal((await h.step()).phase,'selecting');
  assert.equal(h.current().nextRunAt,2000);
 });
+
+test('produto divulgado manualmente enquanto o job aguardava volta à seleção',async()=>{
+ const h=harness({start:async()=> 'product_already_divulged'});
+ for(let i=0;i<3;i++)await h.step();
+ assert.equal((await h.step()).phase,'selecting');
+ assert.equal(h.current().candidate,undefined);
+ assert.deepEqual(h.calls,[]);
+});

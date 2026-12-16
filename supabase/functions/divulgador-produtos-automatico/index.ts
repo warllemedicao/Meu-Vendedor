@@ -39,6 +39,11 @@ async function marketplace(action:"open_product"|"generate_link",payload:Record<
  if(!res.ok)throw new Failure(typeof data.error?.code==="string"&&["product_not_found","offer_expired","stale_product","operation_busy","not_connected"].includes(data.error.code)?data.error.code:"marketplace_unavailable",res.status);
  return data as Record<string,unknown>;
 }
+function ownedReference(job:Job,path:string){return path.startsWith(job.userId+"/inputs/auto-"+job.id+"-");}
+async function cleanupReferences(job:Job){
+ const paths=(job.referenceIds??[]).filter(path=>ownedReference(job,path));
+ if(paths.length)await storage.remove(paths).catch(()=>null);
+}
 async function readImage(path:string,userId:string){
  if(!path.startsWith(userId+"/inputs/"))throw new Failure("reference_invalid");
  const {data,error}=await storage.download(path);
@@ -51,29 +56,39 @@ async function readImage(path:string,userId:string){
  return {bytes,mime: mime as "image/jpeg"|"image/png"|"image/webp"};
 }
 function base64(bytes:Uint8Array){let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(raw);}
+async function manualSeen(userId:string,externalId:string){
+ return Boolean(checked(await db.from("mv_auto_product_manual_history").select("external_id").eq("user_id",userId).eq("platform","shopee").eq("external_id",externalId).maybeSingle()));
+}
 async function selectProduct(job:Job,position:Position,onPosition:(next:Position)=>void):Promise<Selection>{
+ // Do not select while the manually controlled Products Chrome is in use.
+ const browser=await flow(job,"/session/status","GET");
+ if(browser.running===true)return {continue:true};
  const connection=checked(await db.from("mv_connections").select("id,status").eq("user_id",job.userId).eq("platform_id","shopee").maybeSingle());
  if(!connection||connection.status!=="connected")throw new Failure("shopee_not_connected");
  let selected:Selection=null;
  const result=await scanCatalog(position,(after,limit)=>discoverCatalog(connection.id,{term:"",categories:[],photoMode:null,description:false,technical:false,after:after?after.shop_id+":"+after.item_id:null,offset:0,limit}),async candidate=>{
    const externalId=candidate.shop_id+":"+candidate.item_id;
    const previous=checked(await db.from(table).select("id").eq("user_id",job.userId).eq("platform","shopee").eq("external_id",externalId).maybeSingle());
-   if(previous)return false;
+   if(previous||await manualSeen(job.userId,externalId))return false;
    let productId:unknown;
    try{productId=(await marketplace("open_product",{externalId})).id;}catch(e){if(e instanceof Failure&&["product_not_found","offer_expired"].includes(e.code))return false;throw e;}
    if(typeof productId!=="string"||!uuid.test(productId))throw new Failure("product_not_confirmed");
    const product=checked(await db.from("mv_products").select("id,title,platform_id,image_url,offer_ends_at").eq("id",productId).eq("user_id",job.userId).maybeSingle());
    if(!product||product.platform_id!=="shopee"||!product.image_url||product.offer_ends_at&&Date.parse(product.offer_ends_at)<=Date.now())return false;
+   let temporaryPath:string|undefined;
+   const remap=(path:string)=>path.replace("/inputs/","/inputs/auto-"+job.id+"-");
    try{
      const image=await importSyncedProductImage(job.userId,productId,{
        findProduct:async()=>({platformId:product.platform_id,imageUrl:product.image_url}),
-       existing:async path=>{const {data}=await storage.download(path);return data?new Uint8Array(await data.arrayBuffer()):null;},
-       upload:async(path,bytes,mime)=>{const {error}=await storage.upload(path,new Blob([new Uint8Array(bytes)],{type:mime}),{contentType:mime,upsert:false});if(error)throw error;},
+       existing:async path=>{const {data}=await storage.download(remap(path));return data?new Uint8Array(await data.arrayBuffer()):null;},
+       upload:async(path,bytes,mime)=>{const {error}=await storage.upload(remap(path),new Blob([new Uint8Array(bytes)],{type:mime}),{contentType:mime,upsert:false});if(error)throw error;},
      });
-     await readImage(image.path,job.userId);
-     selected={candidate:{platform:"shopee",externalId,productId,title:product.title,active:true,available:true,imageValid:true},referenceIds:[image.path]};
+     temporaryPath=remap(image.path);
+     await readImage(temporaryPath,job.userId);
+     selected={candidate:{platform:"shopee",externalId,productId,title:product.title,active:true,available:true,imageValid:true},referenceIds:[temporaryPath]};
      return true;
    }catch(e){
+     if(temporaryPath)await storage.remove([temporaryPath]).catch(()=>null);
      // Invalid/missing/unreachable image is not eligible. Storage errors must not
      // silently skip an entire catalog.
      if(e instanceof Failure&&e.code==="reference_invalid")return false;
@@ -85,6 +100,12 @@ async function selectProduct(job:Job,position:Position,onPosition:(next:Position
  if(result.kind==="continue"){onPosition(result.position);return {continue:true};}
  if(result.kind==="exhausted")return null;
  return selected;
+}
+function launchWorker(){
+ const task=runOne().catch(()=>console.warn("auto_product_worker_failed"));
+ const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil(p:Promise<unknown>):void}}).EdgeRuntime;
+ if(runtime)runtime.waitUntil(task);
+ return task;
 }
 async function runOne(){
  const lease=crypto.randomUUID();
@@ -111,6 +132,11 @@ async function runOne(){
      const reserved=await flow(j,"/session/automatic/claim");
      if(reserved.status==="busy")return "busy";
      if(reserved.status!=="reserved")throw new Failure("flow_reservation_failed");
+     if(await manualSeen(j.userId,j.candidate!.externalId)){
+       await flow(j,"/session/automatic/release");
+       await cleanupReferences(j);
+       return "product_already_divulged";
+     }
      const started=await flow(j,"/session/start","POST",{purpose:"flow"},60_000);
      if(!["running","already_running"].includes(String(started.status)))throw new Failure("flow_start_failed");
      return "ready";
@@ -128,12 +154,15 @@ async function runOne(){
      const result=await flow(j,"/session/automatic/download","POST",{},60_000);
      return result.status==="download_completed"&&result.outputId===j.id&&Number(result.bytes)>16?j.id:"";
    },
-   finalize:async j=>{await flow(j,"/session/automatic/release");},
+   finalize:async j=>{await flow(j,"/session/automatic/release","POST",{requireOutput:true},60_000);await cleanupReferences(j);},
  };
  try{
    if(current.userId!==ownerId()||isShopeeReviewer(current.userId))throw new Failure("owner_not_authorized");
    current=await advance(current,store,services);
-   if(current.phase==="failed"&&["starting","ready_to_send"].includes(row.phase))await flow(current,"/session/automatic/release").catch(()=>null);
+   if(current.phase==="failed"){
+     if(["starting","ready_to_send"].includes(row.phase))await flow(current,"/session/automatic/release").catch(()=>null);
+     await cleanupReferences(current);
+   }
  }catch(e){
    const code=e instanceof Failure?e.code:"automatic_step_failed";
    // Do not retry side effects after the intent is durable. An interrupted
@@ -148,6 +177,7 @@ async function runOne(){
        let released=true;
        if(releaseNeeded)released=await flow(current,"/session/automatic/release").then(()=>true,()=>false);
        await store.save(current,{phase:released?"failed":"needs_review",failure:code}).catch(()=>null);
+       if(released)await cleanupReferences(current);
      }
    }
  }finally{await db.from(table).update({lease_id:null,lease_until:null}).eq("id",row.id).eq("lease_id",lease);}
@@ -163,15 +193,19 @@ Deno.serve(async request=>{
    const body=JSON.parse(text) as Record<string,unknown>;
    if(body.action==="tick"){
      if(!await secretMatches(request.headers.get("x-worker-secret"),Deno.env.get("MV_VIDEO_WORKER_SECRET")??""))return reply({error:"forbidden"},403);
-     const task=runOne().catch(()=>console.warn("auto_product_worker_failed"));
-     const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil(p:Promise<unknown>):void}}).EdgeRuntime;
-     if(runtime)runtime.waitUntil(task);else await task;
+     void launchWorker();
      return reply({accepted:true},202);
    }
    const token=request.headers.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
    if(!token)return reply({error:"unauthorized"},401);
    const {data:{user},error}=await db.auth.getUser(token);
    if(error||!user||!user.email_confirmed_at||user.id!==ownerId()||isShopeeReviewer(user.id))return reply({error:"forbidden"},403);
+   if(body.action==="manual_complete"&&typeof body.productId==="string"&&uuid.test(body.productId)){
+     const product=checked(await db.from("mv_products").select("external_id").eq("id",body.productId).eq("user_id",user.id).eq("platform_id","shopee").maybeSingle());
+     if(!product||!/^\d{1,20}:\d{1,20}$/.test(product.external_id))return reply({error:"product_not_found"},404);
+     checked(await db.from("mv_auto_product_manual_history").upsert({user_id:user.id,platform:"shopee",external_id:product.external_id},{onConflict:"user_id,platform,external_id",ignoreDuplicates:true}));
+     return reply({recorded:true});
+   }
    if(body.action==="status"){
      const rows=checked(await db.from(table).select("*").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30)) as Row[];
      return reply({jobs:rows.map(summary)});
@@ -189,6 +223,8 @@ Deno.serve(async request=>{
        if(other)return reply({job:summary(other),existing:true});
        throw new Failure("storage_unavailable");
      }
+     // Start the first stage now; the dedicated cron will resume persisted work.
+     void launchWorker();
      return reply({job:summary(result.data as Row)},202);
    }
    if((body.action==="download"||body.action==="resolve")&&typeof body.jobId==="string"&&uuid.test(body.jobId)){
@@ -205,6 +241,7 @@ Deno.serve(async request=>{
      if(job.phase!=="needs_review"||row.lease_id&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply({error:"job_not_resolvable"},409);
      if(body.confirm!==true)return reply({error:"confirmation_required"},400);
      await flow(job,"/session/automatic/release");
+     await cleanupReferences(job);
      checked(await db.from(table).update({phase:"failed",state:{...row.state,failure:"closed_by_owner"},version:row.version+1,lease_id:null,lease_until:null}).eq("id",row.id).eq("version",row.version));
      return reply({closed:true});
    }

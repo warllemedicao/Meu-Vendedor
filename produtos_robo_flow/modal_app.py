@@ -108,11 +108,14 @@ def browser_gateway():
     async def persist_stopped_profile(request: Request, call_next):
         response = await call_next(request)
         if request.method == "POST" and response.status_code == 200 and request.url.path in (
-            "/session/stop", "/session/accounts/create", "/session/accounts/select", "/session/accounts/delete",
-            "/session/automatic/claim", "/session/automatic/download", "/session/automatic/release"
+            "/session/stop", "/session/accounts/create", "/session/accounts/select", "/session/accounts/delete"
         ):
             await profile_volume.commit.aio()
         return response
+
+    # The new admission route commits only with Chrome stopped; download is
+    # committed at release before the worker declares success.
+    browser_service.persist_automatic_volume = profile_volume.commit.aio
 
     # The FastAPI instance from app.py owns the routes; install the startup
     # manager without changing the authenticated endpoints.

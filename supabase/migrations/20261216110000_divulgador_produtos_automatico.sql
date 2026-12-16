@@ -58,3 +58,16 @@ as $$
 $$;
 revoke execute on function public.mv_auto_product_claim(uuid) from public, anon, authenticated;
 grant execute on function public.mv_auto_product_claim(uuid) to service_role;
+
+-- Reliable history for new manual Flow results; older local-only drafts cannot
+-- be reconstructed as proof of completed video.
+create table public.mv_auto_product_manual_history (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  platform text not null default 'shopee' check (platform = 'shopee'),
+  external_id text not null check (external_id ~ '^[0-9]{1,20}:[0-9]{1,20}$'),
+  completed_at timestamptz not null default now(),
+  primary key(user_id,platform,external_id)
+);
+alter table public.mv_auto_product_manual_history enable row level security;
+revoke all on public.mv_auto_product_manual_history from public, anon, authenticated;
+grant select, insert, update on public.mv_auto_product_manual_history to service_role;

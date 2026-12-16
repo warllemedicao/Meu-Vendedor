@@ -30,7 +30,7 @@ export interface Services {
   link(job: Job): Promise<string>;
   analyze(job: Job): Promise<{ prompt: string }>;
   // Reserve the exclusive Products Flow browser against other manual/automatic runs.
-  start(job: Job): Promise<"ready" | "busy" | "login_required">;
+  start(job: Job): Promise<"ready" | "busy" | "login_required" | "product_already_divulged">;
   // Only invoked when changing starting -> sending in THIS execution.
   generate(job: Job): Promise<Generation>;
   // Can only observe or reconcile the same run, never send another prompt.
@@ -85,6 +85,7 @@ export async function advance(job: Job, store: Store, service: Services, now = D
       const readiness = await service.start(job);
       if (readiness === "busy") return save({ nextRunAt: now + 30_000 });
       if (readiness === "login_required") return fail("flow_login_required");
+      if (readiness === "product_already_divulged") return save({ phase: "selecting", candidate: undefined, affiliateUrl: undefined, prompt: undefined, referenceIds: undefined });
       return save({ phase: "ready_to_send" });
     }
     case "ready_to_send": {

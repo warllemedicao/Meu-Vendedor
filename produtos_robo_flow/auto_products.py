@@ -37,6 +37,11 @@ def install(app, robot):
             raise HTTPException(400, "automatic_job_invalid")
         return value
 
+    async def persist():
+        callback = getattr(robot, "persist_automatic_volume", None)
+        if callback is not None:
+            await callback()
+
     def output_path(value):
         return root / (value + ".mp4")
 
@@ -90,6 +95,7 @@ def install(app, robot):
                     os.fsync(handle.fileno())
             except FileExistsError:
                 return {"status": "busy"}
+            await persist()
             robot.view_tickets.clear()
             # A previous manual generation must never satisfy this job's monitor.
             robot.generation_watch.update({"active": False, "ready": False, "failed": False, "baseline": [], "projectUrl": "", "newFirstObserved": False})
@@ -98,15 +104,22 @@ def install(app, robot):
     @app.post("/session/automatic/release")
     async def release(request: Request):
         value = job(request)
+        payload = await request.json()
+        require_output = payload.get("requireOutput") is True
         async with admission:
             current = owner()
+            if require_output and not validate_mp4(output_path(value)):
+                raise HTTPException(409, "automatic_video_not_confirmed")
             if not current:
                 return {"status": "released"}
             if current != value or in_flight:
                 raise HTTPException(409, "automatic_browser_busy")
             async with robot.lock:
                 await robot.stop_browser()
+                # Commit the job's result and profile only after Chrome has stopped.
+                await persist()
                 marker.unlink(missing_ok=True)
+                await persist()
             return {"status": "released"}
 
     @app.post("/session/automatic/download")

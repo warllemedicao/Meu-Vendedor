@@ -84,7 +84,7 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
   productTitle: string;
   trackingView: boolean;
   onNext: () => void;
-  onVideoReady: (blob: Blob) => void;
+  onVideoReady: (blob: Blob) => void | Promise<void>;
 }) {
   const [phase, setPhase] = useState<"idle" | "starting" | "ready" | "preparing" | "monitoring" | "downloading" | "completed" | "failed" | "closing">("idle");
   const [error, setError] = useState("");
@@ -340,7 +340,7 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
       if (output.current) URL.revokeObjectURL(output.current);
       output.current = preview;
       videoBlob.current = blob;
-      setVideo(preview); onVideoReady(blob);
+      setVideo(preview); await onVideoReady(blob);
       setViewerVisible(false); setViewerUrl(""); setViewerError("");
       generationConfirmed.current = false;
       setPercent(100); setPhase("completed");
