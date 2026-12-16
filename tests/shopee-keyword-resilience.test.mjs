@@ -108,15 +108,18 @@ test("named searches use a stable ten-offer provider page without restricting th
   for (const page of [1,2,3]) {
     const result=await fetchDiscoveryPage(credentials,{page,keyword:"espanta mosca",sort:"sales"},discoveryOptions({category:"todos",sort:"recommended"},page),async (_url,init)=>{
       const {query,variables}=JSON.parse(init.body);
-      seen.push(variables);
+      seen.push([query,variables]);
       assert.doesNotMatch(query,/listType|matchId/);
-      return variables.limit===20 ? systemError() : Response.json({data:{productOfferV2:{nodes:[offer(String(page))],pageInfo:{hasNextPage:page<3}}}});
+      return query.includes("limit:20") ? systemError() : Response.json({data:{productOfferV2:{nodes:[offer(String(page))],pageInfo:{hasNextPage:page<3}}}});
     });
     assert.equal(result.products.length,1);
     assert.equal(result.hasNextPage,page<3);
     assert.equal(result.searchFallback,false);
   }
-  assert.deepEqual(seen,[1,2,3].map(page=>({page,limit:10,keyword:"espanta mosca"})));
+  for (const [i,[query,variables]] of seen.entries()) {
+    assert.match(query,new RegExp(`keyword:\\$keyword,page:${i+1},limit:10`));
+    assert.deepEqual(variables,{keyword:"espanta mosca"});
+  }
 });
 
 test("cleared photo filters do not hide official search hits without complementary photos", () => {
@@ -124,4 +127,27 @@ test("cleared photo filters do not hide official search hits without complementa
   assert.equal(catalogOptions({catalog:true,keyword:"espanta mosca",singlePhoto:true}).photoMode,"single");
   assert.equal(catalogOptions({catalog:true,keyword:"espanta mosca",singlePhoto:false,photos:true}).photoMode,"multiple");
   assert.equal(catalogOptions({catalog:true,keyword:"",singlePhoto:false}).photoMode,"multiple");
+});
+
+test("failed second logical page uses aligned five-item provider pages with the same keyword", async () => {
+  const pages=[];
+  const result=await fetchDiscoveryPage(credentials,{page:2,keyword:"espanta mosca",sort:"sales"},discoveryOptions({category:"todos",sort:"recommended"},2),async (_url,init)=>{
+    const {query,variables}=JSON.parse(init.body);
+    assert.equal(variables.keyword,"espanta mosca");
+    const page=Number(query.match(/page:(\d+)/)[1]);
+    const limit=Number(query.match(/limit:(\d+)/)[1]);
+    pages.push([page,limit]);
+    return limit===10 ? systemError() : Response.json({data:{productOfferV2:{nodes:[offer(String(page))],pageInfo:{hasNextPage:true}}}});
+  });
+  assert.deepEqual(pages,[[2,10],[2,10],[3,5],[4,5]]);
+  assert.deepEqual(result.products.map(p=>p.item_id),["3","4"]);
+  assert.equal(result.hasNextPage,true);
+});
+test("half-page failure preserves the confirmed products rather than rejecting the entire page", async () => {
+  const result=await fetchDiscoveryPage(credentials,{page:2,keyword:"espanta mosca",sort:"sales"},discoveryOptions({category:"todos",sort:"recommended"},2),async (_url,init)=>{
+    const {query}=JSON.parse(init.body);
+    return query.includes("page:3,limit:5") ? Response.json({data:{productOfferV2:{nodes:[offer("3")],pageInfo:{hasNextPage:true}}}}) : systemError();
+  });
+  assert.equal(result.products[0].item_id,"3");
+  assert.equal(result.searchFallback,true);
 });
