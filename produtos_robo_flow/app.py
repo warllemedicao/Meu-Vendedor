@@ -2983,7 +2983,7 @@ async def viewer_socket(socket: WebSocket):
 
     reserved = False
     async with lock:
-        if not chrome_running() or active_viewers or not consume_view_ticket(ticket):
+        if automatic_owner() or not chrome_running() or active_viewers or not consume_view_ticket(ticket):
             record_event("viewer_rejected")
             print("mv_viewer_failure " + __import__("json").dumps({
                 "phase": "admission", "reason": (
@@ -3083,3 +3083,9 @@ async def viewer_socket(socket: WebSocket):
             await socket.close()
         except RuntimeError:
             pass
+
+
+# Install automatic Products admission after all original routes are declared.
+import sys
+from auto_products import install as install_automatic_products
+automatic_owner = install_automatic_products(app, sys.modules[__name__])

@@ -5,7 +5,7 @@
  * and unique product reservations. No call to Gerar may be automatically repeated.
  */
 export type Phase = "selecting" | "linking" | "analyzing" | "starting" |
-  "sending" | "monitoring" | "downloading" | "finalizing" | "completed" | "failed" | "needs_review";
+  "ready_to_send" | "sending" | "monitoring" | "downloading" | "finalizing" | "completed" | "failed" | "needs_review";
 export type Candidate = {
   platform: "shopee"; externalId: string; productId: string; title: string;
   active: boolean; available: boolean; imageValid: boolean;
@@ -51,7 +51,7 @@ export function validAffiliateUrl(raw: string): boolean {
   try {
     const u = new URL(raw);
     return u.protocol === "https:" && !u.username && !u.password &&
-      (u.hostname === "s.shopee.com.br" || u.hostname === "shope.ee" || u.hostname === "shopee.com.br" || u.hostname === "www.shopee.com.br");
+      ["shopee.com.br","shope.ee","shp.ee"].some(domain=>u.hostname===domain||u.hostname.endsWith("."+domain));
   } catch { return false; }
 }
 const MAX_MONITOR_MS = 600_000;
@@ -85,6 +85,9 @@ export async function advance(job: Job, store: Store, service: Services, now = D
       const readiness = await service.start(job);
       if (readiness === "busy") return save({ nextRunAt: now + 30_000 });
       if (readiness === "login_required") return fail("flow_login_required");
+      return save({ phase: "ready_to_send" });
+    }
+    case "ready_to_send": {
       // Persist intent BEFORE the irreversible operation. A crashed or timed-out
       // worker can only reconcile the same generation; it cannot issue another.
       const sending = await save({ phase: "sending", generationRequestedAt: now });
@@ -94,7 +97,7 @@ export async function advance(job: Job, store: Store, service: Services, now = D
     }
     case "sending":
     case "monitoring": {
-      if (!job.generationRequestedAt || now - job.generationRequestedAt > MAX_MONITOR_MS)
+      if (job.generationRequestedAt === undefined || now - job.generationRequestedAt > MAX_MONITOR_MS)
         return uncertain("generation_reconciliation_expired");
       const state = await service.observe(job);
       if (state === "failed") return uncertain("flow_generation_failed");

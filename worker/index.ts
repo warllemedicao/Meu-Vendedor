@@ -67,6 +67,17 @@ async function processVideoQueue(env: WorkerEnv): Promise<void> {
   if (!response.ok) throw new Error(`video_scheduler_http_${response.status}`);
 }
 
+async function processAutomaticProducts(env: WorkerEnv): Promise<void> {
+  if (!env.MV_VIDEO_WORKER_SECRET || !env.MV_SUPABASE_PUBLISHABLE_KEY) return;
+  try {
+    const response = await fetch("https://jzchlrvxdaffnrgbvabv.supabase.co/functions/v1/divulgador-produtos-automatico", {
+      method: "POST", headers: { apikey: env.MV_SUPABASE_PUBLISHABLE_KEY, "x-worker-secret": env.MV_VIDEO_WORKER_SECRET, "Content-Type": "application/json" },
+      body: JSON.stringify({action:"tick"}), redirect:"manual", signal:AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) console.warn("automatic_products_scheduler_unavailable", response.status);
+  } catch { console.warn("automatic_products_scheduler_unavailable"); }
+}
+
 const worker = {
   fetch(request: Request, env: WorkerEnv) {
     if (new URL(request.url).pathname.startsWith("/api/google-flow/")) return handleGoogleFlow(request, env);
@@ -75,7 +86,7 @@ const worker = {
   },
   async scheduled(controller: { cron: string }, env: WorkerEnv): Promise<void> {
     if (controller.cron === marketplaceCron) return syncMarketplace(env);
-    if (controller.cron === videoCron) { await Promise.all([processVideoQueue(env), auditBrowserLimits(env)]); return; }
+    if (controller.cron === videoCron) { await Promise.all([processVideoQueue(env), auditBrowserLimits(env), processAutomaticProducts(env)]); return; }
     throw new Error("unsupported_cron_trigger");
   },
 };

@@ -303,6 +303,16 @@ Deno.serve(async(request:Request) => {
       const removed = checked(await db.rpc("mv_shopee_trim_offer_cache"));
       return reply({ processed: 0, results: [], expiredOffersRemoved: removed });
     }
+    // The isolated Products worker may only use existing offer/link actions for
+    // the configured private browser owner. Never accept a user-supplied identity.
+    if (await secretMatches(request.headers.get("x-mv-auto-service"), Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "")) {
+      const owner = Deno.env.get("MV_PRIVATE_BROWSER_OWNER_USER_ID");
+      if (!owner || isShopeeReviewer(owner)) throw new IntegrationError("forbidden", "Execução indisponível.", 403);
+      const body = await readLimitedObject(request);
+      if (body.platform !== "shopee" || !["open_product", "generate_link"].includes(String(body.action)))
+        throw new IntegrationError("invalid_action", "Operação inválida.", 400);
+      return reply(await perform(String(body.action), owner, body, false));
+    }
     const token=request.headers.get("Authorization")?.match(/^Bearer (.+)$/i)?.[1];
     if(!token)throw new IntegrationError("unauthorized","Entre na sua conta do Meu Vendedor.",401);
     const {data:{user},error}=await db.auth.getUser(token);

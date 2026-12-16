@@ -1,6 +1,6 @@
 # Divulgador automático de Produtos — arquitetura iniciada
 
-Estado: núcleo de orquestração e busca paginada em desenvolvimento; **não publicado e ainda sem adaptadores de produção**. Não iniciar nenhuma geração real a partir desta branch.
+Estado: integração servidor, interface, persistência proposta e reserva Modal implementadas na branch; validação completa e publicação pendentes. Não iniciar geração real antes da implantação coordenada.
 
 ## Decisão do responsável
 
@@ -29,12 +29,13 @@ O componente ProductFlowProduction usa setTimeout, fetch e Blob/URL.createObject
 
 - _shared/orchestrator.ts: máquina de estados, portas de integração, checkpoints, validação, proteção contra reenvio de geração e resultado obrigatório antes de conclusão.
 - _shared/catalog-selection.ts: seleção por cursor com volta ao início e limites de leitura, não termina ao receber um lote sem elegível.
-- _shared/schema.draft.sql: proposta de isolamento, índice de unicidade, lease por compare-and-swap, RLS. Não é uma migração aplicada ou testada; precisa ser convertida em migração e validada em banco de teste.
+- Migração 20261216110000_divulgador_produtos_automatico.sql: fila, unicidade, lease e controle de acesso; validar em banco de teste antes de aplicar.
+- Edge Function real e botão Produtos, cron técnico Cloudflare e reserva/entrega exclusiva no Modal. Testes de integração do executor com dependências simuladas. Não houve ainda um vídeo real desta ferramenta.
 - Testes de unidade simulados: elegibilidade, busca em páginas diferentes, esgotamento real, conflito de reserva, sequência, retomada sem reenvio, navegador ocupado, prompt/link inválidos, download não confirmado.
 
 ## Antes de publicação
 
-Conectar as portas às funções existentes com credenciais de servidor e controle de concorrência real; testar SQL/RLS/lease, reserva compartilhada com manual, destino persistente e UI; executar CI e simulação com o app fechado. Não afirmar conclusão apenas com testes unitários. Não alterar Histórias, Publicações, YouTube, Dreamina, catálogo existente ou treinos do executor.
+Validar SQL/RLS/lease, integração efetiva das portas com os serviços remotos, reserva compartilhada com manual, destino persistente e UI; executar CI e simulação com o app fechado. Não afirmar conclusão apenas com testes unitários. Não alterar Histórias, Publicações, YouTube, Dreamina, catálogo existente ou treinos do executor.
 
 ## Decisões de integração (16/12/2026)
 

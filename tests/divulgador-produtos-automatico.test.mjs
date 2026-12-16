@@ -25,7 +25,7 @@ test('somente as condições de elegibilidade solicitadas são obrigatórias',()
 });
 test('executa pipeline sem navegador do usuário; concluir só depois do MP4',async()=>{
  const h=harness();
- for(const phase of ['linking','analyzing','starting','monitoring'])assert.equal((await h.step()).phase,phase);
+ for(const phase of ['linking','analyzing','starting','ready_to_send','monitoring'])assert.equal((await h.step()).phase,phase);
  assert.equal(h.calls.filter(c=>c==='generate').length,1);
  assert.equal((await h.step(91000)).phase,'downloading');
  assert.equal((await h.step(91000)).phase,'finalizing');
@@ -36,7 +36,7 @@ test('executa pipeline sem navegador do usuário; concluir só depois do MP4',as
 test('resposta ambígua depois de Gerar não dispara novo vídeo',async()=>{
  let generates=0;
  const h=harness({generate:async()=>{generates++;throw new Error('timeout')},observe:async()=> 'pending'});
- for(let i=0;i<4;i++)await h.step();
+ for(let i=0;i<5;i++)await h.step();
  assert.equal(h.current().phase,'monitoring');
  await h.step(91000);await h.step(106000);
  assert.equal(generates,1);
@@ -69,7 +69,7 @@ test('link ou prompt inválidos não iniciam Flow',async()=>{
 });
 test('erro de download não cria segundo vídeo nem conclui produto',async()=>{
  const h=harness({download:async()=>''});
- for(let i=0;i<4;i++)await h.step();
+ for(let i=0;i<5;i++)await h.step();
  await h.step(91000);assert.equal((await h.step(91000)).phase,'needs_review');
  assert.deepEqual(h.calls,['generate']);
 });

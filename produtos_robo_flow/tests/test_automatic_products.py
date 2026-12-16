@@ -1,0 +1,78 @@
+import asyncio
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.testclient import TestClient
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from auto_products import install
+
+JOB = "01234567-89ab-4cde-8fab-0123456789ab"
+OTHER = "11234567-89ab-4cde-8fab-0123456789ab"
+
+class AutomaticProductsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.running = False
+        self.download_count = 0
+        self.app = FastAPI()
+        def authorize(request):
+            if request.headers.get("authorization") != "Bearer test-secret":
+                raise HTTPException(401)
+        async def stop():
+            self.running = False
+        async def train(request):
+            self.download_count += 1
+            return {"status":"download_completed","video":{"id":"download"}}
+        self.source = self.root / "test.mp4"
+        self.source.write_bytes(b"\x00\x00\x00\x18ftypisom" + b"\x00"*20)
+        self.robot = SimpleNamespace(PROFILE_ROOT=self.root, authorize=authorize,
+            chrome_running=lambda: self.running, active_viewers=0, lock=asyncio.Lock(),
+            stop_browser=stop, view_tickets={}, video_download_tickets={},
+            generation_watch={"active":True,"ready":True},MAX_MANUAL_VIDEO_BYTES=100000,
+            train_flow_download=train,finished_mp4_files=lambda:[{"id":"download","bytes":self.source.stat().st_size,"path":self.source}])
+        @self.app.post("/session/start")
+        async def start(request:Request):
+            authorize(request)
+            self.running=True
+            return {"status":"running"}
+        install(self.app,self.robot)
+        self.client=TestClient(self.app)
+    def tearDown(self):
+        self.tmp.cleanup()
+    def post(self,path,job=None):
+        headers={"Authorization":"Bearer test-secret"}
+        if job:headers["x-mv-auto-job"]=job
+        return self.client.post(path,headers=headers,json={})
+    def test_manual_browser_is_never_taken_over(self):
+        self.running=True
+        self.assertEqual(self.post("/session/automatic/claim",JOB).json()["status"],"busy")
+        self.assertTrue(self.running)
+    def test_reserved_browser_blocks_manual_and_other_jobs(self):
+        self.assertEqual(self.post("/session/automatic/claim",JOB).json()["status"],"reserved")
+        self.assertFalse(self.robot.generation_watch["active"])
+        self.assertEqual(self.post("/session/start").status_code,409)
+        self.assertEqual(self.post("/session/automatic/claim",OTHER).json()["status"],"busy")
+        self.assertEqual(self.post("/session/start",JOB).status_code,200)
+        self.assertEqual(self.post("/session/automatic/release",OTHER).status_code,409)
+        self.assertTrue(self.running)
+        self.assertEqual(self.post("/session/automatic/release",JOB).json()["status"],"released")
+        self.assertFalse(self.running)
+        self.assertEqual(self.post("/session/start").status_code,200)
+    def test_download_is_idempotent_and_survives_release(self):
+        self.post("/session/automatic/claim",JOB)
+        self.post("/session/start",JOB)
+        self.assertEqual(self.post("/session/automatic/download",JOB).json()["outputId"],JOB)
+        self.assertEqual(self.post("/session/automatic/download",JOB).json()["outputId"],JOB)
+        self.assertEqual(self.download_count,1)
+        self.post("/session/automatic/release",JOB)
+        self.assertTrue((self.root/"automatic-products"/(JOB+".mp4")).is_file())
+    def test_untrusted_job_and_unauthorized_claim_rejected(self):
+        self.assertEqual(self.post("/session/automatic/claim","../../not-job").status_code,400)
+        self.assertEqual(self.client.post("/session/automatic/claim",headers={"x-mv-auto-job":JOB}).status_code,401)
+
+if __name__=="__main__":
+    unittest.main()
