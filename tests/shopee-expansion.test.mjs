@@ -42,14 +42,18 @@ test("negotiation happens only on the first page and identical provider pages te
   assert.equal(result.products.length, 1);
 });
 
-test("fallback pages retain a consistent provider query and page offset", async () => {
+test("fallback pages retain the keyword and the provider page offset", async () => {
+  const calls = [];
   const result = await fetchShopeePage(credentials, { keyword: "short jeans", page: 4, sort: "sales", fallback: true }, async (_, request) => {
     const params = JSON.parse(request.body).variables;
-    assert.equal(params.keyword, "");
+    calls.push(params);
+    assert.equal(params.keyword, "short jeans");
     assert.equal(params.page, 4);
-    return catalog([product("1")], true, 20);
+    return calls.length === 1 ? Response.json({errors:[{extensions:{code:10000}}]}) : catalog([product("1")], true, 20);
   });
-  assert.equal(result.searchFallback, true);
+  assert.equal(calls[0].sortType, 2);
+  assert.equal(calls[1].sortType, undefined);
+  assert.equal(result.searchFallback, false);
   assert.equal(result.hasNextPage, true);
 });
 
