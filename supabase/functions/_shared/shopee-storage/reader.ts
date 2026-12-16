@@ -16,8 +16,8 @@ let nextUsageCheck = 0;
 let measuredMonth = "";
 let readsThisMonth = 0;
 
-async function catalogQuery<T>(sql: string, args: (number | string)[], fallbackReadCost: number) {
-  const db = turso();
+async function catalogQuery<T>(sql: string, args: (number | string)[], fallbackReadCost: number, timeout?: number) {
+  const db = turso(timeout);
   const month = monthKey();
   if (Date.now() >= nextUsageCheck || measuredMonth !== month) {
     const { rows: [usage] } = await db.query<{ rows_read: number }>("SELECT rows_read FROM catalog_usage WHERE month=?", [month]);
@@ -130,20 +130,26 @@ export async function discoverCatalog(connection: string, options: {
   const terms = options.term.match(/[\p{L}\p{N}]+/gu)?.slice(0, 12) ?? [];
   const match = `scope : "${connection.replaceAll("-", "")}" AND terms : (${terms.map(term => `"${term}"*`).join(" AND ")})`;
   const [shop, item] = options.after?.split(":") ?? ["", ""];
+  // Force the FTS index to be the outer loop. A plain JOIN lets SQLite
+  // walk every membership in shop/item order and run MATCH for each row.
+  const categorySearch = options.categories.length > 0;
   const rows = await catalogQuery<Identity>(`SELECT DISTINCT m.shop_id,m.item_id
-    FROM ${options.categories.length
+    FROM ${terms.length
+      ? "catalog_search CROSS JOIN catalog_active m ON m.id=catalog_search.rowid"
+      : categorySearch
       ? "json_each(?) category JOIN catalog_categories c ON c.connection_id=? AND c.category_id=category.value AND c.photos=? JOIN catalog_active m ON m.id=c.membership_id"
-      : terms.length ? "catalog_search JOIN catalog_active m ON m.id=catalog_search.rowid" : "catalog_active m"}
+      : "catalog_active m"}
     WHERE m.connection_id=? AND (m.shop_id,m.item_id)>(?,?)
-      ${terms.length ? options.categories.length
-        ? "AND m.id IN (SELECT rowid FROM catalog_search WHERE catalog_search MATCH ?)"
-        : "AND catalog_search MATCH ?" : ""}
+      ${terms.length ? "AND catalog_search MATCH ?" : ""}
+      ${terms.length && categorySearch ? "AND EXISTS (SELECT 1 FROM catalog_categories c WHERE c.membership_id=m.id AND c.connection_id=m.connection_id AND c.category_id IN (SELECT value FROM json_each(?)))" : ""}
       ${options.photoMode === "single" ? "AND m.photos=1" : options.photoMode === "multiple" ? "AND m.photos>=2" : ""}
       ${options.description ? "AND (m.has_description=1 OR json_extract(m.content,'$._description')=1)" : ""}
       ${options.technical ? "AND (m.has_technical=1 OR json_extract(m.content,'$._technical')=1)" : ""}
     ORDER BY m.shop_id,m.item_id LIMIT ? OFFSET ?`, [
-    ...(options.categories.length ? [JSON.stringify(options.categories.map(String)), connection, options.photoMode === "single" ? 1 : 2] : []),
-    connection, shop, item, ...(terms.length ? [match] : []), options.limit, options.offset,
-  ], options.categories.length || terms.length ? 20_000 : 2_000);
+    ...(!terms.length && categorySearch ? [JSON.stringify(options.categories.map(String)), connection, options.photoMode === "single" ? 1 : 2] : []),
+    connection, shop, item, ...(terms.length ? [match] : []),
+    ...(terms.length && categorySearch ? [JSON.stringify(options.categories.map(String))] : []),
+    options.limit, options.offset,
+  ], categorySearch || terms.length ? 20_000 : 2_000, terms.length ? 5000 : undefined);
   return rows;
 }
