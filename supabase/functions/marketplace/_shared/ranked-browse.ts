@@ -77,7 +77,12 @@ export async function fetchDiscoveryPage(
         } catch (keywordError) {
           if (!unsupportedOptions(keywordError) || !query.keyword || matchId === undefined) throw keywordError;
         }
-      } else if (!query.keyword || matchId === undefined) throw error;
+      } else if (query.keyword) {
+        try { return { ...await request(query.keyword, 2), searchFallback: false }; }
+        catch (keywordError) {
+          if (!unsupportedOptions(keywordError) || matchId === undefined) throw keywordError;
+        }
+      } else throw error;
       return { ...await request(), searchFallback: true };
     }
   }
