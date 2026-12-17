@@ -19,20 +19,20 @@ class FlowLocaleContract(unittest.TestCase):
         self.assertIn("I agree|Agree", SOURCE)
         self.assertIn("Concordo", SOURCE)
 
-    def test_never_choice_bilingual_with_verification(self):
-        self.assertIn("(?:Nunca|Never)", SOURCE)
-        self.assertIn("['nunca','never']", SOURCE)
-        self.assertIn("flow_settings_never_unverified", SOURCE)
+    def test_always_choice_bilingual_with_verification(self):
+        self.assertIn("(?:Sempre|Always)", SOURCE)
+        self.assertIn("['sempre','always']", SOURCE)
+        self.assertIn("flow_settings_always_unverified", SOURCE)
 
     def test_nested_video_defaults_and_back_arrows(self):
         self.assertIn("Video defaults", SOURCE)
         self.assertIn("Padrões de vídeo", SOURCE)
-        self.assertIn("settings_never_verified", SOURCE)
+        self.assertIn("settings_always_verified", SOURCE)
         self.assertIn("settings_video_defaults_opened", SOURCE)
         self.assertIn("settings_video_ratio_9_16_applied", SOURCE)
         self.assertIn("settings_back_verified", SOURCE)
         self.assertIn("settings_returned_to_composer", SOURCE)
-        self.assertIn("flow_settings_never_unverified", SOURCE)
+        self.assertIn("flow_settings_always_unverified", SOURCE)
         self.assertIn("settings_returned_to_composer", SOURCE)
 
     def test_preserves_confirmed_generation_and_ref_selection(self):

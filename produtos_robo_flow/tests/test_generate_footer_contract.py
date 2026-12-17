@@ -25,9 +25,10 @@ class ComposerGenerateTests(unittest.TestCase):
         self.assertIn("flow_generate_button_unverified",GENERATE)
         self.assertIn("await target.click(trial=True",GENERATE)
         self.assertIn("await show_red_click(page, target",GENERATE)
-    def test_three_reference_credit_observation_preserved(self):
-        self.assertIn("if reference_count == 3:",GENERATE)
-        self.assertIn("credit_prompt_verified_no_click",GENERATE)
+    def test_credit_recovery_covers_all_reference_counts(self):
+        self.assertIn("credit_recovery_task = asyncio.create_task(recover_credit_options(data, prompt, images))", APP)
+        self.assertIn("if not generation_watch.get(\"active\")", APP)
+        self.assertNotIn("if reference_count == 3:", GENERATE)
 
 if __name__=="__main__":
     unittest.main()

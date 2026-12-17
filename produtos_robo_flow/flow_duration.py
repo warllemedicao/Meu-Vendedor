@@ -1,6 +1,6 @@
 """Duration policy for the Products Flow executor."""
 DURATION_INSTRUCTION = (
-    "Technical generation requirement: create exactly one 10-second video. "
+    "Technical generation requirement: create exactly one 10-second video with Omni Flash 1.2 at 360p; maximum 10 credits total. "
     "Deliver the original Brazilian Portuguese dialogue naturally across the scene, "
     "without speeding up, omitting words, or ending prematurely."
 )

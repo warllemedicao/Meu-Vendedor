@@ -220,7 +220,7 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
     diagnostic.update({"stage": "find_720p", "downloadMenuClicked": True,
                        "reason": "resolution_not_verified"})
 
-    # The open menu contains a single enabled "720p - Tamanho original"
+    # The open menu contains a single enabled 360p or 720p "Tamanho original"
     # option. Never choose 270p GIF or paid 1080p/4K.
     # The live Flow can expose 720p as a menuitem, option or button.
     # Accept only one visible, enabled control; never use a blind coordinate.
@@ -228,11 +228,13 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
     for _ in range(8):
         eligible = []
         for role in ("menuitem", "option", "button"):
-            choices = frame.get_by_role(role, name=re.compile(r"^\s*720p(?:\s|$)", re.I))
+            choices = frame.get_by_role(role, name=re.compile(r"^\s*(?:360p|720p)(?:\s|$)", re.I))
             for i in range(min(await choices.count(), 12)):
                 candidate = choices.nth(i)
                 if await candidate.is_visible() and await candidate.is_enabled():
-                    eligible.append(candidate)
+                    label = await candidate.inner_text()
+                    if re.search(r"tamanho original|original size", label, re.I):
+                        eligible.append(candidate)
         diagnostic["resolutionCandidates"] = len(eligible)
         if len(eligible) == 1:
             option = eligible[0]
@@ -255,7 +257,7 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
         const text=(element.innerText||element.textContent||'').toLowerCase();
         const r=element.getBoundingClientRect();
         const atCenter=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-        return /720p/i.test(text) &&
+        return /(?:360p|720p)/i.test(text) &&
             /tamanho original|original size/i.test(text) &&
             !!atCenter && (element===atCenter || element.contains(atCenter)) &&
             r.width>30 && r.height>15 && r.top>=60 && r.bottom<innerHeight &&
@@ -280,7 +282,8 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
         "validated": True
     }), flush=True)
     # Keep the marker visible long enough to inspect before the final click.
-    await show_click(page, option, "click_video_720p")
+    resolution_label = await option.inner_text()
+    await show_click(page, option, "click_video_360p" if re.search(r"\b360p\b", resolution_label, re.I) else "click_video_720p")
     await asyncio.sleep(1.6)
     await option.click(timeout=3500)
     print("mv_video_resolution_click_confirmed " + json.dumps({"x": round(option_center), "y": round(option_y)}), flush=True)
