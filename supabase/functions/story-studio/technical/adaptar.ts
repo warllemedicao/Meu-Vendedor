@@ -27,6 +27,33 @@ export function describeCoverageDifference(original:string,adapted:string){
 function spokenLine(s:string){return s.trim().replace(/^(?:\([^()\r\n]*\)\s*)+/,"").replace(/^["“]|["”]$/g,"").trim();}
 export type SceneReview={kind:"editorial"|"technical";message:string;source:string;original?:string;adapted?:string};
 export type ReviewResult={issues:Record<string,SceneReview>;sources:Record<string,string>};
+// For an otherwise usable YouTube scene, split overlong verbatim speech locally.
+// Never invent dialogue, character identities, or source text. The normal adapter
+// still validates every resulting clip and the complete source coverage.
+function splitYoutubeLongScene(raw:unknown,cast:Cast[],duration:number):unknown[]{
+ if(!obj(raw)||!Array.isArray(raw.dialogue)||!Array.isArray(raw.characters)||!text(raw.setting,1000)||!text(raw.action,1600)||!text(raw.source,12000))return [raw];
+ const segment=norm(String(raw.source));
+ const lines:{speaker:string;text:string;start:number;slow:boolean}[]=[];
+ let cursor=0;
+ for(const d of raw.dialogue){
+   if(!obj(d))return [raw];
+   const original=text(d.speaker,100);
+   const speaker=identity(original)==="narrador"?"Narrador":resolveYoutubeCastName(original,cast);
+   const line=norm(text(d.text,500));const at=line?segment.indexOf(line,cursor):-1;
+   if(!speaker||!line||at<0)return [raw];
+   const slow=["Lento","Hesitante","Cadenciado"].includes(normalizeCharacterProfile(cast.find(c=>c.name===speaker)?.profile).voice.rhythm);
+   lines.push({speaker,text:line,start:at,slow});cursor=at+line.length;
+ }
+ const count=lines.reduce((n,l)=>n+l.text.split(/\s+/).length,0);
+ if(count<=speechBudget("youtube-create",duration,lines.some(l=>l.slow),lines.length))return [raw];
+ const chunks:{speaker:string;text:string;start:number}[]=[];
+ for(const l of lines){
+   const words=l.text.split(" "),limit=speechBudget("youtube-create",duration,l.slow,1);let position=l.start;
+   for(let i=0;i<words.length;i+=limit){const phrase=words.slice(i,i+limit).join(" ");chunks.push({speaker:l.speaker,text:phrase,start:position});position+=phrase.length+1;}
+ }
+ if(chunks.length<2||chunks.length>24)return [raw];
+ return chunks.map((chunk,i)=>({...raw,source:segment.slice(i===0?0:chunk.start,chunks[i+1]?.start??segment.length).trim(),dialogue:[{speaker:chunk.speaker,text:chunk.text}],action:i===0?raw.action:"Continuação da fala no mesmo cenário.",transition:i===chunks.length-1?raw.transition:"Continuação da mesma cena."}));
+}
 export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],seconds:number|undefined,key:string,request:typeof fetch=fetch,review?:ReviewResult):Promise<Scene[]>{
  if(!key)throw new Error("story_provider_not_configured");
  const duration=clipSeconds(platform,seconds);
@@ -37,7 +64,9 @@ export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],s
  if(!res.ok)throw new Error(res.status===429?"story_provider_rate_limit":"story_provider_request_failed");
  const data=await res.json() as {choices?: {finish_reason?: string; message?: {content?: unknown}}[]};const choice=data.choices?.[0];if(choice?.finish_reason!=="stop"||typeof choice.message?.content!=="string")throw new Error("story_provider_invalid_response");
  const parsed=JSON.parse(choice.message.content);if(!Array.isArray(parsed.scenes)||!parsed.scenes.length||parsed.scenes.length>maxScenes)throw new Error(Array.isArray(parsed.scenes)&&parsed.scenes.length>maxScenes?"scene_count_exceeded":"scene_incomplete");
- const parts:string[]=[];const scenes:Scene[]=parsed.scenes.map((raw:unknown,i:number)=>{try{
+ const rawScenes:unknown[]=platform==="youtube-create"?parsed.scenes.flatMap((raw:unknown)=>splitYoutubeLongScene(raw,cast,duration)):parsed.scenes;
+ if(rawScenes.length>maxScenes)throw new Error("scene_count_exceeded");
+ const parts:string[]=[];const scenes:Scene[]=rawScenes.map((raw:unknown,i:number)=>{try{
   if(!obj(raw)||!Array.isArray(raw.characters)||!Array.isArray(raw.dialogue))throw new Error("scene_incomplete");
   const segment=text(raw.source,12000); if(review)review.sources[String(i+1)]=segment; const setting=text(raw.setting,1000),action=text(raw.action,1600);
   if(!segment||!setting||!action)throw new Error("scene_incomplete");parts.push(segment);
