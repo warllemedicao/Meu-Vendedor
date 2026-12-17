@@ -373,7 +373,7 @@ Deno.serve(async (request) => {
       const base=Deno.env.get("SUPABASE_URL")||"";
       const anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
       const auth=request.headers.get("Authorization")||"";
-      let memory;
+      let memory: Awaited<ReturnType<typeof loadBranchMemory>> | undefined;
       if(body.parentEpisodeId!=null){
         if(typeof body.parentEpisodeId!=="string"||!base||!anon)throw new Error("story_memory_invalid_chain");
         memory=await loadBranchMemory(body.parentEpisodeId,projectReader(base,anon,auth),context,characters);
