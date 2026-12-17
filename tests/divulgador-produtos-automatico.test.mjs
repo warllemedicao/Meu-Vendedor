@@ -87,3 +87,10 @@ test('produto divulgado manualmente enquanto o job aguardava volta à seleção'
  assert.equal(h.current().candidate,undefined);
  assert.deepEqual(h.calls,[]);
 });
+
+test('last reconciliation can rescue a ready video even after the timeout',async()=>{
+ const h=harness({observe:async()=> 'ready'});
+ for(let i=0;i<5;i++)await h.step();
+ assert.equal((await h.step(700000)).phase,'downloading');
+ assert.deepEqual(h.calls,['generate']);
+});

@@ -14,7 +14,7 @@ export type Job = {
   id: string; userId: string; phase: Phase; version: number;
   candidate?: Candidate; affiliateUrl?: string; prompt?: string;
   referenceIds?: string[]; outputId?: string; failure?: string;
-  nextRunAt: number; generationRequestedAt?: number;
+  nextRunAt: number; generationRequestedAt?: number; recoveryPending?: boolean; finalizeRetries?: number;
 };
 export type Selection = { candidate: Candidate; referenceIds: string[] } | { continue: true } | null;
 export type Generation = "started" | "unknown" | "rejected";
@@ -98,11 +98,11 @@ export async function advance(job: Job, store: Store, service: Services, now = D
     }
     case "sending":
     case "monitoring": {
-      if (job.generationRequestedAt === undefined || now - job.generationRequestedAt > MAX_MONITOR_MS)
-        return uncertain("generation_reconciliation_expired");
+      if (job.generationRequestedAt === undefined) return uncertain("generation_reconciliation_expired");
       const state = await service.observe(job);
       if (state === "failed") return uncertain("flow_generation_failed");
       if (state === "ready") return save({ phase: "downloading" });
+      if (now - job.generationRequestedAt > MAX_MONITOR_MS) return uncertain("generation_reconciliation_expired");
       return save({ phase: "monitoring", nextRunAt: now + 15_000 });
     }
     case "downloading": {

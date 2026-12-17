@@ -22,6 +22,7 @@ lock = asyncio.Lock()
 view_tickets = {}
 active_viewers = 0
 chrome_process = None
+active_chrome_profile = None
 context = None
 browser_monitor_task = None
 video_download_tickets = {}
@@ -623,7 +624,7 @@ def chrome_running():
     return chrome_process is not None and chrome_process.poll() is None
 
 async def stop_browser():
-    global chrome_process, browser_monitor_task
+    global chrome_process, browser_monitor_task, active_chrome_profile
     account_login_state.update({"active": False, "profile": None, "confirmations": 0, "flowOpened": False})
     view_tickets.clear()
     for ticket_info in video_download_tickets.values():
@@ -648,6 +649,18 @@ async def stop_browser():
                 chrome_process.kill()
                 await asyncio.to_thread(chrome_process.wait)
         chrome_process = None
+    if active_chrome_profile is not None:
+        from profile_cleanup import clean_profile
+        root, directory = active_chrome_profile
+        try:
+            cleaned = await asyncio.to_thread(clean_profile, root, directory)
+            record_event("chrome_profile_cleanup_completed" if cleaned else "chrome_profile_cleanup_partial")
+        except Exception:
+            record_event("chrome_profile_cleanup_partial")
+        finally:
+            active_chrome_profile = None
+    generation_watch.update({"active": False, "ready": False, "failed": False,
+                             "baseline": [], "projectUrl": "", "newFirstObserved": False})
 
 @app.get("/health")
 async def health(request: Request):
@@ -656,7 +669,7 @@ async def health(request: Request):
 
 @app.post("/session/start")
 async def start(request: Request):
-    global chrome_process, browser_monitor_task
+    global chrome_process, browser_monitor_task, active_chrome_profile
     authorize(request)
     try:
         payload = await request.json()
@@ -697,6 +710,7 @@ async def start(request: Request):
             chrome_args.append(
                 "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F" if login_only else "https://flow.google.com/"
             )
+            active_chrome_profile = (selected_chrome_profile(), inner_directory)
             chrome_process = subprocess.Popen(
                 chrome_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
@@ -1087,7 +1101,9 @@ async def generated_video_ready(request: Request):
         return {"ready": False, "failed": True, "reason": "flow_try_again"}
     if not generation_watch["active"]:
         return {"ready": False, "reason": "generation_not_registered"}
-    if time.monotonic() - generation_watch["startedAt"] > 600:
+    # The persistent automatic orchestrator owns the deadline. Allow its last
+    # reconciliation to see a completed editor instead of discarding it.
+    if time.monotonic() - generation_watch["startedAt"] > 900:
         generation_watch["active"] = False
         return {"ready": False, "reason": "generation_expired"}
     async with lock:
