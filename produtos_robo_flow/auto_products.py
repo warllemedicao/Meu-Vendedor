@@ -62,7 +62,7 @@ def install(app, robot):
         path = request.url.path
         if not path.startswith("/session/") or path in (
             "/session/status", "/session/video/file", "/session/automatic/claim",
-            "/session/automatic/release", "/session/automatic/ticket",
+            "/session/automatic/release", "/session/automatic/ticket", "/session/automatic/delete",
         ):
             return await call_next(request)
         async with admission:
@@ -142,6 +142,12 @@ def install(app, robot):
             if validate_mp4(tmp) != selected[0]["bytes"]:
                 raise HTTPException(409, "automatic_video_not_confirmed")
             os.replace(tmp, target)
+            # This file was identified by the automatic download, not a manual selection.
+            # Keep only the verified job-owned MP4 to avoid accumulating two copies.
+            try:
+                Path(selected[0]["path"]).unlink()
+            except OSError:
+                print("mv_automatic_source_cleanup_failed", flush=True)  # Preserve the verified output.
             return {"status": "download_completed", "outputId": value, "bytes": selected[0]["bytes"]}
         finally:
             tmp.unlink(missing_ok=True)
@@ -149,24 +155,43 @@ def install(app, robot):
     @app.post("/session/automatic/ticket")
     async def ticket(request: Request):
         value = job(request)
-        target = output_path(value)
-        size = validate_mp4(target)
-        if not size:
-            raise HTTPException(404, "automatic_video_not_found")
-        data = await request.json()
-        origin = data.get("appOrigin")
-        if origin != "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev":
-            raise HTTPException(400, "invalid_origin")
-        with tempfile.NamedTemporaryFile(prefix="mv-auto-", suffix=".mp4", delete=False) as tmp:
-            with target.open("rb") as source:
-                shutil.copyfileobj(source, tmp)
-            path = tmp.name
-        token = secrets.token_urlsafe(32)
-        for old, info in list(robot.video_download_tickets.items()):
-            if info["expires"] < time.time():
-                robot.video_download_tickets.pop(old, None)
-                Path(info["path"]).unlink(missing_ok=True)
-        robot.video_download_tickets[token] = {"path": path, "origin": origin, "expires": time.time()+180}
-        return {"ticket": token, "bytes": size}
+        async with admission:
+            target = output_path(value)
+            size = validate_mp4(target)
+            if not size:
+                raise HTTPException(404, "automatic_video_not_found")
+            data = await request.json()
+            origin = data.get("appOrigin")
+            if origin != "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev":
+                raise HTTPException(400, "invalid_origin")
+            with tempfile.NamedTemporaryFile(prefix="mv-auto-", suffix=".mp4", delete=False) as tmp:
+                with target.open("rb") as source:
+                    shutil.copyfileobj(source, tmp)
+                path = tmp.name
+            token = secrets.token_urlsafe(32)
+            for old, info in list(robot.video_download_tickets.items()):
+                if info["expires"] < time.time():
+                    robot.video_download_tickets.pop(old, None)
+                    Path(info["path"]).unlink(missing_ok=True)
+            robot.video_download_tickets[token] = {"path": path, "origin": origin, "expires": time.time()+180, "automaticJob": value}
+            return {"ticket": token, "bytes": size}
+
+    @app.post("/session/automatic/delete")
+    async def delete_output(request: Request):
+        value = job(request)
+        if (await request.json()).get("confirm") is not True:
+            raise HTTPException(400, "confirmation_required")
+        async with admission:
+            # The volume also contains the browser profile. Never commit while Chrome is active.
+            if owner() or in_flight or robot.chrome_running() or robot.active_viewers:
+                raise HTTPException(409, "automatic_browser_busy")
+            target = output_path(value)
+            for old, info in list(robot.video_download_tickets.items()):
+                if info.get("automaticJob") == value:
+                    robot.video_download_tickets.pop(old, None)
+                    Path(info["path"]).unlink(missing_ok=True)
+            target.unlink(missing_ok=True)
+            await persist()
+            return {"status": "deleted", "outputId": value}
 
     return owner
