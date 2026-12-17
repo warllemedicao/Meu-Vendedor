@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,12 +48,50 @@ def finite_between(value: float, lower: float, upper: float) -> bool:
     return math.isfinite(value) and lower <= value <= upper
 
 
+def quiet_edge(path: Path, metadata: dict, duration: float, at_end: bool, window: float = .2) -> bool:
+    """Fail closed: transition only where both boundary windows are quiet."""
+    if not any(stream["codec_type"] == "audio" for stream in metadata["streams"]):
+        return True
+    start = max(0, duration - window) if at_end else 0
+    result = subprocess.run(
+        ["ffmpeg", "-nostdin", "-hide_banner", "-ss", str(start), "-i", str(path),
+         "-t", str(window), "-vn", "-af", "volumedetect", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=30,
+    )
+    matches = re.findall(r"max_volume:\s*(-?(?:\d+(?:\.\d+)?|inf)) dB", result.stderr)
+    return result.returncode == 0 and bool(matches) and float(matches[-1]) <= -38
+
+
+def automatic_clips(paths: list[Path]) -> list[VideoClip]:
+    if not 1 <= len(paths) <= 60:
+        raise ValueError("Invalid automatic scene count")
+    clips = []
+    position = 0.
+    previous_quiet = False
+    for path in paths:
+        metadata = probe(path)
+        duration = math.floor(float(metadata["format"]["duration"]) * 30 + 1e-6) / 30
+        if not finite_between(duration, .5, 120):
+            raise ValueError("Invalid scene duration")
+        if not any(s["codec_type"] == "video" for s in metadata["streams"]):
+            raise ValueError("Scene video stream missing")
+        # Do not overlap dialogue or other audible sounds. Prefer a clean cut.
+        overlap = .2 if clips and previous_quiet and quiet_edge(path, metadata, duration, False) else 0
+        position = round((position - overlap) * 30) / 30
+        clips.append(VideoClip(path, 0, duration, transition="dissolve" if overlap else "cut",
+                               position=position))
+        previous_quiet = quiet_edge(path, metadata, duration, True)
+        position += duration
+    return clips
+
+
 def render(
     clips: list[VideoClip],
     audio: list[AudioClip],
     output: Path,
     height: int = 1280,
     progress: Callable[[float], None] = lambda _: None,
+    normalize_audio: bool = False,
 ) -> None:
     if not 1 <= len(clips) <= 60 or len(audio) > 60 or height not in (1280, 1920):
         raise ValueError("Invalid montage size")
@@ -187,7 +226,8 @@ def render(
         add_audio(index, clip.start, clip.end - clip.start, clip.position, clip.volume, clip.fade_in, clip.fade_out)
 
     if sound_labels:
-        filters.append("".join(sound_labels) + f"amix=inputs={len(sound_labels)}:normalize=0,apad,atrim=duration={total:.6f},asetpts=N/SR/TB[audio]")
+        mix = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000," if normalize_audio else ""
+        filters.append("".join(sound_labels) + f"amix=inputs={len(sound_labels)}:normalize=0,{mix}apad,atrim=duration={total:.6f},asetpts=N/SR/TB[audio]")
     else:
         filters.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={total:.6f},asetpts=N/SR/TB[audio]")
     # Refuse existing destinations and remove only the temporary file created here.
