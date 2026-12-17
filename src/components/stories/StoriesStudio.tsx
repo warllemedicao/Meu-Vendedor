@@ -1658,7 +1658,7 @@ export function StoriesStudio() {
     if (!plan.literaryStory) {
       setSceneProgress("Escrevendo história...");
       const literaryStory = plan.sourceMode === "import" ? plan.source : (await invokeStory("literary_story",{
-        title:working.title,source:plan.source,durationSeconds:plan.durationSeconds??40,characters:working.characters.map(c=>({name:c.name,role:c.role,profile:c.profile})),...(plan.parentEpisodeId?{parentEpisodeId:plan.parentEpisodeId}:{}),
+        title:working.title,source:plan.source,productionPlatform:plan.productionPlatform,durationSeconds:plan.durationSeconds??40,characters:working.characters.map(c=>({name:c.name,role:c.role,profile:c.profile})),...(plan.parentEpisodeId?{parentEpisodeId:plan.parentEpisodeId}:{}),
       }) as {story:string}).story;
       if (!literaryStory || literaryStory.length>12000) throw new Error("História literária inválida.");
       plan = {...plan,literaryStory};
@@ -1752,7 +1752,7 @@ export function StoriesStudio() {
       const number=Number(key);
       if(decision==="retry"){
         if(!number||!issue.source)throw new Error("Não há trecho isolado com segurança. Revise a história manualmente.");
-        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:plan.productionPlatform,flowDurationSeconds:plan.flowDurationSeconds,characters:project.characters}) as {scenes:Scene[];validated:boolean};
+        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:plan.productionPlatform,...(plan.productionPlatform==="youtube-create"?{repairScene:true}:{}),flowDurationSeconds:plan.flowDurationSeconds,characters:project.characters}) as {scenes:Scene[];validated:boolean};
         if(!result.validated||result.scenes.length!==1)throw new Error("A correção não coube em uma única cena. Edite manualmente; as demais cenas foram preservadas.");
         const revised={...result.scenes[0],number};
         compileTechnicalPrompt(plan.productionPlatform,revised,project.characters);
