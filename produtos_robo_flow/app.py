@@ -370,6 +370,8 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
     "click_video_menu", "click_video_download_menu", "click_video_720p", "video_download_detected", "video_menu_not_unique", "click_video_preview",
+    "settings_video_duration_10s_verified", "settings_video_duration_prompt_fallback",
+    "chrome_profile_cleanup_completed", "chrome_profile_cleanup_partial",
     "service_started", "service_stopped"))
 diagnostic_events = []
 
@@ -2282,7 +2284,7 @@ async def flow_upload_references(page, images, prompt_control):
 
 
 async def configure_flow_agent(page, prompt_control):
-    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → 10s → Back → Back.
+    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → duration if available → Back → Back.
 
     This deliberately does not look for the old Save dialog: the current
     Google Flow UI has nested settings pages with back arrows instead.
@@ -2485,7 +2487,9 @@ async def configure_flow_agent(page, prompt_control):
     record_event("settings_video_ratio_9_16_applied")
 
     # Select the ten-second control in this confirmed Video defaults panel.
-    # Fail closed rather than generate with an unverified duration.
+    # A missing control is supported in the current Agent defaults panel.
+    # Ambiguous or unverified existing controls still fail closed.
+    from flow_duration import duration_mode
     duration_pattern = r"^\s*10\s*(?:s|sec\.?|seg\.?|seconds?|segundos?)\s*$"
     duration_value_pattern = r"(?:^|\b)10\s*(?:s|sec\.?|seg\.?|seconds?|segundos?)\b"
     async def duration_options():
@@ -2498,13 +2502,33 @@ async def configure_flow_agent(page, prompt_control):
             return selected(el)||selected(el.closest('[role=radio],[role=option],[role=tab]'))||
               !!el.querySelector('input:checked,[aria-checked=true],[aria-selected=true]');
         }""")
-    duration = await duration_options()
     duration_menu = None
     current_text = ""
-    if not duration:
-        menus = await unique_visible(settings_frame,
-            r"^\s*(?:(?:video )?duration|dura[cç][aã]o(?: do v[ií]deo)?)(?:\s*[:–-]?\s*\d+\s*(?:s|sec|seg|seconds?|segundos?))?\s*$")
-        if len(menus) != 1 or not await menus[0].is_enabled():
+    menu_pattern = r"^\s*(?:(?:video )?duration|dura[cç][aã]o(?: do v[ií]deo)?)(?:\s*[:–-]?\s*\d+\s*(?:s|sec|seg|seconds?|segundos?))?\s*$"
+    menus = []
+    for _ in range(5):
+        duration = await duration_options()
+        menus = [] if duration else await unique_visible(settings_frame, menu_pattern)
+        if duration or menus:
+            break
+        await page.wait_for_timeout(300)
+    mode = duration_mode(len(duration), len(menus))
+    if mode == "prompt":
+        # The new Agent panel has no generation-length preference. Only use
+        # the prompt fallback with the compatible Omni model confirmed.
+        if not await visible_title(settings_frame, video_title):
+            raise RuntimeError("flow_video_defaults_page_not_found")
+        omni = await unique_visible(settings_frame, r"^\s*(?:Gemini\s+)?Omni\s+(?:1\.2\s+Flash|Flash\s+1\.2)\s*$")
+        if len(omni) != 1 or not await omni[0].is_enabled():
+            raise RuntimeError("flow_settings_model_unverified")
+        if not await duration_confirmed(omni[0]):
+            await show_red_click(page, omni[0], "click_video_model_omni")
+            await omni[0].click(timeout=4000)
+        if not await duration_confirmed(omni[0]):
+            raise RuntimeError("flow_settings_model_unverified")
+        record_event("settings_video_duration_prompt_fallback")
+    elif mode == "menu":
+        if not await menus[0].is_enabled():
             raise RuntimeError("flow_settings_duration_not_found")
         duration_menu = menus[0]
         current_text = await duration_menu.evaluate("""el=>[el.getAttribute('aria-label'),el.innerText].filter(Boolean).join(' ')""")
@@ -2539,9 +2563,10 @@ async def configure_flow_agent(page, prompt_control):
             await page.wait_for_timeout(250)
         if not duration_verified:
             raise RuntimeError("flow_settings_duration_unverified")
-    elif duration_menu is None or not re.search(duration_value_pattern, current_text, re.I):
+    elif mode != "prompt" and (duration_menu is None or not re.search(duration_value_pattern, current_text, re.I)):
         raise RuntimeError("flow_settings_duration_not_found")
-    record_event("settings_video_duration_10s_verified")
+    if mode != "prompt":
+        record_event("settings_video_duration_10s_verified")
 
     # 4. Back to Agent settings, 5. Back to the composer.
     video_heading = await visible_title(settings_frame, video_title)
@@ -2836,6 +2861,9 @@ async def stage_flow(request: Request):
         supplied = data.get("images", [])
         if not isinstance(prompt, str) or not 1 <= len(prompt.strip()) <= 12000:
             raise ValueError("invalid_prompt")
+        if data.get("configureAndGenerate") is True:
+            from flow_duration import generation_prompt
+            prompt = generation_prompt(prompt)
         if not isinstance(supplied, list) or len(supplied) > 3:
             raise ValueError("invalid_images")
         if supplied and data.get("imageRightsConfirmed") is not True:
@@ -2985,7 +3013,8 @@ async def stage_flow(request: Request):
                        "flow_settings_missing_image_count", "flow_settings_missing_video_ratio",
                        "flow_settings_missing_video_count", "flow_settings_missing_image_model",
                        "flow_settings_duration_not_found", "flow_settings_duration_ambiguous",
-                       "flow_settings_duration_unverified", "flow_generate_button_unverified"}
+                       "flow_settings_duration_unverified", "flow_generate_button_unverified",
+                       "flow_video_defaults_page_not_found"}
             code = str(exc) if str(exc) in allowed else "flow_interaction_failed"
             # Sanitized failure code and exception class only; never log browser text.
             print("mv_stage_failure_diagnostic " + __import__("json").dumps({
