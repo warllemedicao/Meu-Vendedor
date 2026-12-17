@@ -92,6 +92,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const timeline = montage.timeline ?? emptyTimeline;
   const [items, setItems] = useState<Asset[]>([]);
   const [sources, setSources] = useState<Record<string, Source>>({});
+  const [assetMetadata,setAssetMetadata]=useState<Record<string,Metadata>>({});
+  const loadedSources=useRef(new Map<string,Source>());
   const cache = useRef(new Map<string, Promise<Source>>());
   const urls = useRef(new Set<string>());
   const life = useRef<AbortController | null>(null);
@@ -140,6 +142,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       for (const url of active) URL.revokeObjectURL(url);
       active.clear();
       pending.clear();
+      loadedSources.current.clear();
       animation.clear();
     };
   }, [reload]);
@@ -157,6 +160,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
         const metadata = await describeMedia(blob, url, asset.mime);
         signal?.throwIfAborted();
         const source = { url, metadata };
+        loadedSources.current.set(asset.id,source);
+        setAssetMetadata(previous=>({...previous,[asset.id]:metadata}));
         setSources(previous => ({ ...previous, [asset.id]: source }));
         return source;
       } catch (cause) {
@@ -170,20 +175,35 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     return work;
   }, [projectId]);
 
+  // Hydrate only the current and upcoming clips. Keep metadata/thumbnails but release
+  // the full-resolution Blob URLs when the playhead has moved past them.
+  const previewIdsKey=JSON.stringify([...new Set([
+    ...timeline.clips.filter(clip=>cursor>=clip.position&&cursor<endAt(clip)).map(clip=>clip.assetId),
+    ...timeline.clips.filter(clip=>clip.position>cursor).sort((a,b)=>a.position-b.position).slice(0,2).map(clip=>clip.assetId),
+    ...timeline.clips.filter(clip=>endAt(clip)<=cursor).sort((a,b)=>endAt(b)-endAt(a)).slice(0,1).map(clip=>clip.assetId),
+  ])]);
   useEffect(() => {
-    const relevant = new Set(timeline.clips.map(clip => clip.assetId));
-    let cancelled = false;
+    const required=new Set<string>(JSON.parse(previewIdsKey));
+    let cancelled=false;
     async function hydrate() {
-      for (const asset of items) {
-        if (cancelled) break;
-        if (!relevant.has(asset.id)) continue;
-        try { await ensure(asset); }
-        catch (cause) { if (!cancelled) setError((cause as Error).message); }
+      for(const asset of items){
+        if(cancelled) return;
+        if(required.has(asset.id)){
+          try{await ensure(asset);}
+          catch(cause){if(!cancelled)setError((cause as Error).message);}
+        }
       }
+      if(cancelled)return;
+      const removed:string[]=[];
+      for(const [id,source] of loadedSources.current){
+        if(required.has(id))continue;
+        URL.revokeObjectURL(source.url);urls.current.delete(source.url);cache.current.delete(id);loadedSources.current.delete(id);removed.push(id);
+      }
+      if(removed.length)setSources(previous=>Object.fromEntries(Object.entries(previous).filter(([id])=>!removed.includes(id))));
     }
     void hydrate();
-    return () => { cancelled = true; };
-  }, [items, timeline.clips, ensure]);
+    return ()=>{cancelled=true;};
+  },[items,previewIdsKey,ensure]);
 
   const addAsset = useCallback(async (asset: Asset, blob?: Blob, focus = false) => {
     const { metadata } = await ensure(asset, blob);
@@ -355,7 +375,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     const { clip, mode, x: offset } = drag.current;
     const delta = snap((x - offset) / zoom);
     if (!delta) return clip;
-    const sourceDuration = sources[clip.assetId]?.metadata.duration ?? clip.end;
+    const sourceDuration = assetMetadata[clip.assetId]?.duration ?? clip.end;
     if (mode === "move") return { ...clip, position: snap(clamp(clip.position + delta, 0, 1800 - length(clip))) };
     if (mode === "out") return { ...clip, end: clamp(snap(clip.end + delta), clip.start + minClip, Math.min(sourceDuration, clip.start + 1800 - clip.position)) };
     const start = clamp(snap(clip.start + delta), Math.max(0, clip.start - clip.position), clip.end - minClip);
@@ -489,7 +509,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     return ordered.map((saved, index) => {
       const clip = dragged?.id === saved.id ? dragged : saved;
       const asset = items.find(item => item.id === clip.assetId);
-      const metadata = sources[clip.assetId]?.metadata;
+      const metadata = assetMetadata[clip.assetId];
       const prior = ordered[index - 1];
       const overlap = lane === "video" && prior ? Math.max(0, Math.min(length(clip), endAt(prior) - clip.position)) : 0;
       const peaks = metadata?.peaks.slice(Math.floor(clip.start / metadata.duration * metadata.peaks.length),
@@ -530,6 +550,10 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       event.preventDefault();
       if (event.dataTransfer.files.length) void sendFiles(Array.from(event.dataTransfer.files));
     }}>
+    <div className="flex items-center justify-between gap-2">
+      <div><h2 className="text-base font-semibold">Montagem de histórias</h2><p className="text-xs text-muted">{videoClips.length} clipes · {formatTime(duration)}</p></div>
+      <span className="text-xs rounded-full bg-surface-secondary px-2 py-1">Prévia sob demanda</span>
+    </div>
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} type="file" accept="video/*,audio/*,.mkv,.avi,.m4v" multiple hidden
         onChange={event => { void sendFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
