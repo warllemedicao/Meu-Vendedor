@@ -244,22 +244,50 @@ export async function editorAction(request: Request, ctx: Context, user: string,
     return ctx.json({ items: data });
   }
   if (action === "editor_job") {
-    const { data, error } = await ctx.admin.from(jobsTable).select("id,status,progress,drive_id,created_at")
-      .eq("user_id", user).eq("project_id", project).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    let query = ctx.admin.from(jobsTable).select("id,status,progress,drive_id,created_at")
+      .eq("user_id", user).eq("project_id", project);
+    if (input.jobId !== undefined) query = query.eq("id", id(input.jobId));
+    const { data, error } = await query.order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (error) throw error;
     return ctx.json({ job: data });
   }
-  if (action === "editor_render") {
+  if (action === "editor_render" || action === "editor_auto_render") {
     if (!ctx.rendererUrl || !ctx.rendererSecret) throw new EditorError("Executor de vídeo ainda não configurado.", 503);
-    const clips = input.clips;
+    const automatic = action === "editor_auto_render";
+    const jobId = id(input.jobId);
+    if (automatic) {
+      const prior = await ctx.admin.from(jobsTable).select("id,status,progress,drive_id,created_at")
+        .eq("id", jobId).eq("user_id", user).eq("project_id", project).maybeSingle();
+      if (prior.error) throw prior.error;
+      if (prior.data) return ctx.json({ job: prior.data });
+      await access(ctx, user);
+    }
+    let clips = input.clips;
+    if (automatic) {
+      const { data: story, error: storyError } = await ctx.admin.from("mv_story_projects")
+        .select("status,scenes,narrative_plan").eq("id", project).eq("user_id", user).single();
+      if (storyError) throw storyError;
+      const numbers = Array.isArray(story?.scenes) ? story.scenes.map((scene: {number: number}) => scene.number) : [];
+      if (story?.status !== "approved" || story.narrative_plan?.productionPlatform !== "youtube-create" ||
+          !numbers.length || numbers.length > 60 || !numbers.every((n: number, i: number) => n === i + 1))
+        throw new EditorError("A montagem automática requer um roteiro YouTube Create aprovado e completo.");
+      const { data: recorded, error: clipsError } = await ctx.admin.from("mv_story_clips")
+        .select("id,scene_number,storage_path").eq("project_id", project).eq("user_id", user).order("scene_number");
+      if (clipsError) throw clipsError;
+      if (!recorded || recorded.length !== numbers.length || !recorded.every((clip: {scene_number: number; storage_path: string}, i: number) =>
+        clip.scene_number === numbers[i] && typeof clip.storage_path === "string" && clip.storage_path.startsWith(user + "/")))
+        throw new EditorError("Aguarde todos os vídeos das cenas antes de montar.", 409);
+      clips = recorded.map((clip: {id: string}) => ({ assetId: clip.id, lane: "video" }));
+    }
     if (!Array.isArray(clips) || !clips.length || clips.length > 120 || JSON.stringify(clips).length > 80_000 ||
         ![720, 1080].includes(Number(input.resolution))) throw new EditorError("Montagem inválida.");
     const mediaIds = [...new Set(clips.map(clip => id(clip?.assetId)))];
-    const { data, error } = await ctx.admin.from(mediaTable).select("id").eq("user_id", user)
-      .eq("project_id", project).in("id", mediaIds).not("ready_at", "is", null);
-    if (error) throw error;
-    if (data?.length !== mediaIds.length) throw new EditorError("Há arquivos indisponíveis na montagem.", 409);
-    const jobId = id(input.jobId);
+    if (!automatic) {
+      const { data, error } = await ctx.admin.from(mediaTable).select("id").eq("user_id", user)
+        .eq("project_id", project).in("id", mediaIds).not("ready_at", "is", null);
+      if (error) throw error;
+      if (data?.length !== mediaIds.length) throw new EditorError("Há arquivos indisponíveis na montagem.", 409);
+    }
     const raw = ctx.random();
     const expired = await ctx.admin.from(jobsTable).update({ status: "failed" }).eq("user_id", user).eq("project_id", project)
       .in("status", ["queued", "rendering", "uploading"]).lt("created_at", new Date(Date.now() - 7_200_000).toISOString());
@@ -273,7 +301,7 @@ export async function editorAction(request: Request, ctx: Context, user: string,
       const started = await fetch(ctx.rendererUrl, {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(25_000),
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.rendererSecret },
-        body: JSON.stringify({ callback: ctx.callback, token: raw, jobId, clips, resolution: input.resolution }),
+        body: JSON.stringify({ callback: ctx.callback, token: raw, jobId, clips, resolution: input.resolution, ...(automatic ? { autoScenes: true } : {}) }),
       });
       if (!started.ok) throw new Error("Executor indisponível");
     } catch {
@@ -296,6 +324,19 @@ export async function editorWorker(request: Request, ctx: Context, bearer: strin
   }
   const { user_id: user, project_id: project } = job;
   const action = request.headers.get("x-editor-worker");
+  if (action === "scene_media") {
+    const asset = id(request.headers.get("x-editor-asset"));
+    if (!job.media_ids.includes(asset)) throw new EditorError("Cena fora da renderização.", 403);
+    const { data: scene, error: sceneError } = await ctx.admin.from("mv_story_clips").select("storage_path")
+      .eq("id", asset).eq("user_id", user).eq("project_id", project).maybeSingle();
+    if (sceneError) throw sceneError;
+    if (!scene?.storage_path?.startsWith(user + "/")) throw new EditorError("Cena indisponível.", 404);
+    const { data: signed, error: signError } = await ctx.admin.storage.from("mv-story-clips").createSignedUrl(scene.storage_path, 120);
+    if (signError || !signed?.signedUrl) throw new EditorError("Não foi possível abrir a cena.", 502);
+    const response = await fetch(signed.signedUrl, { redirect: "error", signal: AbortSignal.timeout(120_000) });
+    if (!response.ok || !response.body) throw new EditorError("Não foi possível ler a cena.", 502);
+    return new Response(response.body, { headers: { "Content-Type": "application/octet-stream", "Cache-Control": "private, no-store" } });
+  }
   if (action === "media") {
     const asset = id(request.headers.get("x-editor-asset"));
     if (!job.media_ids.includes(asset)) throw new EditorError("Arquivo fora da renderização.", 403);

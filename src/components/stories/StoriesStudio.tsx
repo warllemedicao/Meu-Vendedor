@@ -3115,7 +3115,7 @@ export function StoriesStudio() {
           <span className="font-semibold">Editor de vídeo · Montar cenas</span>
           <span className="text-xs text-muted">{Object.keys(storyClips).length}/{project.scenes.length} vídeos · {videoEditorOpen ? "Recolher" : "Abrir"}</span>
         </button>
-        {videoEditorOpen && <StoryTimelineEditor key={project.id} ownerId={user.id}
+        {videoEditorOpen && <StoryTimelineEditor key={project.id} ownerId={user.id} autoSceneCount={project.status === "approved" && project.narrative_plan?.productionPlatform === "youtube-create" ? project.scenes.length : undefined}
           projectId={project.id} scenes={Object.values(storyClips).map(clip => ({
             sceneNumber: clip.scene_number, storagePath: clip.storage_path,
           }))} imported={editorImports.find(item => item.projectId === project.id)}

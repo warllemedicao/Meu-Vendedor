@@ -211,7 +211,7 @@ Deno.serve(async request => {
     }
     const body = await request.json();
     const action = body && typeof body === "object" && "action" in body ? body.action : null;
-    if (isShopeeReviewer(user) && action === "editor_render") return json({ error: reviewRestriction.message }, 403);
+    if (isShopeeReviewer(user) && (action === "editor_render" || action === "editor_auto_render")) return json({ error: reviewRestriction.message }, 403);
     if (typeof action === "string" && action.startsWith("editor_")) {
       try {
         return await editorAction(request, editorContext, user, body as Record<string, unknown>, editorOrigin);

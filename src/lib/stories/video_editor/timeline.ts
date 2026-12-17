@@ -91,3 +91,34 @@ export function renderableVideo(clips: TimelineClip[]) {
       (clip.transition === "cut" || Math.abs(overlap - clip.transitionDuration) < 1 / 30);
   });
 }
+
+/** Reflow sequential video tracks without modifying source cuts or audio lanes. */
+export function reflowVideo(clips: TimelineClip[], ordered = sortLane(clips, "video")): TimelineClip[] {
+  let previous: TimelineClip | undefined;
+  const next = ordered.map(clip => {
+    const limit = previous ? Math.min(length(previous), length(clip)) - minClip : 0;
+    const overlap = previous && clip.transition !== "cut" && limit >= minClip
+      ? snap(clamp(clip.transitionDuration, minClip, limit)) : 0;
+    const result: TimelineClip = { ...clip, position: previous ? snap(endAt(previous) - overlap) : 0,
+      transition: overlap ? clip.transition : "cut", transitionDuration: overlap };
+    previous = result;
+    return result;
+  });
+  return [...next, ...clips.filter(clip => clip.lane !== "video")];
+}
+
+/** Adjust only the selected boundary and shift following clips by the same delta. */
+export function placeVideoTransition(clips: TimelineClip[], selectedId: string, transition: Transition, seconds: number): TimelineClip[] {
+  const ordered = sortLane(clips, "video");
+  const index = ordered.findIndex(clip => clip.id === selectedId);
+  if (index <= 0) return clips;
+  const previous = ordered[index - 1], selected = ordered[index];
+  const limit = Math.min(length(previous), length(selected)) - minClip;
+  const overlap = transition !== "cut" && limit >= minClip ? snap(clamp(seconds, minClip, limit)) : 0;
+  const position = snap(endAt(previous) - overlap);
+  const delta = position - selected.position;
+  const following = new Set(ordered.slice(index + 1).map(clip => clip.id));
+  return clips.map(clip => clip.id === selectedId
+    ? { ...clip, position, transition: overlap ? transition : "cut", transitionDuration: overlap }
+    : following.has(clip.id) ? { ...clip, position: snap(clip.position + delta) } : clip);
+}
