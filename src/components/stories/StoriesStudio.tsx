@@ -17,7 +17,8 @@ import { YouTubeCreateScenePanel } from "@/components/stories/YouTubeCreateScene
 import { prepareFlowReferenceImages, flowCharacterMapping, flowEstimatedPercent, flowErrorMessage, FLOW_JOB_ACTIVE, type FlowSceneJob, type FlowReference } from "@/lib/stories/flow-video";
 import { useStoryClipUrls } from "@/lib/stories/video_editor/use-clip-urls";
 import { StoryTimelineEditor } from "@/components/stories/StoryTimelineEditor";
-import { exportStoryClip } from "@/lib/stories/video_editor/drive-library";
+import { callEditor, exportStoryClip } from "@/lib/stories/video_editor/drive-library";
+import { runYoutubeAuto, type AutoCheckpoint } from "@/lib/stories/youtube-auto-production";
 import { STORY_STAGES, PLATFORM_GUIDES, makeEmptyStoryScenes, storyReferenceFileName, makeStoryFlowAgentInstructions, countStoryPromptCharacters, countStoryWords, parseStoryDialogueDraft, replaceStoryCharacterGlobally, STORY_CHARACTER_STYLES, type StoryCharacterStyle, type StoryStage } from "@/lib/stories/workflow";
 
 type Genre = "geral" | "comedia" | "suspense" | "educativo" | "aventura" | "drama";
@@ -30,7 +31,7 @@ type Scene = { number: number; durationSeconds: 10; title: string; setting: stri
 type Project = { id: string; user_id: string; title: string; status: string; genre?: string; topic_id?: string | null; character_style: StoryCharacterStyle; characters: Character[]; scenes: Scene[]; narrative_plan?: NarrativePlan | null; director_verified_snapshot?: { scenes: Scene[]; characters: Character[] } | null };
 type StorySourceMode = "theme" | "description" | "import" | "continuation";
 type SceneReview = {kind:"editorial"|"technical";message:string;source:string;original?:string;adapted?:string};
-type NarrativePlan = { sceneReviews?: Record<string,SceneReview>; acceptedSceneReviews?: Record<string,SceneReview>; sceneSources?: Record<string,string>; creativeVersion?: 1; durationSeconds?: number; parentEpisodeId?: string; episodeFacts?: string[]; youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
+type NarrativePlan = { autoProduction?: AutoCheckpoint; sceneReviews?: Record<string,SceneReview>; acceptedSceneReviews?: Record<string,SceneReview>; sceneSources?: Record<string,string>; creativeVersion?: 1; durationSeconds?: number; parentEpisodeId?: string; episodeFacts?: string[]; youtubeDynamic?: boolean; literaryTargetScenes?: number; youtubeCoverage?: {dialogueTotal:number;dialogueCovered:number;actionTotal:number;actionAssigned:number;complete:boolean}; flowDurationSeconds?: number; sceneWarnings?: Record<string,string[]>; missingCharacters?: string[]; productionPlatform?: Platform; sourceMode?: StorySourceMode; source?: string; literaryStory?: string; conflict: string; cause: string; objective: string; setting: string; resolution: string; beats: string[]; continuityRules: string[] };
 function storyDirectorSignature(scenes: Scene[], characters: Character[]): string {
   // Compare content rather than JSONB key order, which Postgres normalizes.
   return JSON.stringify({
@@ -217,6 +218,11 @@ export function StoriesStudio() {
   const clipSavedRef = useRef<(id: string, sceneNumber: number) => Promise<void>>(async () => {});
 
   const [busy, setBusy] = useState(false);
+  const [autoRunning,setAutoRunning]=useState(false);
+  const [autoProgress,setAutoProgress]=useState("");
+  const autoStop=useRef(false);
+  const autoLock=useRef(false);
+  useEffect(()=>()=>{autoStop.current=true;},[]);
   const [progress, setProgress] = useState(0);
   const [sceneProgress, setSceneProgress] = useState("");
   const [characterLibrary, setCharacterLibrary] = useState<LibraryCharacter[]>([]);
@@ -1622,12 +1628,13 @@ export function StoriesStudio() {
     finally{startingScriptRef.current=false;setBusy(false);setSceneProgress("");}
   }
 
-  async function createStoryFromText() {
+  async function createStoryFromText(automatic = false) {
     if (!productionPlatform) return setError("Escolha a plataforma de produção.");
     if (!user || busy || startingScriptRef.current || storyMode === "theme") return;
     const title = storyTitle.trim(), source = storySource.trim();
     if (title.length < 3 || source.length < 15) return setError("Informe título e texto da história.");
     const mode = storyMode;
+    if(automatic && (productionPlatform!=="youtube-create" || mode!=="description"))return setError("Escolha YouTube Create e Minha história.");
     if(mode==="continuation"&&!parentEpisodeId)return setError("Escolha a história de origem.");
     const client = getSupabase(); if (!client) return setError("Supabase indisponível.");
     // Create a private project directly, without generating or duplicating topics.
@@ -1640,16 +1647,107 @@ export function StoriesStudio() {
       const {data,error:dbError} = await client.from("mv_story_projects").insert({
         user_id:user.id,title,genre,character_style:style,characters,
         scenes:makeEmptyStoryScenes(sceneCount),status:"draft",
-        narrative_plan:{creativeVersion:1,durationSeconds:storyDuration,...(mode==="continuation"&&parentEpisodeId?{parentEpisodeId}:{}),productionPlatform,sourceMode:mode,source,...(productionPlatform==="youtube-create"?{youtubeDynamic:true,literaryTargetScenes:sceneCount}:{}),...flowTiming,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
+        narrative_plan:{creativeVersion:1,durationSeconds:storyDuration,...(automatic?{autoProduction:{}}:{}),...(mode==="continuation"&&parentEpisodeId?{parentEpisodeId}:{}),productionPlatform,sourceMode:mode,source,...(productionPlatform==="youtube-create"?{youtubeDynamic:true,literaryTargetScenes:sceneCount}:{}),...flowTiming,conflict:"",cause:"",objective:"",setting:"",resolution:"",beats:[],continuityRules:[]},
       }).select("id,user_id,topic_id,genre,character_style,title,status,characters,scenes,narrative_plan,director_verified_snapshot").single();
       if(dbError || !data) throw new Error("Não foi possível salvar o projeto.");
       setActiveTopic(null); setPublishDescription(""); projectOpenSequence.current++; setSelectedPlatformByScene({}); setPlatform(productionPlatform); setProject(data as Project); setPrompts([]);
       setSceneDialogueDrafts({}); setSceneCharacterDrafts({}); setCharacterNameDrafts({});
       setImageNames({}); setImagePrompts({}); setExpandedScene(1); setSceneWorkbenchStep("roteiro"); setStage("roteiro");
-      await generateFullScript(data as Project);
+      const working=await generateFullScript(data as Project);
+      if(automatic){ if(autoStop.current)throw new Error("Produção pausada."); await continueAutoProduction(working); }
       void loadProjects();
     } catch(e) { setError(plainError(e)); void loadProjects(); }
     finally { startingScriptRef.current=false; setBusy(false); setSceneProgress(""); }
+  }
+
+  async function withAutoProduction(task:()=>Promise<void>) {
+    if(!user||busy||autoLock.current)return;
+    if(!navigator.locks){setError("Use um navegador atualizado para bloquear produção simultânea.");return;}
+    autoLock.current=true;autoStop.current=false;setAutoRunning(true);setAutoProgress("Preparando produção automática");setError("");
+    try{
+      await navigator.locks.request("mv-hist-yt-"+user.id,{ifAvailable:true},async lock=>{
+        if(!lock)throw new Error("Produção automática já ativa em outra aba.");
+        await task();
+      });
+    }catch(e){setError(plainError(e));setAutoProgress("Pausada · progresso salvo");}
+    finally{autoLock.current=false;setAutoRunning(false);setBusy(false);setSceneProgress("");}
+  }
+
+  async function continueAutoProduction(initial:Project) {
+    if(!user||initial.narrative_plan?.productionPlatform!=="youtube-create"||!initial.narrative_plan.autoProduction)
+      throw new Error("Produção automática indisponível.");
+    const client=getSupabase();if(!client)throw new Error("Supabase indisponível.");
+    setBusy(true);
+    let working=initial;
+    const guard=()=>{if(autoStop.current)throw new Error("Produção pausada. Retome a mesma história.");};
+    if(working.status==="draft"){
+      guard();setAutoProgress("Analisando roteiro");
+      working=await generateFullScript(working);
+      const attempts:Record<string,number>={};
+      while(working.status==="draft"&&Object.keys(working.narrative_plan?.sceneReviews||{}).length){
+        guard();
+        const plan=working.narrative_plan!;
+        const [key,issue]=Object.entries(plan.sceneReviews||{}).sort((a,b)=>Number(a[0])-Number(b[0]))[0];
+        const number=Number(key);
+        if(!Number.isInteger(number)||number<1||!issue.source)throw new Error("Revisão sem trecho isolado. Revise manualmente.");
+        if((attempts[issue.source]||0)>=2)throw new Error("Cena "+number+" precisa de revisão manual; o texto está salvo.");
+        attempts[issue.source]=(attempts[issue.source]||0)+1;
+        const [current,promptsSaved,clipsSaved,flowSaved]=await Promise.all([
+          client.from("mv_story_projects").select("updated_at,scenes,characters").eq("id",working.id).eq("user_id",user.id).eq("status","draft").single(),
+          client.from("mv_story_prompts").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).gte("scene_number",number),
+          client.from("mv_story_clips").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).gte("scene_number",number),
+          client.from("mv_story_flow_jobs").select("scene_number").eq("project_id",working.id).eq("user_id",user.id).gte("scene_number",number),
+        ]);
+        if(current.error||promptsSaved.error||clipsSaved.error||flowSaved.error)throw new Error("Não foi possível verificar a revisão.");
+        if(storyDirectorSignature(current.data.scenes,current.data.characters)!==storyDirectorSignature(working.scenes,working.characters))throw new Error("O roteiro foi alterado em outra aba.");
+        const protectedScenes=[...(promptsSaved.data||[]),...(clipsSaved.data||[]),...(flowSaved.data||[])].map(row=>row.scene_number);
+        if(protectedScenes.includes(number))throw new Error("Cena possui material salvo; revise manualmente.");
+        setAutoProgress("Corrigindo cena "+number);
+        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:"youtube-create",repairScene:true,allowSceneSplit:true,characters:working.characters}) as {scenes:Scene[];validated:boolean;review?:{sources:Record<string,string>}};
+        guard();
+        if(!result.validated||!result.scenes.length)continue;
+        const parts=result.scenes.map((_,i)=>result.review?.sources[String(i+1)]||"");
+        if(parts.some(part=>!part)||parts.join(" ").replace(/\s+/g," ").trim()!==issue.source.replace(/\s+/g," ").trim())continue;
+        for(const scene of result.scenes)compileTechnicalPrompt("youtube-create",scene,working.characters);
+        const scenes=replaceYoutubeScene(working.scenes,number,result.scenes,protectedScenes);
+        const count=result.scenes.length;
+        const sceneSources=shiftSceneMap(plan.sceneSources,number,count);
+        parts.forEach((part,i)=>{sceneSources[String(number+i)]=part;});
+        const nextPlan={...plan,sceneSources,sceneWarnings:shiftSceneMap(plan.sceneWarnings,number,count),sceneReviews:shiftSceneMap(plan.sceneReviews,number,count),acceptedSceneReviews:{...shiftSceneMap(plan.acceptedSceneReviews,number,count),[key]:{...issue,message:issue.message+" | decisão: retry automático"}}};
+        delete nextPlan.sceneReviews[key];
+        const saved=await client.from("mv_story_projects").update({scenes,narrative_plan:nextPlan,director_verified_snapshot:null,updated_at:new Date().toISOString()})
+          .eq("id",working.id).eq("user_id",user.id).eq("status","draft").eq("updated_at",current.data.updated_at).select("id").maybeSingle();
+        if(saved.error||!saved.data)throw new Error("Revisão mudou durante a execução. Retome.");
+        working={...working,scenes,narrative_plan:nextPlan,director_verified_snapshot:null};setProject(working);
+      }
+      guard();
+      if(working.status==="draft")working=await approveLiteraryScript(working);
+    }
+    if(working.status!=="approved")throw new Error("Aprove o roteiro antes da produção.");
+    const prepared=working.scenes.map(scene=>{
+      const prompt=compileTechnicalPrompt("youtube-create",scene,working.characters);
+      const imagePaths=scene.characters.map(name=>working.characters.find(ch=>ch.name===name)?.referenceImagePath);
+      if(imagePaths.some(path=>!path)||imagePaths.length>3)throw new Error("Cena "+scene.number+" sem referências completas.");
+      return {number:scene.number,prompt,imagePaths:imagePaths as string[]};
+    });
+    let checkpoint=working.narrative_plan!.autoProduction!;
+    const signature=storyDirectorSignature(working.scenes,working.characters);
+    const checkpointKey=(cp:AutoCheckpoint)=>JSON.stringify([cp.scene,cp.jobId,cp.attempts,cp.renderId,cp.done,cp.driveId]);
+    await runYoutubeAuto({
+      client,owner:user.id,projectId:working.id,scenes:prepared,checkpoint,editor:callEditor,cancelled:()=>autoStop.current,report:setAutoProgress,
+      save:async next=>{
+        const fresh=await client.from("mv_story_projects").select("updated_at,narrative_plan,scenes,characters").eq("id",working.id).eq("user_id",user.id).eq("status","approved").single();
+        if(fresh.error||!fresh.data||storyDirectorSignature(fresh.data.scenes,fresh.data.characters)!==signature||
+          checkpointKey(fresh.data.narrative_plan?.autoProduction||{})!==checkpointKey(checkpoint))throw new Error("O projeto foi alterado. Reabra para retomar.");
+        const narrative_plan={...fresh.data.narrative_plan,autoProduction:next} as NarrativePlan;
+        const saved=await client.from("mv_story_projects").update({narrative_plan,updated_at:new Date().toISOString()})
+          .eq("id",working.id).eq("user_id",user.id).eq("status","approved").eq("updated_at",fresh.data.updated_at).select("id").maybeSingle();
+        if(saved.error||!saved.data)throw new Error("Não foi possível salvar o progresso.");
+        checkpoint=next;working={...working,narrative_plan};setProject(working);
+      },
+    });
+    await refreshStoryClips(working.id);
+    setVideoEditorOpen(true);setMessage("Vídeo final salvo no Google Drive.");void loadProjects();
   }
 
   async function generateLiteraryScenes(working: Project): Promise<Project> {
@@ -2225,6 +2323,16 @@ export function StoriesStudio() {
 
   const currentStage = STORY_STAGES.findIndex(item => item.key === stage);
   return <div className="space-y-6">
+    {(autoRunning || project?.narrative_plan?.autoProduction) && <section className="rounded-2xl border border-primary/40 bg-surface p-4 space-y-2">
+      <h2 className="font-semibold">Produção automática · Robo_YT</h2>
+      <p role="status" className="text-sm">{autoProgress || (project?.narrative_plan?.autoProduction?.done?"Vídeo final concluído":"Produção salva. Pronta para retomar.")}</p>
+      {autoRunning ? <button className={button} onClick={()=>{autoStop.current=true;stopSceneQueue.current=true;setAutoProgress("Pausando após a operação atual…");}}>Pausar</button> :
+       project?.narrative_plan?.autoProduction?.done ? <a className={button} href={"https://drive.google.com/open?id="+encodeURIComponent(project.narrative_plan.autoProduction.driveId||"")} target="_blank" rel="noopener noreferrer">Abrir vídeo final</a> :
+       project && <button className={button} disabled={busy} onClick={()=>void withAutoProduction(()=>continueAutoProduction(project))}>Retomar produção</button>}
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      <p className="text-xs text-muted">Mantenha esta aba aberta e o celular pareado. É possível pausar e retomar sem reenviar uma tarefa ativa.</p>
+    </section>}
+    <div className="space-y-6" inert={autoRunning}>
     {stage !== "temas" && stage !== "roteiro" && <details className="rounded-lg border border-border p-2">
       <summary className="cursor-pointer text-xs font-semibold">Etapas do projeto</summary>
       <nav aria-label="Etapas do gerador de histórias" className="mt-2 flex flex-wrap gap-2">
@@ -2401,6 +2509,7 @@ export function StoriesStudio() {
             if (chosen) void generateScript(chosen);
           }}>Gerar roteiro</button>
       </div>
+      {productionPlatform==="youtube-create" && storyMode==="description" && <button type="button" className={button+" !bg-primary !text-primary-foreground w-full mb-3"} disabled={busy||autoRunning||!user||storyTitle.trim().length<3||storySource.trim().length<15||!selectedCastIds.length} onClick={()=>void withAutoProduction(()=>createStoryFromText(true))}>Gerar vídeo automaticamente</button>}
       {storyMode !== "theme" && <button type="button" className={button+" !bg-primary !text-primary-foreground w-full mb-3"} disabled={busy||!user||storyTitle.trim().length<3||storySource.trim().length<15||!selectedCastIds.length} onClick={()=>void createStoryFromText()}>{busy?"Gerando...":"Gerar roteiro"}</button>}
       <details className="rounded-xl border border-border bg-surface p-3" hidden={storyMode !== "theme"}>
         <summary className="cursor-pointer text-sm font-semibold">Filtrar e ver temas salvos ({topics.length})</summary>
@@ -3191,5 +3300,6 @@ export function StoriesStudio() {
     </footer>}
     {stage !== "roteiro" && error && <p role="alert" className="rounded-xl border border-red-500 p-3 text-sm text-red-600 whitespace-pre-wrap">{error}</p>}
     {stage !== "roteiro" && message && <p role="status" className="rounded-xl border border-border p-3 text-sm">{message}</p>}
+    </div>
   </div>;
 }

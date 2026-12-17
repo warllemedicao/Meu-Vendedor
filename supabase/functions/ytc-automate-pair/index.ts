@@ -176,6 +176,37 @@ Deno.serve(async (req) => {
       const { data: revoked } = await admin.from("mv_ytc_devices").update({revoked_at:new Date().toISOString()}).eq("id",id).eq("user_id",user.id).is("revoked_at",null).select("id").maybeSingle();
       return revoked ? json(200,{ok:true}) : json(404,{error:"device_not_found"});
     }
+    if (body.action === "prepare_story_scene") {
+      const p = body as {project_id?:unknown;scene_number?:unknown;job_id?:unknown;prompt?:unknown;images?:unknown};
+      if(typeof p.project_id!=="string"||!UUID.test(p.project_id)||typeof p.job_id!=="string"||!UUID.test(p.job_id)||
+        typeof p.scene_number!=="number"||!Number.isInteger(p.scene_number)||p.scene_number<1||p.scene_number>60||
+        typeof p.prompt!=="string"||!p.prompt.trim()||Array.from(p.prompt).length>900||
+        !Array.isArray(p.images)||p.images.length>3||!p.images.every(x=>typeof x==="string"&&x.length<=2000&&
+        x.startsWith("storage:mv-ytc/"+user.id+"/youtube-create/references/")&&!x.includes("..")))return json(400,{error:"invalid_story_scene"});
+      const {data:story,error:storyError}=await admin.from("mv_story_projects").select("status,narrative_plan,scenes")
+        .eq("id",p.project_id).eq("user_id",user.id).maybeSingle();
+      const plan=story?.narrative_plan, checkpoint=plan?.autoProduction;
+      if(storyError||!story||story.status!=="approved"||plan?.productionPlatform!=="youtube-create"||
+        checkpoint?.jobId!==p.job_id||checkpoint?.scene!==p.scene_number||
+        !Array.isArray(story.scenes)||!story.scenes.some((scene:{number:number})=>scene.number===p.scene_number))
+        return json(409,{error:"story_checkpoint_mismatch"});
+      const {data:prior,error:priorError}=await admin.from("mv_ytc_imports").select("id,status,prompt")
+        .eq("id",p.job_id).eq("user_id",user.id).maybeSingle();
+      if(priorError)return json(500,{error:"job_lookup_failed"});
+      if(prior){
+        if(prior.prompt!==p.prompt.trim())return json(409,{error:"story_prompt_changed"});
+        return json(200,{ok:true,job_id:prior.id,status:prior.status});
+      }
+      const {data:occupied,error:occupiedError}=await admin.from("mv_ytc_imports").select("id")
+        .eq("user_id",user.id).in("status",["awaiting_upload","processing"]).limit(1);
+      if(occupiedError)return json(500,{error:"job_lookup_failed"});
+      if(occupied?.length)return json(409,{error:"robot_busy"});
+      const {data:job,error:jobError}=await admin.from("mv_ytc_imports")
+        .insert({id:p.job_id,user_id:user.id,status:"awaiting_upload",prompt:p.prompt.trim(),images:p.images}).select("id").single();
+      if(jobError||!job)return json(409,{error:"job_creation_failed"});
+      const cloud=await notifyAutomate(job.id);
+      return json(200,{ok:true,job_id:job.id,cloud_sent:cloud.sent});
+    }
     if (body.action !== "issue" && body.action !== "prepare") return json(400,{error:"invalid_action"});
     const payload = body as { prompt?: unknown; images?: unknown };
     const prompt = typeof payload.prompt === "string" ? payload.prompt.trim() : "";
