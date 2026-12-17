@@ -52,3 +52,7 @@ Validar SQL/RLS/lease, integração efetiva das portas com os serviços remotos,
 - Lote criado mantém quantidade original mesmo que ultrapasse a meia-noite; pausar cancela itens não iniciados, nunca interrompe o vídeo corrente. Falha terminal interrompe o lote; needs_review bloqueia a fila até resolução. Sem criação de conta, troca automática ou ampliação de escopo.
 - Robô de Produtos seleciona duração de 10 segundos na página de configurações de vídeo, verificando o estado selecionado antes de Gerar. Sem confirmação, falha fechada.
 - A API de status identifica tarefas programadas e progresso do último lote; programação nunca é ativada automaticamente pelo deploy.
+
+## Exclusão de vídeos concluídos
+- Excluir exige confirmação do proprietário, remove o MP4 do Modal e invalida tickets ainda não consumidos; só confirma após persistir o volume. Bloqueado enquanto o Chrome de Produtos estiver em uso. O registro concluído permanece para deduplicação e contagem de lote, mas o cartão sai do histórico visível. Nenhuma exclusão em lote nem alteração de vídeos manuais.
+- Novos downloads automáticos tentam remover a cópia nativa já confirmada após a transferência verificada; cópias nativas legadas sem associação confiável não são apagadas automaticamente.

@@ -15,6 +15,7 @@ on:
       - feat/divulgador-produtos-automatico
       - fix/divulgador-progresso
       - feat/divulgador-programador
+      - feat/divulgador-excluir-video
   workflow_dispatch:
     inputs:
       frontend_only:
