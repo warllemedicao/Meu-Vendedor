@@ -25,6 +25,7 @@ chrome_process = None
 active_chrome_profile = None
 context = None
 browser_monitor_task = None
+credit_recovery_task = None
 video_download_tickets = {}
 # Only the most recent explicitly authorized generation may trigger automatic download.
 generation_watch = {"active": False, "baseline": [], "projectUrl": "", "startedAt": 0.0, "ready": False, "newFirstObserved": False,
@@ -369,8 +370,10 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
-    "click_video_menu", "click_video_download_menu", "click_video_720p", "video_download_detected", "video_menu_not_unique", "click_video_preview",
+    "click_video_menu", "click_video_download_menu", "click_video_720p", "click_video_360p", "video_download_detected", "video_menu_not_unique", "click_video_preview",
     "settings_video_duration_10s_verified", "settings_video_duration_prompt_fallback",
+    "flow_credit_economy_selected", "flow_credit_approved", "flow_credit_account_rotated",
+    "flow_credit_all_accounts_exhausted", "flow_credit_approval_unverified", "flow_credit_recovery_failed", "settings_always_verified",
     "chrome_profile_cleanup_completed", "chrome_profile_cleanup_partial",
     "service_started", "service_stopped"))
 diagnostic_events = []
@@ -626,7 +629,11 @@ def chrome_running():
     return chrome_process is not None and chrome_process.poll() is None
 
 async def stop_browser():
-    global chrome_process, browser_monitor_task, active_chrome_profile
+    global chrome_process, browser_monitor_task, active_chrome_profile, credit_recovery_task
+    if credit_recovery_task is not None and credit_recovery_task is not asyncio.current_task():
+        credit_recovery_task.cancel()
+        await asyncio.gather(credit_recovery_task, return_exceptions=True)
+        credit_recovery_task = None
     account_login_state.update({"active": False, "profile": None, "confirmations": 0, "flowOpened": False})
     view_tickets.clear()
     for ticket_info in video_download_tickets.values():
@@ -662,7 +669,8 @@ async def stop_browser():
         finally:
             active_chrome_profile = None
     generation_watch.update({"active": False, "ready": False, "failed": False,
-                             "baseline": [], "projectUrl": "", "newFirstObserved": False})
+                             "baseline": [], "projectUrl": "", "newFirstObserved": False,
+                             "creditBaseline": (), "failureReason": None})
 
 @app.get("/health")
 async def health(request: Request):
@@ -683,85 +691,90 @@ async def start(request: Request):
     if login_only and read_flow_accounts()["selected"] == "primary":
         raise HTTPException(409, "account_setup_required")
     async with lock:
+        return await start_browser_locked(login_only)
+
+
+async def start_browser_locked(login_only=False):
+    global chrome_process, browser_monitor_task, active_chrome_profile
+    if chrome_running():
+        record_event("chrome_already_running")
+        return {"status": "already_running"}
+    if chrome_process is not None:
+        await stop_browser()
+    try:
+        account_login_state.update({
+            "active": login_only,
+            "profile": read_flow_accounts()["selected"] if login_only else None,
+            "confirmations": 0, "flowOpened": False
+        })
+        os.makedirs(selected_chrome_profile(), mode=0o700, exist_ok=True)
+        os.makedirs(DOWNLOAD_DIR, mode=0o700, exist_ok=True)
+        # Open a regular Chrome GUI independently of Playwright.
+        # Never enable an unauthenticated remote-debugging port.
+        inner_directory = selected_chrome_directory()
+        chrome_args = [
+            "/opt/google/chrome/chrome", "--no-sandbox",
+            "--user-data-dir=" + selected_chrome_profile(),
+            "--no-first-run", "--no-default-browser-check",
+            "--window-size=1280,800",
+            "--download-default-directory=" + DOWNLOAD_DIR,
+            "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9222",
+        ]
+        if inner_directory:
+            chrome_args.append("--profile-directory=" + inner_directory)
+        chrome_args.append(
+            "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F" if login_only else "https://flow.google.com/"
+        )
+        active_chrome_profile = (selected_chrome_profile(), inner_directory)
+        chrome_process = subprocess.Popen(
+            chrome_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        await asyncio.sleep(2)
         if chrome_running():
-            record_event("chrome_already_running")
-            return {"status": "already_running"}
-        if chrome_process is not None:
-            await stop_browser()
-        try:
-            account_login_state.update({
-                "active": login_only,
-                "profile": read_flow_accounts()["selected"] if login_only else None,
-                "confirmations": 0, "flowOpened": False
-            })
-            os.makedirs(selected_chrome_profile(), mode=0o700, exist_ok=True)
-            os.makedirs(DOWNLOAD_DIR, mode=0o700, exist_ok=True)
-            # Open a regular Chrome GUI independently of Playwright.
-            # Never enable an unauthenticated remote-debugging port.
-            inner_directory = selected_chrome_directory()
-            chrome_args = [
-                "/opt/google/chrome/chrome", "--no-sandbox",
-                "--user-data-dir=" + selected_chrome_profile(),
-                "--no-first-run", "--no-default-browser-check",
-                "--window-size=1280,800",
-                "--download-default-directory=" + DOWNLOAD_DIR,
-                "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9222",
-            ]
-            if inner_directory:
-                chrome_args.append("--profile-directory=" + inner_directory)
-            chrome_args.append(
-                "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F" if login_only else "https://flow.google.com/"
-            )
-            active_chrome_profile = (selected_chrome_profile(), inner_directory)
-            chrome_process = subprocess.Popen(
-                chrome_args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-            )
-            await asyncio.sleep(2)
-            if chrome_running():
-                # Chrome's first Ctrl+Plus step changes 100% to 110%.
-                # Apply once to the initial Flow tab, not on every automation run.
-                try:
-                    async with async_playwright() as pw:
-                        browser = await pw.chromium.connect_over_cdp(
-                            "http://127.0.0.1:9222", timeout=10000)
-                        # Configure Chrome's own Downloads destination. No profile
-                        # cookies, auth storage, or automation selectors are touched.
+            # Chrome's first Ctrl+Plus step changes 100% to 110%.
+            # Apply once to the initial Flow tab, not on every automation run.
+            try:
+                async with async_playwright() as pw:
+                    browser = await pw.chromium.connect_over_cdp(
+                        "http://127.0.0.1:9222", timeout=10000)
+                    # Configure Chrome's own Downloads destination. No profile
+                    # cookies, auth storage, or automation selectors are touched.
+                    try:
+                        cdp = await browser.new_browser_cdp_session()
+                        await cdp.send("Browser.setDownloadBehavior", {
+                            "behavior": "allow", "downloadPath": DOWNLOAD_DIR,
+                            "eventsEnabled": True,
+                        })
+                        await cdp.detach()
+                        record_event("chrome_download_directory_ready")
+                    except Exception:
+                        record_event("chrome_download_directory_unverified")
+                    flow_pages = [p for ctx in browser.contexts for p in ctx.pages
+                                  if not p.is_closed() and p.url.startswith("https://flow.google.com/")]
+                    if flow_pages:
+                        await flow_pages[0].bring_to_front()
+                        await flow_pages[0].keyboard.press("Control+0")
+                        record_event("flow_zoom_100_requested")
+                    if not login_only:
                         try:
-                            cdp = await browser.new_browser_cdp_session()
-                            await cdp.send("Browser.setDownloadBehavior", {
-                                "behavior": "allow", "downloadPath": DOWNLOAD_DIR,
-                                "eventsEnabled": True,
-                            })
-                            await cdp.detach()
-                            record_event("chrome_download_directory_ready")
+                            await ensure_flow_project(browser, locate_seconds=8, navigation_seconds=12)
                         except Exception:
-                            record_event("chrome_download_directory_unverified")
-                        flow_pages = [p for ctx in browser.contexts for p in ctx.pages
-                                      if not p.is_closed() and p.url.startswith("https://flow.google.com/")]
-                        if flow_pages:
-                            await flow_pages[0].bring_to_front()
-                            await flow_pages[0].keyboard.press("Control+0")
-                            record_event("flow_zoom_100_requested")
-                        if not login_only:
-                            try:
-                                await ensure_flow_project(browser, locate_seconds=8, navigation_seconds=12)
-                            except Exception:
-                                # Keep Chrome accessible for login or manual diagnosis.
-                                # Do not treat the home composer as a video editor.
-                                record_event("flow_project_navigation_pending")
-                except Exception:
-                    record_event("flow_zoom_100_unverified")
-            if not chrome_running():
-                record_event("chrome_exited")
-                raise RuntimeError("chrome_exited")
-        except Exception:
-            record_event("chrome_start_failed")
-            await stop_browser()
-            raise HTTPException(503, "browser_start_failed")
-        if browser_monitor_task is None or browser_monitor_task.done():
-            browser_monitor_task = asyncio.create_task(observe_chrome_errors())
-        record_event("chrome_started")
-        return {"status": "running"}
+                            # Keep Chrome accessible for login or manual diagnosis.
+                            # Do not treat the home composer as a video editor.
+                            record_event("flow_project_navigation_pending")
+            except Exception:
+                record_event("flow_zoom_100_unverified")
+        if not chrome_running():
+            record_event("chrome_exited")
+            raise RuntimeError("chrome_exited")
+    except Exception:
+        record_event("chrome_start_failed")
+        await stop_browser()
+        raise HTTPException(503, "browser_start_failed")
+    if browser_monitor_task is None or browser_monitor_task.done():
+        browser_monitor_task = asyncio.create_task(observe_chrome_errors())
+    record_event("chrome_started")
+    return {"status": "running"}
 
 @app.post("/session/stop")
 async def stop(request: Request):
@@ -1041,6 +1054,8 @@ async def abort_failed_generation(page, stage):
 async def flow_notice(request: Request):
     """Read only visible notifications; never modify the Flow or generation."""
     authorize(request)
+    if credit_recovery_task and not credit_recovery_task.done() and lock.locked():
+        return {"notice": None}
     if not chrome_running():
         return {"notice": None}
     async with lock:
@@ -1056,7 +1071,11 @@ async def flow_notice(request: Request):
                              p.url.startswith(expected_project or "https://flow.google.com/project/")]
                     if not pages:
                         return {"notice": None}
-                    return {"notice": await read_flow_notice(pages[0])}
+                    notice = await read_flow_notice(pages[0])
+                    if notice and notice.get("kind") == "credits_exhausted" and credit_recovery_task and not credit_recovery_task.done():
+                        # UI must not close Chrome while a verified account switch is pending.
+                        notice["terminal"] = False
+                    return {"notice": notice}
                 finally:
                     await browser.close()
         except Exception:
@@ -1068,8 +1087,10 @@ async def flow_notice(request: Request):
 async def generation_error_status(request: Request):
     """Read-only failure probe during the initial 110-second generation wait."""
     authorize(request)
+    if credit_recovery_task and not credit_recovery_task.done() and lock.locked():
+        return {"failed": False, "reason": "credit_recovery_in_progress"}
     if generation_watch["failed"]:
-        return {"failed": True, "reason": "flow_try_again"}
+        return {"failed": True, "reason": generation_watch.get("failureReason") or "flow_try_again"}
     if not generation_watch["active"]:
         return {"failed": False, "reason": "generation_not_registered"}
     if not chrome_running():
@@ -1097,10 +1118,12 @@ async def generation_error_status(request: Request):
 async def generated_video_ready(request: Request):
     """Poll whether a new gallery thumbnail appeared after the authorized Generate."""
     authorize(request)
+    if credit_recovery_task and not credit_recovery_task.done() and lock.locked():
+        return {"ready": False, "reason": "credit_recovery_in_progress"}
     if not chrome_running():
         raise HTTPException(409, "browser_not_running")
     if generation_watch["failed"]:
-        return {"ready": False, "failed": True, "reason": "flow_try_again"}
+        return {"ready": False, "failed": True, "reason": generation_watch.get("failureReason") or "flow_try_again"}
     if not generation_watch["active"]:
         return {"ready": False, "reason": "generation_not_registered"}
     # The persistent automatic orchestrator owns the deadline. Allow its last
@@ -2284,7 +2307,7 @@ async def flow_upload_references(page, images, prompt_control):
 
 
 async def configure_flow_agent(page, prompt_control):
-    """Follow the Flow sidebar: Agent settings → Never → Video defaults → 9:16 → duration if available → Back → Back.
+    """Follow the Flow sidebar: Agent settings → Always → Video defaults → 9:16 → duration if available → Back → Back.
 
     This deliberately does not look for the old Save dialog: the current
     Google Flow UI has nested settings pages with back arrows instead.
@@ -2415,14 +2438,14 @@ async def configure_flow_agent(page, prompt_control):
         raise RuntimeError("flow_settings_panel_not_found")
     record_event("settings_agent_page_verified")
 
-    # 1. Never: select exactly one radio/label in the settings frame.
-    never_radio = settings_frame.get_by_role("radio", name=re.compile(
-        r"^(?:Nunca|Never)\b", re.I))
-    if await never_radio.count() != 1:
+    # 1. Always: select exactly one radio/label in the settings frame.
+    always_radio = settings_frame.get_by_role("radio", name=re.compile(
+        r"^(?:Sempre|Always)\b", re.I))
+    if await always_radio.count() != 1:
         # The label can be adjacent to an unnamed radio.
         found = await settings_frame.evaluate("""() => {
             const leaves=[...document.querySelectorAll('*')].filter(el=>
-                el.children.length===0 && ['nunca','never'].includes(
+                el.children.length===0 && ['sempre','always'].includes(
                     (el.textContent||'').trim().toLowerCase()) &&
                 el.getBoundingClientRect().width>0);
             const radios=new Set();
@@ -2434,24 +2457,24 @@ async def configure_flow_agent(page, prompt_control):
             }
             if(radios.size!==1)return radios.size;
             const el=[...radios][0];
-            el.setAttribute('data-mv-never-radio','yes');
+            el.setAttribute('data-mv-always-radio','yes');
             return 1;
         }""")
         if found != 1:
-            raise RuntimeError("flow_settings_never_not_found")
-        never_radio = settings_frame.locator('[data-mv-never-radio="yes"]')
-    if await never_radio.count()!=1 or not await never_radio.first.is_visible():
-        raise RuntimeError("flow_settings_never_not_found")
-    radio = never_radio.first
+            raise RuntimeError("flow_settings_always_not_found")
+        always_radio = settings_frame.locator('[data-mv-always-radio="yes"]')
+    if await always_radio.count()!=1 or not await always_radio.first.is_visible():
+        raise RuntimeError("flow_settings_always_not_found")
+    radio = always_radio.first
     async def checked():
         return await radio.evaluate("""el=>el.getAttribute('aria-checked')==='true'||
             el.checked===true||el.getAttribute('data-state')==='checked'""")
     if not await checked():
-        await show_red_click(page, radio, "click_settings_never")
+        await show_red_click(page, radio, "click_settings_always")
         await radio.click(timeout=4000)
     if not await checked():
-        raise RuntimeError("flow_settings_never_unverified")
-    record_event("settings_never_verified")
+        raise RuntimeError("flow_settings_always_unverified")
+    record_event("settings_always_verified")
 
     # 2. Open the nested Video defaults page.
     videos = await unique_visible(settings_frame, video_title)
@@ -2801,49 +2824,6 @@ async def click_flow_generate(page, prompt_control, reference_count=0):
                      error_type=type(exc).__name__)
         raise
 
-    # Three-reference pilot only: wait for the delayed credit prompt.
-    # Observation is read-only. Never spend credits or choose "always approve".
-    if reference_count == 3:
-        try:
-            import time
-            deadline = time.monotonic() + 45
-            poll = 0
-            while time.monotonic() < deadline:
-                poll += 1
-                found = False
-                for frame_index, frame in enumerate(page.frames[:8]):
-                    try:
-                        state = await frame.locator("body").evaluate(r"""body=>{
-                            const visible=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);
-                                return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};
-                            const norm=s=>(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-                            const controls=Array.from(body.querySelectorAll('button,[role="button"]')).filter(visible);
-                            const names=controls.map(e=>norm(e.innerText||e.getAttribute('aria-label')||''));
-                            const approve=names.filter(s=>s==='aprovar'||s==='approve');
-                            const always=names.filter(s=>s==='sempre aprovar no projeto'||s==='always approve in this project');
-                            const reject=names.filter(s=>s==='rejeitar'||s==='reject');
-                            const dialogs=Array.from(body.querySelectorAll('[role="dialog"],[role="alertdialog"],dialog')).filter(visible);
-                            const question=Array.from(body.querySelectorAll('p,div,span')).some(e=>visible(e)&&
-                                e.children.length===0&&/quer que eu inicie essa.*gerac.{0,3}o de v.deo.*cr.ditos/i.test(norm(e.textContent)));
-                            return {approveCount:approve.length,alwaysCount:always.length,rejectCount:reject.length,
-                                dialogCount:dialogs.length,creditQuestionVisible:question};
-                        }""", timeout=2500)
-                        if state["approveCount"] or state["creditQuestionVisible"]:
-                            generate_log("credit_prompt_candidate", frame=frame_index, poll=poll, **state)
-                        if state["approveCount"] == 1 and state["alwaysCount"] == 1 and state["rejectCount"] == 1:
-                            generate_log("credit_prompt_verified_no_click", frame=frame_index, poll=poll, **state)
-                            found = True
-                            break
-                    except Exception as exc:
-                        generate_log("credit_prompt_frame_error", frame=frame_index,
-                                     error_type=type(exc).__name__)
-                if found:
-                    break
-                await page.wait_for_timeout(1500)
-            else:
-                generate_log("credit_prompt_not_detected", polls=poll)
-        except Exception as exc:
-            generate_log("credit_prompt_observation_failed", error_type=type(exc).__name__)
     return True
 
 
@@ -2889,138 +2869,235 @@ async def stage_flow(request: Request):
     except (ValueError, TypeError, AttributeError, KeyError):
         raise HTTPException(400, "invalid_draft")
 
+    global credit_recovery_task
     async with lock:
-        record_event("stage_started")
-        if not chrome_running():
-            record_event("chrome_not_running")
-            raise HTTPException(409, "browser_not_running")
-        try:
-            async with async_playwright() as pw:
-                # CDP is loopback-only, never sent to the client or Supabase.
-                browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=10000)
-                if not browser.contexts:
-                    raise RuntimeError("no_context")
-                pages = [p for p in browser.contexts[0].pages if not p.is_closed()]
-                page = next((p for p in pages if p.url.startswith("https://flow.google.com/")), None)
-                if page is None:
-                    raise RuntimeError("flow_page_not_active")
-                # Keep the observer active across project navigation and robot clicks.
-                if learning_state["active"]:
-                    for frame in page.frames[:8]:
-                        try:
-                            await frame.evaluate(LEARNING_SCRIPT)
-                        except Exception:
-                            pass
-                page = await ensure_flow_project(browser)
-                # Only a new, user-triggered generation attempt may leave the
-                # previous video's /edit/ view and return to the same project's
-                # composer. Keep Chrome, its profile and downloaded MP4 intact.
-                if re.search(r"^https://flow\.google\.com/project/[^/]+/edit/", page.url):
-                    project_url = page.url.split("/edit/", 1)[0]
-                    await page.goto(project_url, wait_until="domcontentloaded", timeout=20000)
-                    await page.wait_for_url(project_url, timeout=10000)
-                    record_event("stage_returned_from_video_editor")
-                # Project navigation replaces the DOM; reattach before upload.
-                if learning_state["active"]:
-                    for frame in page.frames[:8]:
-                        try:
-                            await frame.evaluate(LEARNING_SCRIPT)
-                        except Exception:
-                            pass
-                # The URL can change before the composer has hydrated.
-                # Wait for its interactive field rather than a fixed sleep.
-                try:
-                    await page.get_by_role("textbox", name=re.compile(
-                        r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
-                        state="visible", timeout=15000)
-                except Exception:
-                    await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
-                        state="visible", timeout=10000)
-                # Preserve the previously working Flow prompt locator as primary.
-                matches = []
+        if generation_watch.get("active") or (credit_recovery_task and not credit_recovery_task.done()):
+            raise HTTPException(409, "flow_generation_already_active")
+        result = await stage_flow_locked(data, prompt, images)
+        if result.get("generationStarted"):
+            credit_recovery_task = asyncio.create_task(recover_credit_options(data, prompt, images))
+        return result
+
+
+async def stage_flow_locked(data, prompt, images):
+    record_event("stage_started")
+    if not chrome_running():
+        record_event("chrome_not_running")
+        raise HTTPException(409, "browser_not_running")
+    try:
+        async with async_playwright() as pw:
+            # CDP is loopback-only, never sent to the client or Supabase.
+            browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=10000)
+            if not browser.contexts:
+                raise RuntimeError("no_context")
+            pages = [p for p in browser.contexts[0].pages if not p.is_closed()]
+            page = next((p for p in pages if p.url.startswith("https://flow.google.com/")), None)
+            if page is None:
+                raise RuntimeError("flow_page_not_active")
+            # Keep the observer active across project navigation and robot clicks.
+            if learning_state["active"]:
                 for frame in page.frames[:8]:
-                    fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                    for idx in range(min(await fields.count(), 30)):
-                        field = fields.nth(idx)
-                        if not await field.is_visible():
-                            continue
-                        label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
-                        if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
-                            matches.append(field)
-                if len(matches) == 1:
-                    prompt_control = matches[0]
-                else:
-                    prompt_control, _ = await resolve_flow_control(page, "prompt")
-                    if prompt_control is None:
-                        raise RuntimeError("prompt_field_not_unique")
-                await show_red_click(page, prompt_control, "click_prompt")
-                await prompt_control.click(timeout=4000)
-                await prompt_control.fill(prompt.strip(), timeout=8000)
-                record_event("stage_prompt_filled")
-                uploaded = 0
-                references_included = False
-                if images:
-                    result = await flow_upload_references(page, images, prompt_control)
-                    uploaded = result["imagesSubmitted"]
-                    references_included = result["referencesIncluded"]
-                settings_applied = False
-                generation_clicked = False
-                # All supported reference counts use the same verified composer
-                # Generate locator; never generate if references were not included.
-                references_ready = bool(images) and uploaded == len(images) and references_included
-                generate_authorized = references_ready and data.get("configureAndGenerate") is True
-                if data.get("configureSettings") is True or data.get("configureAndGenerate") is True or references_ready:
-                    settings_applied = await configure_flow_agent(page, prompt_control)
-                if generate_authorized and settings_applied:
-                    from flow_video_download import gallery_thumbnail_fingerprints
-                    before_generation = await gallery_thumbnail_fingerprints(page)
-                    record_event("generate_authorized")
-                    generation_clicked = await click_flow_generate(page, prompt_control, uploaded)
-                    if generation_clicked:
-                        generation_watch.update({
-                            "active": True, "baseline": before_generation,
-                            "projectUrl": page.url.split("/edit/")[0],
-                            "startedAt": time.monotonic(), "ready": False,
-                            "newFirstObserved": False, "failed": False,
-                            "networkFailures": 0, "lastNetworkCategory": None,
-                            "cacheCleared": False,
-                        })
-                        if await flow_retry_message_visible(page):
-                            await abort_failed_generation(page, "after_generate_click")
-                        print("mv_generation_watch " + __import__("json").dumps({
-                            "started": True, "baselineCount": len(before_generation),
-                            "failed": generation_watch["failed"]
-                        }), flush=True)
-                record_event("stage_completed")
-                return {"status": "draft_staged", "promptStaged": True, "imagesSubmitted": uploaded, "referencesIncluded": references_included,
-                        "referencesVerified": False, "settingsApplied": settings_applied,
-                        "generationStarted": generation_clicked}
-        except Exception as exc:
-            record_event("stage_failed")
-            # Only return fixed diagnostic codes, never browser content or credentials.
-            allowed = {"no_context", "flow_page_not_active", "new_project_button_not_found",
-                       "flow_project_not_active", "prompt_field_not_unique",
-                       "flow_upload_action_not_found", "flow_upload_incomplete", "flow_add_elements_not_found",
-                       "flow_add_elements_ambiguous", "flow_image_rights_unresolved",
-                       "flow_reference_selection_unavailable", "flow_reference_include_unavailable",
-                       "flow_reference_library_closed_before_second", "flow_reference_count_unsupported",
-                       "flow_settings_button_not_found", "flow_settings_button_ambiguous",
-                       "flow_settings_panel_not_found", "flow_settings_option_not_found",
-                       "flow_settings_model_unverified", "flow_settings_save_not_found",
-                       "flow_settings_save_unverified", "flow_settings_never_not_found",
-                       "flow_settings_never_unverified",
-                       "flow_settings_missing_confirmation", "flow_settings_missing_image_ratio",
-                       "flow_settings_missing_image_count", "flow_settings_missing_video_ratio",
-                       "flow_settings_missing_video_count", "flow_settings_missing_image_model",
-                       "flow_settings_duration_not_found", "flow_settings_duration_ambiguous",
-                       "flow_settings_duration_unverified", "flow_generate_button_unverified",
-                       "flow_video_defaults_page_not_found"}
-            code = str(exc) if str(exc) in allowed else "flow_interaction_failed"
-            # Sanitized failure code and exception class only; never log browser text.
-            print("mv_stage_failure_diagnostic " + __import__("json").dumps({
-                "code": code, "errorType": type(exc).__name__,
-            }), flush=True)
-            raise HTTPException(409, code) from None
+                    try:
+                        await frame.evaluate(LEARNING_SCRIPT)
+                    except Exception:
+                        pass
+            page = await ensure_flow_project(browser)
+            # Only a new, user-triggered generation attempt may leave the
+            # previous video's /edit/ view and return to the same project's
+            # composer. Keep Chrome, its profile and downloaded MP4 intact.
+            if re.search(r"^https://flow\.google\.com/project/[^/]+/edit/", page.url):
+                project_url = page.url.split("/edit/", 1)[0]
+                await page.goto(project_url, wait_until="domcontentloaded", timeout=20000)
+                await page.wait_for_url(project_url, timeout=10000)
+                record_event("stage_returned_from_video_editor")
+            # Project navigation replaces the DOM; reattach before upload.
+            if learning_state["active"]:
+                for frame in page.frames[:8]:
+                    try:
+                        await frame.evaluate(LEARNING_SCRIPT)
+                    except Exception:
+                        pass
+            # The URL can change before the composer has hydrated.
+            # Wait for its interactive field rather than a fixed sleep.
+            try:
+                await page.get_by_role("textbox", name=re.compile(
+                    r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
+                    state="visible", timeout=15000)
+            except Exception:
+                await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
+                    state="visible", timeout=10000)
+            # Preserve the previously working Flow prompt locator as primary.
+            matches = []
+            for frame in page.frames[:8]:
+                fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
+                for idx in range(min(await fields.count(), 30)):
+                    field = fields.nth(idx)
+                    if not await field.is_visible():
+                        continue
+                    label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
+                    if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
+                        matches.append(field)
+            if len(matches) == 1:
+                prompt_control = matches[0]
+            else:
+                prompt_control, _ = await resolve_flow_control(page, "prompt")
+                if prompt_control is None:
+                    raise RuntimeError("prompt_field_not_unique")
+            await show_red_click(page, prompt_control, "click_prompt")
+            await prompt_control.click(timeout=4000)
+            await prompt_control.fill(prompt.strip(), timeout=8000)
+            record_event("stage_prompt_filled")
+            uploaded = 0
+            references_included = False
+            if images:
+                result = await flow_upload_references(page, images, prompt_control)
+                uploaded = result["imagesSubmitted"]
+                references_included = result["referencesIncluded"]
+            settings_applied = False
+            generation_clicked = False
+            # All supported reference counts use the same verified composer
+            # Generate locator; never generate if references were not included.
+            references_ready = bool(images) and uploaded == len(images) and references_included
+            generate_authorized = references_ready and data.get("configureAndGenerate") is True
+            if data.get("configureSettings") is True or data.get("configureAndGenerate") is True or references_ready:
+                settings_applied = await configure_flow_agent(page, prompt_control)
+            if generate_authorized and settings_applied:
+                from flow_video_download import gallery_thumbnail_fingerprints
+                from flow_credit_policy import snapshot
+                credit_baseline = await snapshot(page)
+                before_generation = await gallery_thumbnail_fingerprints(page)
+                record_event("generate_authorized")
+                generation_clicked = await click_flow_generate(page, prompt_control, uploaded)
+                if generation_clicked:
+                    generation_watch.update({
+                        "active": True, "baseline": before_generation,
+                        "projectUrl": page.url.split("/edit/")[0],
+                        "startedAt": time.monotonic(), "ready": False,
+                        "newFirstObserved": False, "failed": False,
+                        "networkFailures": 0, "lastNetworkCategory": None,
+                        "cacheCleared": False, "failureReason": None, "creditBaseline": credit_baseline,
+                    })
+                    if await flow_retry_message_visible(page):
+                        await abort_failed_generation(page, "after_generate_click")
+                    print("mv_generation_watch " + __import__("json").dumps({
+                        "started": True, "baselineCount": len(before_generation),
+                        "failed": generation_watch["failed"]
+                    }), flush=True)
+            record_event("stage_completed")
+            return {"status": "draft_staged", "promptStaged": True, "imagesSubmitted": uploaded, "referencesIncluded": references_included,
+                    "referencesVerified": False, "settingsApplied": settings_applied,
+                    "generationStarted": generation_clicked}
+    except Exception as exc:
+        record_event("stage_failed")
+        # Only return fixed diagnostic codes, never browser content or credentials.
+        allowed = {"no_context", "flow_page_not_active", "new_project_button_not_found",
+                   "flow_project_not_active", "prompt_field_not_unique",
+                   "flow_upload_action_not_found", "flow_upload_incomplete", "flow_add_elements_not_found",
+                   "flow_add_elements_ambiguous", "flow_image_rights_unresolved",
+                   "flow_reference_selection_unavailable", "flow_reference_include_unavailable",
+                   "flow_reference_library_closed_before_second", "flow_reference_count_unsupported",
+                   "flow_settings_button_not_found", "flow_settings_button_ambiguous",
+                   "flow_settings_panel_not_found", "flow_settings_option_not_found",
+                   "flow_settings_model_unverified", "flow_settings_save_not_found",
+                   "flow_settings_save_unverified", "flow_settings_never_not_found",
+                   "flow_settings_never_unverified",
+                   "flow_settings_always_not_found", "flow_settings_always_unverified",
+                   "flow_settings_missing_confirmation", "flow_settings_missing_image_ratio",
+                   "flow_settings_missing_image_count", "flow_settings_missing_video_ratio",
+                   "flow_settings_missing_video_count", "flow_settings_missing_image_model",
+                   "flow_settings_duration_not_found", "flow_settings_duration_ambiguous",
+                   "flow_settings_duration_unverified", "flow_generate_button_unverified",
+                   "flow_video_defaults_page_not_found"}
+        code = str(exc) if str(exc) in allowed else "flow_interaction_failed"
+        # Sanitized failure code and exception class only; never log browser text.
+        print("mv_stage_failure_diagnostic " + __import__("json").dumps({
+            "code": code, "errorType": type(exc).__name__,
+        }), flush=True)
+        raise HTTPException(409, code) from None
+
+
+async def recover_credit_options(data, prompt, images):
+    """One in-memory task per authorized attempt. Only rotate on an explicit
+    pre-approval rejection with fewer than 10 credits. Never replay an
+    ambiguous click or a generation already accepted by Google Flow.
+    """
+    from flow_credit_policy import inspect, next_account
+    from flow_video_download import gallery_thumbnail_fingerprints
+    tried = {read_flow_accounts()["selected"]}
+    economy_sent = False
+    deadline = time.monotonic() + 300
+    account_deadline = time.monotonic() + 80
+    def fail(reason, event):
+        generation_watch.update({"active": False, "ready": False, "failed": True,
+                                 "failureReason": reason})
+        record_event(event)
+    try:
+        while time.monotonic() < min(deadline, account_deadline):
+            async with lock:
+                if not generation_watch.get("active") or generation_watch.get("ready") or not chrome_running():
+                    return
+                action = "wait"
+                async with async_playwright() as pw:
+                    browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=8000)
+                    try:
+                        pages = [p for ctx in browser.contexts for p in ctx.pages
+                                 if not p.is_closed() and p.url.startswith(generation_watch["projectUrl"])]
+                        if len(pages) != 1:
+                            return
+                        page = pages[0]
+                        current = await gallery_thumbnail_fingerprints(page)
+                        if current and current[0] not in set(generation_watch["baseline"]):
+                            return
+                        action, control = await inspect(page, economy_sent, baseline=generation_watch.get("creditBaseline", ()))
+                        if action in ("economy", "approve"):
+                            await control.click(trial=True, timeout=2500)
+                            # Record intent BEFORE click; a timeout never causes another click.
+                            if action == "economy":
+                                economy_sent = True
+                                record_event("flow_credit_economy_selected")
+                            else:
+                                record_event("flow_credit_approved")
+                            await control.click(timeout=4000)
+                            if action == "approve":
+                                return
+                    finally:
+                        await browser.close()
+                if action == "rotate" and not economy_sent:
+                    config = read_flow_accounts()
+                    chosen = next_account(config, tried)
+                    if not chosen:
+                        fail("flow_credits_exhausted", "flow_credit_all_accounts_exhausted")
+                        return
+                    tried.add(chosen)
+                    await stop_browser()
+                    config["selected"] = chosen
+                    save_flow_accounts(config)
+                    persist = globals().get("persist_automatic_volume")
+                    if persist is not None:
+                        await persist()
+                    record_event("flow_credit_account_rotated")
+                    await start_browser_locked(False)
+                    # The previous request was explicitly rejected before approval.
+                    # Preserve exactly the authorized prompt and references.
+                    result = await stage_flow_locked(data, prompt, images)
+                    if not result.get("generationStarted"):
+                        fail("flow_credit_recovery_failed", "flow_credit_recovery_failed")
+                        return
+                    economy_sent = False
+                    account_deadline = time.monotonic() + 80
+            await asyncio.sleep(2)
+        # Do not close or retry an uncertain request. The existing monitor can
+        # still reconcile a completed generation; never approve a higher cost.
+        record_event("flow_credit_approval_unverified")
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        # A possibly dispatched click must not be replayed. Keep the normal
+        # video monitor alive if the attempt could have reached the generator.
+        record_event("flow_credit_recovery_failed")
+        if not generation_watch.get("active"):
+            fail("flow_credit_recovery_failed", "flow_credit_recovery_failed")
+
 
 
 @app.post("/session/view-ticket")
