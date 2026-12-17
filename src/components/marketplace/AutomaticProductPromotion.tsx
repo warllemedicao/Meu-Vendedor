@@ -7,7 +7,7 @@ type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:s
 type Rule={day:number;time:string;count:number};
 type Schedule={enabled:boolean;rules:Rule[]};
 type Batch={date:string;target:number;status:string;completed:number};
-type Result = {jobs?:Job[];job?:Job;downloadUrl?:string;bytes?:number;error?:string;schedule?:Schedule;batch?:Batch|null};
+type Result = {jobs?:Job[];job?:Job;downloadUrl?:string;bytes?:number;deleted?:boolean;error?:string;schedule?:Schedule;batch?:Batch|null};
 const labels:Record<string,string>={
  selecting:"Selecionando produto",linking:"Gerando link",analyzing:"Criando e aprovando roteiro",
  starting:"Aguardando navegador de Produtos",ready_to_send:"Preparando geração",sending:"Enviando comando ao Flow",
@@ -167,6 +167,16 @@ export function AutomaticProductPromotion(){
    }catch{setMessage("Não foi possível receber o vídeo. O arquivo continua vinculado à tarefa.");}
    finally{pending.current=false;setBusy(false);}
  }
+ async function deleteVideo(job:Job){
+   if(pending.current||!window.confirm("Excluir definitivamente o vídeo do armazenamento? O histórico do produto será preservado para evitar repetir a divulgação."))return;
+   pending.current=true;mutation.current++;setBusy(true);setMessage("");
+   try{
+     const result=await invoke({action:"delete_video",jobId:job.id,confirm:true});
+     if(result.deleted!==true)throw new Error("video_delete_unconfirmed");
+     setJobs(prev=>prev.filter(item=>item.id!==job.id));setMessage("Vídeo excluído.");
+   }catch{setMessage("Não foi possível confirmar a exclusão. Encerre o navegador de Produtos e aguarde a geração atual, se houver, antes de tentar novamente.");}
+   finally{mutation.current++;pending.current=false;setBusy(false);}
+ }
  async function resolve(job:Job){
    if(pending.current||!window.confirm("Encerrar esta tarefa sem repetir a geração?"))return;
    pending.current=true;mutation.current++;setBusy(true);
@@ -201,7 +211,7 @@ export function AutomaticProductPromotion(){
        {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{job.failure==="no_eligible_product"?"Nenhum produto elegível encontrado.":"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
        <div className="mt-2 flex flex-wrap items-center gap-2">
          {job.affiliateUrl&&<a className={button} href={job.affiliateUrl} target="_blank" rel="noopener noreferrer">Link de afiliado</a>}
-         {job.videoReady&&<button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button>}
+         {job.videoReady&&<><button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button><button className={`${button} text-red-600 dark:text-red-400`} disabled={busy||blocked} type="button" onClick={()=>void deleteVideo(job)}>Excluir vídeo</button></>}
          {job.phase==="needs_review"&&<button className={button} disabled={busy} type="button" onClick={()=>void resolve(job)}>Encerrar tarefa</button>}
        </div>
      </div>)}

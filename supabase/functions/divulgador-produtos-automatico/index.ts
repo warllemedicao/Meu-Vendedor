@@ -15,12 +15,12 @@ const storage = db.storage.from("mv-video-assets");
 const table = "mv_auto_product_jobs";
 const origin = "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev";
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-type Row = {id:string;user_id:string;phase:Job["phase"];version:number;state:Partial<Job>&{scanPosition?:Position};next_run_at:string;lease_id:string|null;lease_until:string|null;created_at:string;schedule_batch_id?:string|null;schedule_sequence?:number|null};
+type Row = {id:string;user_id:string;phase:Job["phase"];version:number;state:Partial<Job>&{scanPosition?:Position;videoDeletedAt?:string};next_run_at:string;lease_id:string|null;lease_until:string|null;created_at:string;schedule_batch_id?:string|null;schedule_sequence?:number|null};
 class Failure extends Error { constructor(readonly code:string, readonly status=503){super(code);} }
 function ownerId(){return Deno.env.get("MV_PRIVATE_BROWSER_OWNER_USER_ID") ?? "";}
 function jobFrom(row:Row):Job { return {...row.state,id:row.id,userId:row.user_id,phase:row.phase,version:row.version,nextRunAt:Date.parse(row.next_run_at)}; }
 function checked<T>(result:{data:T;error:unknown}):T {if(result.error)throw new Failure("storage_unavailable");return result.data;}
-function summary(row:Row){const j=jobFrom(row);return {id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id};}
+function summary(row:Row){const j=jobFrom(row);return {id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id&&!row.state.videoDeletedAt};}
 function serviceBase(){
  const base=new URL(Deno.env.get("MV_PRIVATE_BROWSER_URL")??"");
  if(base.protocol!=="https:"||base.pathname!=="/"||base.search||base.hash||base.username||base.password)throw new Failure("flow_not_configured");
@@ -231,7 +231,7 @@ Deno.serve(async request=>{
      return reply({schedule:{enabled:body.enabled,rules}});
    }
    if(body.action==="status"){
-     const rows=checked(await db.from(table).select("*").eq("user_id",user.id).order("created_at",{ascending:false}).limit(30)) as Row[];
+     const rows=checked(await db.from(table).select("*").eq("user_id",user.id).is("state->>videoDeletedAt",null).order("created_at",{ascending:false}).limit(30)) as Row[];
      const cfg=checked(await db.from("mv_auto_product_schedules").select("enabled,rules").eq("user_id",user.id).maybeSingle()) as {enabled:boolean;rules:unknown[]}|null;
      const batch=checked(await db.from("mv_auto_product_batches").select("id,local_date,target,status").eq("user_id",user.id).order("local_date",{ascending:false}).limit(1).maybeSingle()) as {id:string;local_date:string;target:number;status:string}|null;
      let batchSummary=null;
@@ -258,12 +258,22 @@ Deno.serve(async request=>{
      void launchWorker();
      return reply({job:summary(result.data as Row)},202);
    }
-   if((body.action==="download"||body.action==="resolve")&&typeof body.jobId==="string"&&uuid.test(body.jobId)){
+   if((body.action==="download"||body.action==="resolve"||body.action==="delete_video")&&typeof body.jobId==="string"&&uuid.test(body.jobId)){
      const row=checked(await db.from(table).select("*").eq("id",body.jobId).eq("user_id",user.id).maybeSingle()) as Row|null;
      if(!row)return reply({error:"job_not_found"},404);
      const job=jobFrom(row);
-     if(body.action==="download"){
+     if(body.action==="delete_video"){
+       if(body.confirm!==true)return reply({error:"confirmation_required"},400);
        if(job.phase!=="completed"||job.outputId!==job.id)return reply({error:"video_not_ready"},409);
+       if(row.state.videoDeletedAt)return reply({deleted:true});
+       const result=await flow(job,"/session/automatic/delete","POST",{confirm:true},60_000);
+       if(result.status!=="deleted"||result.outputId!==job.id)throw new Failure("video_delete_unconfirmed");
+       const saved=checked(await db.from(table).update({state:{...row.state,videoDeletedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",user.id).eq("phase","completed").select("id").maybeSingle());
+       if(!saved)throw new Failure("video_delete_unconfirmed");
+       return reply({deleted:true});
+     }
+     if(body.action==="download"){
+       if(job.phase!=="completed"||job.outputId!==job.id||row.state.videoDeletedAt)return reply({error:"video_not_ready"},409);
        const ticket=await flow(job,"/session/automatic/ticket","POST",{appOrigin:origin});
        if(typeof ticket.ticket!=="string"||! /^[A-Za-z0-9_-]{32,128}$/.test(ticket.ticket))throw new Failure("video_ticket_invalid");
        const video=new URL("/session/video/file",serviceBase());video.searchParams.set("ticket",ticket.ticket);
