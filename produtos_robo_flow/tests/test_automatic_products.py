@@ -47,6 +47,14 @@ class AutomaticProductsTests(unittest.TestCase):
         headers={"Authorization":"Bearer test-secret"}
         if job:headers["x-mv-auto-job"]=job
         return self.client.post(path,headers=headers,json={})
+    def test_reservation_query_is_private_and_reports_owner(self):
+        self.assertEqual(self.client.get("/session/automatic/reservation").status_code,401)
+        headers={"Authorization":"Bearer test-secret","x-mv-auto-job":JOB}
+        self.assertIsNone(self.client.get("/session/automatic/reservation",headers=headers).json()["owner"])
+        self.post("/session/automatic/claim",OTHER)
+        self.assertEqual(self.client.get("/session/automatic/reservation",headers=headers).json()["owner"],OTHER)
+        self.post("/session/automatic/release",OTHER)
+        self.assertIsNone(self.client.get("/session/automatic/reservation",headers=headers).json()["owner"])
     def test_manual_browser_is_never_taken_over(self):
         self.running=True
         self.assertEqual(self.post("/session/automatic/claim",JOB).json()["status"],"busy")

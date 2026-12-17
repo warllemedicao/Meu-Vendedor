@@ -61,7 +61,7 @@ def install(app, robot):
         nonlocal in_flight
         path = request.url.path
         if not path.startswith("/session/") or path in (
-            "/session/status", "/session/video/file", "/session/automatic/claim",
+            "/session/status", "/session/video/file", "/session/automatic/claim", "/session/automatic/reservation",
             "/session/automatic/release", "/session/automatic/ticket", "/session/automatic/delete",
         ):
             return await call_next(request)
@@ -76,6 +76,12 @@ def install(app, robot):
         finally:
             async with admission:
                 in_flight -= 1
+
+    @app.get("/session/automatic/reservation")
+    async def reservation(request: Request):
+        job(request)
+        async with admission:
+            return {"owner": owner(), "running": robot.chrome_running(), "busy": bool(in_flight or robot.active_viewers)}
 
     @app.post("/session/automatic/claim")
     async def claim(request: Request):

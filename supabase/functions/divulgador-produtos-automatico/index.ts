@@ -62,8 +62,15 @@ async function manualSeen(userId:string,externalId:string){
 }
 async function selectProduct(job:Job,position:Position,onPosition:(next:Position)=>void):Promise<Selection>{
  // Do not select while the manually controlled Products Chrome is in use.
- const browser=await flow(job,"/session/status","GET");
- if(browser.running===true)return {continue:true};
+ const browser=await flow(job,"/session/automatic/reservation","GET");
+ // A terminal database job cannot still own the isolated browser. Only release
+ // after checking the exact previous owner; never take over a manual browser.
+ if(typeof browser.owner==="string"&&uuid.test(browser.owner)&&browser.owner!==job.id){
+   const stale=checked(await db.from(table).select("id,phase").eq("id",browser.owner).eq("user_id",job.userId).maybeSingle());
+   if(stale&&["completed","failed"].includes(stale.phase)){
+     try{await flow({...job,id:stale.id},"/session/automatic/release","POST",{},90_000);}catch{return {continue:true};}
+   }else return {continue:true};
+ }else if(browser.running===true||browser.busy===true)return {continue:true};
  const connection=checked(await db.from("mv_connections").select("id,status").eq("user_id",job.userId).eq("platform_id","shopee").maybeSingle());
  if(!connection||connection.status!=="connected")throw new Failure("shopee_not_connected");
  let selected:Selection=null;
@@ -123,7 +130,9 @@ async function runOne(){
  const row=rows?.[0];if(!row)return;
  let current=jobFrom(row), position=row.state.scanPosition??randomPosition();
  const store:Store={save:async(previous,change)=>{
-   const next={...previous,...change,version:previous.version+1};
+   // A failure after an irreversible Generate must not deadlock the queue.
+   // Persist recovery intent before closing; never issue another Generate.
+   const next={...previous,...change,...(change.phase==="needs_review"?{phase:"monitoring" as const,recoveryPending:true}:{}),version:previous.version+1};
    const update=await db.from(table).update({phase:next.phase,version:next.version,state:{...next,scanPosition:position},external_id:next.candidate?.externalId??null,next_run_at:new Date(next.nextRunAt).toISOString(),updated_at:new Date().toISOString()}).eq("id",row.id).eq("lease_id",lease).eq("version",previous.version).gt("lease_until",new Date().toISOString()).select("*").maybeSingle();
    if(update.error||!update.data)throw new Failure("lease_or_reservation_lost");
    current=jobFrom(update.data as Row);
@@ -158,6 +167,8 @@ async function runOne(){
    },
    observe:async j=>{
      const result=await flow(j,"/session/video/generated-ready","GET",undefined,30_000).catch(()=>null);
+     const reason=typeof result?.reason==="string"&&/^[a-z_]{1,64}$/.test(result.reason)?result.reason:"flow_observation_unavailable";
+     console.info("auto_product_observation",reason);
      return result?.ready===true?"ready":result?.failed===true?"failed":result?"pending":"unknown";
    },
    download:async j=>{
@@ -168,18 +179,33 @@ async function runOne(){
  };
  try{
    if(current.userId!==ownerId()||isShopeeReviewer(current.userId))throw new Failure("owner_not_authorized");
-   current=await advance(current,store,services);
+   if(!current.recoveryPending)current=await advance(current,store,services);
+   if(current.recoveryPending){
+     // Releasing is idempotent. If Modal is busy/unreachable, keep the job due
+     // for recovery; do not clear the reservation or repeat generation.
+     try{
+       await flow(current,"/session/automatic/release","POST",{},90_000);
+       await cleanupReferences(current);
+       current=await store.save(current,{phase:"failed",recoveryPending:false});
+     }catch{
+       current=await store.save(current,{nextRunAt:Date.now()+60_000});
+     }
+     return;
+   }
    if(current.phase==="failed"){
      if(["starting","ready_to_send"].includes(row.phase))await flow(current,"/session/automatic/release").catch(()=>null);
      await cleanupReferences(current);
    }
  }catch(e){
    const code=e instanceof Failure?e.code:"automatic_step_failed";
+   console.warn("auto_product_step_failure",current.phase,code);
    // Do not retry side effects after the intent is durable. An interrupted
    // monitor can be reconciled later; ambiguous errors need explicit review.
    if(!terminal(current)){
      if(["sending","monitoring","downloading","finalizing"].includes(current.phase)){
-       await store.save(current,{phase:"needs_review",failure:code}).catch(()=>null);
+       if(current.phase==="finalizing"&&current.outputId&& (current.finalizeRetries??0)<3){
+         await store.save(current,{finalizeRetries:(current.finalizeRetries??0)+1,nextRunAt:Date.now()+60_000}).catch(()=>null);
+       }else await store.save(current,{phase:"needs_review",failure:code}).catch(()=>null);
      }else if(code==="operation_busy"){
        await store.save(current,{nextRunAt:Date.now()+60_000}).catch(()=>null);
      }else{
