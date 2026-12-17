@@ -1,0 +1,99 @@
+name: Publish Histórias YouTube Create isolated
+on:
+  push:
+    branches: [release/hist-robo-yt-20261217]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    name: Full regression on isolated release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - name: Require verified production baseline and exact Histórias scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/release/hist-robo-yt-20261217"
+          git merge-base --is-ancestor c6b89399aca7424b2097eb8b88696a4714d9fc9c HEAD
+          git diff --name-only c6b89399aca7424b2097eb8b88696a4714d9fc9c HEAD | while IFS= read -r path; do
+            case "$path" in
+              src/components/stories/StoriesStudio.tsx|src/lib/stories/youtube-scene-repair.ts|supabase/functions/story-studio/index.ts|supabase/functions/story-studio/technical/adaptar.ts|supabase/functions/story-studio/youtube_create/providers.ts|supabase/migrations/20261217033616_youtube_story_clip_extended_scene_guard.sql|tests/story-studio.test.mjs|tests/story-yt-exclusive-providers.test.mjs|tests/story-yt-scene-repair.test.mjs|.github/workflows/hist-yt-release.yml) ;;
+              *) echo "::error::Out-of-scope release path: $path"; exit 1 ;;
+            esac
+          done
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run typecheck:edge
+      - run: npm run build:pages
+  publish:
+    name: Publish isolated Histórias frontend
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: meu-vendedor-worker-deploy
+      cancel-in-progress: false
+    environment: production
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_WORKERS_BUILDS_DISABLED: ${{ vars.CLOUDFLARE_WORKERS_BUILDS_DISABLED }}
+    steps:
+      - name: Confirm no newer or concurrent production publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline_run=49790677206
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$baseline_run/jobs" --jq '.jobs[] | select(.name == "Publish frontend to existing Cloudflare Worker" and .conclusion == "success") | .id' | grep -q '[0-9]'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?created=%3E%3D2026-12-16T11%3A55%3A19Z&per_page=100" --jq '.workflow_runs[] | [.id,.path] | @tsv' > "$RUNNER_TEMP/runs.tsv"
+          while IFS=$'\t' read -r id path; do
+            [[ "$id" == "$baseline_run" || "$id" == "$GITHUB_RUN_ID" ]] && continue
+            case "$path" in
+              .github/workflows/ci-cd.yml|.github/workflows/frontend-production.yml|.github/workflows/frontend-recovery.yml|.github/workflows/hist-yt-release.yml)
+                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select((.name | test("Publish.*(frontend|Worker)|Deploy Supabase and Cloudflare";"i")) and (.conclusion == "success" or .status == "in_progress")) | .name' > "$RUNNER_TEMP/publish-jobs"
+                if [[ -s "$RUNNER_TEMP/publish-jobs" ]]; then
+                  echo "::error::Production baseline changed or a publisher is active: $id"
+                  exit 1
+                fi ;;
+            esac
+          done < "$RUNNER_TEMP/runs.tsv"
+      - name: Require credentials and single publisher
+        run: |
+          set -euo pipefail
+          for name in NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            [[ -n "${!name}" ]] || exit 1
+          done
+          [[ "$CLOUDFLARE_WORKERS_BUILDS_DISABLED" == true ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Publish existing Worker (frontend only)
+        run: npx wrangler deploy --name meu-vendedor
+      - name: Verify deployed app
+        run: |
+          npx wrangler deployments list --name meu-vendedor
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors --output "$RUNNER_TEMP/index.html" "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev/"
+          grep -qi '<html' "$RUNNER_TEMP/index.html"

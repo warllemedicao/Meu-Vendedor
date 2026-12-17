@@ -6,6 +6,8 @@ import { validPlatform } from "./technical/regras.ts";
 import { readContinuity } from "./shared/continuidade/estado.ts";
 import { normalizeCharacterProfile } from "./shared/character-profile.ts";
 import { writeEpisode } from "./creative/escritor.ts";
+import { runStoryProvider } from "./youtube_create/providers.ts";
+const readStorySecret=(name:string)=>Deno.env.get(name);
 import { loadBranchMemory, projectReader } from "./creative/continuacao.ts";
 import { extractEpisodeFacts } from "./creative/fatos.ts";
 // Histórias: Gemini for themes/images; bounded multi-provider fallback for story text.
@@ -368,7 +370,6 @@ Deno.serve(async (request) => {
         return {name,role,personality:profile.personality,expression:profile.expression,notes:profile.notes};
       });
       if(new Set(characters.map(c=>c.name.toLocaleLowerCase("pt-BR"))).size!==characters.length)throw new Error("character_invalid");
-      const key=Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"";
       const base=Deno.env.get("SUPABASE_URL")||"";
       const anon=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
       const auth=request.headers.get("Authorization")||"";
@@ -377,7 +378,7 @@ Deno.serve(async (request) => {
         if(typeof body.parentEpisodeId!=="string"||!base||!anon)throw new Error("story_memory_invalid_chain");
         memory=await loadBranchMemory(body.parentEpisodeId,projectReader(base,anon,auth),context,characters);
       }
-      const story=await writeEpisode({title,context,durationSeconds,characters,memory},key);
+      const story=await runStoryProvider(body.productionPlatform,readStorySecret,async(key,request)=>await writeEpisode({title,context,durationSeconds,characters,memory},key,request));
       return json({story},200,origin);
     }
     if (body.action === "episode_facts") {
@@ -390,7 +391,7 @@ Deno.serve(async (request) => {
       const story=clean(project.narrative_plan.literaryStory,12000);
       if(!story)throw new Error("story_memory_missing_text");
       if(Array.isArray(project.narrative_plan.episodeFacts)&&project.narrative_plan.episodeFacts.every(f=>typeof f==="string"&&f.trim()&&f.length<=300)&&project.narrative_plan.episodeFacts.length<=12)return json({facts:project.narrative_plan.episodeFacts},200,origin);
-      const facts=await extractEpisodeFacts(story,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"");
+      const facts=await runStoryProvider(project.narrative_plan.productionPlatform,readStorySecret,async(key,request)=>await extractEpisodeFacts(story,key,request));
       return json({facts},200,origin);
     }
     if (body.action === "adapt_story") {
@@ -402,7 +403,18 @@ Deno.serve(async (request) => {
       });
       const direct=body.sourceMode==="import"?importNumberedScript(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined):null;
       const review:ReviewResult={issues:{},sources:{}};
-      const scenes=direct??await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,Deno.env.get("HIST_ROTEIRO_GROQ_API_KEY")||"",fetch,body.reviewScenes===true?review:undefined);
+      const scenes=direct??await runStoryProvider(platform,readStorySecret,async(key,providerFetch)=>{
+         const attemptReview:ReviewResult={issues:{},sources:{}};
+         const repair=platform==="youtube-create"&&body.repairScene===true;
+         const result=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,key,providerFetch,body.reviewScenes===true||repair?attemptReview:undefined);
+         if(platform==="youtube-create"&&body.reviewScenes===true&&result.every(scene=>!scene.action.trim()||!scene.setting.trim()))throw new Error("story_provider_invalid_response");
+         if(repair){
+           if(Object.keys(attemptReview.issues).length)throw new Error("story_provider_invalid_response");
+           if(body.allowSceneSplit!==true&&result.length!==1)throw new Error("story_provider_invalid_response");
+         }
+         Object.assign(review,attemptReview);
+         return result;
+       },fetch,platform==="youtube-create"&&body.repairScene===true);
       return json({scenes,validated:Object.keys(review.issues).length===0,review},200,origin);
     }
     if (body.action === "prompt_scene" || body.action === "prompts") {
@@ -419,7 +431,7 @@ Deno.serve(async (request) => {
       });
       const prompts=rawScenes.map((raw,i)=>{
         const number=batch?i+1:Number(body.sceneNumber);
-        if(!Number.isInteger(number)||number<1||number>12)throw new Error("prompts_invalid");
+        if(!Number.isInteger(number)||number<1||number>(platform==="youtube-create"?60:12))throw new Error("prompts_invalid");
         const scene=normalizeScene(raw,number-1);
         return {scene:number,platform,text:compileTechnicalPrompt(platform,scene,cast,body.youtubeAudio==="voiceover"&&platform==="youtube-create")};
       });

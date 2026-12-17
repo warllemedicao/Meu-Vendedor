@@ -8,7 +8,7 @@ const studio = read("src/components/stories/StoriesStudio.tsx");
 const workflow = read("src/lib/stories/workflow.ts");
 const schema = read("supabase/migrations/20261119061633_stories_studio.sql");
 
-test("Themes and story writer credentials remain server-only",()=>{assert.match(edge,/HIST_TEMA_GEMINI_API_KEY/);assert.match(edge,/HIST_ROTEIRO_GROQ_API_KEY/);assert.doesNotMatch(studio,/HIST_ROTEIRO_GROQ_API_KEY|HIST_ROTEIRO__OPENROUTER/);assert.match(read("supabase/functions/story-studio/creative/escritor.ts"),/qwen/);});
+test("Themes and story writer credentials remain server-only",()=>{assert.match(edge,/HIST_TEMA_GEMINI_API_KEY/);assert.match(read("supabase/functions/story-studio/youtube_create/providers.ts"),/HIST_ROTEIRO_GROQ_API_KEY/);assert.doesNotMatch(studio,/HIST_ROTEIRO_GROQ_API_KEY|HIST_ROTEIRO__OPENROUTER/);assert.match(read("supabase/functions/story-studio/creative/escritor.ts"),/qwen/);});
 
 test("authenticated story requests never expose script keys to browser", () => {
   assert.match(edge, /authenticated\(request\)/);
