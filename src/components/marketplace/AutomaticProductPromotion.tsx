@@ -7,7 +7,8 @@ type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:s
 type Rule={day:number;time:string;count:number};
 type Schedule={enabled:boolean;rules:Rule[]};
 type Batch={date:string;target:number;status:string;completed:number};
-type Result = {jobs?:Job[];job?:Job;downloadUrl?:string;bytes?:number;deleted?:boolean;error?:string;schedule?:Schedule;batch?:Batch|null};
+type HistoryFilter="active"|"ready"|"failed";
+type Result = {jobs?:Job[];hasMore?:boolean;closed?:boolean;job?:Job;downloadUrl?:string;bytes?:number;deleted?:boolean;error?:string;schedule?:Schedule;batch?:Batch|null};
 const labels:Record<string,string>={
  selecting:"Selecionando produto",linking:"Gerando link",analyzing:"Criando e aprovando roteiro",
  starting:"Aguardando navegador de Produtos",ready_to_send:"Preparando geração",sending:"Enviando comando ao Flow",
@@ -74,26 +75,40 @@ function Programmer({schedule,batch,busy,onSave}:{schedule:Schedule;batch:Batch|
    if(ok){setConsent(false);setNotice(enabled?"Programação salva e ativada.":"Programação pausada; a geração em curso não será interrompida.");}
    else setNotice("Não foi possível salvar a programação. Tente novamente.");
  }
- return <details className="rounded-lg border border-border">
-   <summary className="cursor-pointer px-3 py-3 font-semibold text-sm">Programador <span className={`ml-2 text-xs font-normal ${schedule.enabled?"text-emerald-600 dark:text-emerald-400":"text-muted"}`}>{schedule.enabled?"Ativo":"Desativado"}</span></summary>
-   <div className="border-t border-border px-3 py-3 space-y-3">
-     <p className="text-xs text-muted">Horário de Brasília. Escolha o início e a quantidade de vídeos de cada dia. Um vídeo por vez, mesmo com o app fechado.</p>
-     <div className="space-y-2">
+ return <details className="group rounded-xl border border-border bg-muted/5">
+   <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 [&::-webkit-details-marker]:hidden">
+     <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold">Programador semanal</span><span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${schedule.enabled?"bg-emerald-500/10 text-emerald-600 dark:text-emerald-400":"bg-muted/10 text-muted"}`}>{schedule.enabled?"Ativo":"Pausado"}</span></div>
+       <p className="mt-1 text-xs text-muted">{schedule.rules.length} {schedule.rules.length===1?"dia":"dias"} · {schedule.rules.reduce((sum,rule)=>sum+rule.count,0)} vídeos/semana · Brasília</p></div>
+     <span aria-hidden="true" className="text-muted transition-transform group-open:rotate-180">⌄</span>
+   </summary>
+   <div className="space-y-3 border-t border-border p-3">
+     <div className="flex items-center justify-between gap-2">
+       <span className="text-xs font-medium">Dias de geração</span>
+       <label className="flex cursor-pointer items-center gap-2 text-xs font-medium"><input type="checkbox" className="peer sr-only" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setConsent(false);}}/><span aria-hidden="true" className="relative h-5 w-9 rounded-full bg-slate-400/60 transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:bg-emerald-600 peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:opacity-50"/>{enabled?"Ativado":"Pausado"}</label>
+     </div>
+     <div className="grid grid-cols-7 gap-1.5">
+       {weekdays.map(({day,name})=><button key={day} type="button" title={name} aria-label={name} aria-pressed={rules.some(rule=>rule.day===day)} disabled={busy} onClick={()=>toggle(day)} className={`rounded-lg border px-1 py-2 text-xs font-semibold transition-colors disabled:opacity-50 ${rules.some(rule=>rule.day===day)?"border-primary bg-primary/10 text-primary":"border-border text-muted hover:bg-muted/10"}`}>{name.slice(0,3)}</button>)}
+     </div>
+     {rules.length>0&&<div className="divide-y divide-border rounded-lg border border-border px-2">
+       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,7rem)_minmax(0,4rem)] gap-2 py-1.5 text-[11px] font-medium text-muted"><span>Dia</span><span>Início</span><span>Vídeos</span></div>
        {weekdays.map(({day,name})=>{
          const rule=rules.find(item=>item.day===day);
-         return <div key={day} className="grid gap-2 rounded-md border border-border p-2 sm:grid-cols-[1fr_8rem_7rem] sm:items-center">
-           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(rule)} onChange={()=>toggle(day)} disabled={busy}/>{name}</label>
-           {rule&&<><label className="text-xs text-muted">Início<input type="time" aria-label={`Horário de ${name}`} value={rule.time} onChange={e=>edit(day,{time:e.target.value})} disabled={busy} className="block w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm text-foreground"/></label>
-           <label className="text-xs text-muted">Vídeos<input type="number" aria-label={`Vídeos de ${name}`} min={1} max={20} value={Number.isFinite(rule.count)?rule.count:""} onChange={e=>edit(day,{count:e.target.valueAsNumber})} disabled={busy} className="block w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm text-foreground"/></label></>}
+         if(!rule)return null;
+         return <div key={day} className="grid grid-cols-[minmax(0,1fr)_minmax(0,7rem)_minmax(0,4rem)] items-center gap-2 py-1.5">
+           <span className="truncate text-xs" title={name}>{name}</span>
+           <input type="time" aria-label={`Horário de ${name}`} value={rule.time} onChange={e=>edit(day,{time:e.target.value})} disabled={busy} className="min-w-0 w-full rounded-md border border-border bg-transparent px-1.5 py-1.5 text-xs text-foreground"/>
+           <input type="number" aria-label={`Vídeos de ${name}`} min={1} max={20} value={Number.isFinite(rule.count)?rule.count:""} onChange={e=>edit(day,{count:e.target.valueAsNumber})} disabled={busy} className="min-w-0 w-full rounded-md border border-border bg-transparent px-1.5 py-1.5 text-xs text-foreground"/>
          </div>;
        })}
-     </div>
-     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} disabled={busy} onChange={e=>{setEnabled(e.target.checked);setConsent(false);}}/>Ativar programação semanal</label>
+     </div>}
+     <p className="text-xs text-muted">Um vídeo por vez, mesmo com o app fechado. Uma falha interrompe o lote. No dia da ativação, escolha um horário futuro.</p>
      {enabled&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)}/>Autorizo as gerações programadas e o consumo de créditos do Flow.</label>}
-     <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" disabled={busy||(enabled&&(!valid||!consent))} onClick={()=>void save()}>{enabled?"Salvar e ativar":"Salvar e pausar"}</button>
+     <div className="flex flex-wrap items-center justify-between gap-2">
+       <span className="text-[11px] text-muted">Horário de Brasília. Pausar não interrompe o vídeo em curso.</span>
+       <button type="button" className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" disabled={busy||(enabled&&(!valid||!consent))} onClick={()=>void save()}>{enabled?"Salvar e ativar":"Salvar e pausar"}</button>
+     </div>
      {notice&&<p role="status" className="text-xs">{notice}</p>}
-     <p className="text-xs text-muted">O horário precisa ser futuro no dia da ativação. O lote não repete vídeos; se uma geração falhar, interrompe o lote. Pausar cancela os vídeos não iniciados.</p>
-     {batch&&<p className="text-xs border-t border-border pt-2"><strong>Último lote:</strong> {batch.date.split("-").reverse().join("/")} · {batch.completed}/{batch.target} vídeos · {batchLabels[batch.status]??batch.status}</p>}
+     {batch&&<div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-2 py-2 text-xs"><span><strong>Último lote</strong> · {batch.date.split("-").reverse().join("/")} · {batchLabels[batch.status]??batch.status}</span><span className="font-semibold tabular-nums">{batch.completed}/{batch.target} vídeos</span><div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-400/20"><div className="h-full rounded-full bg-emerald-500" style={{width:`${batch.target>0?Math.min(100,batch.completed/batch.target*100):0}%`}}/></div></div>}
    </div>
  </details>;
 }
@@ -110,6 +125,8 @@ async function invoke(body:Record<string,unknown>):Promise<Result>{
 }
 export function AutomaticProductPromotion(){
  const [jobs,setJobs]=useState<Job[]>([]),[available,setAvailable]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
+ const [filter,setFilter]=useState<HistoryFilter>("active"),[page,setPage]=useState(0),[hasMore,setHasMore]=useState(false),[loadedKey,setLoadedKey]=useState(""),[refreshId,setRefreshId]=useState(0);
+ const historyKey=filter+":"+page;
  const pending=useRef(false), requestId=useRef<string|null>(null), mutation=useRef(0);
  const [schedule,setSchedule]=useState<Schedule|null>(null),[batch,setBatch]=useState<Batch|null>(null);
  const [statusStale,setStatusStale]=useState(false),[lastChecked,setLastChecked]=useState<number|null>(null);
@@ -121,10 +138,10 @@ export function AutomaticProductPromotion(){
      if(timer)clearTimeout(timer);
      running=true;const revision=mutation.current;
      try{
-       const data=await invoke({action:"status"});
+       const data=await invoke({action:"status",history:filter,page});
        if(!disposed&&revision===mutation.current&&!pending.current){
          const current=data.jobs??[];hasActive=current.some(active);
-         setJobs(current);if(data.schedule)setSchedule(data.schedule);setBatch(data.batch??null);setAvailable(true);setStatusStale(false);setLastChecked(Date.now());
+         setJobs(current);setHasMore(data.hasMore===true);setLoadedKey(historyKey);if(data.schedule)setSchedule(data.schedule);setBatch(data.batch??null);setAvailable(true);setStatusStale(false);setLastChecked(Date.now());
        }
      }
      catch(e){
@@ -141,7 +158,8 @@ export function AutomaticProductPromotion(){
    const onVisible=()=>{if(!document.hidden)void refresh();};
    void refresh();window.addEventListener("focus",onVisible);document.addEventListener("visibilitychange",onVisible);
    return()=>{disposed=true;if(timer)clearTimeout(timer);window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible);};
- },[]);
+ },[filter,page,historyKey,refreshId]);
+ function selectFilter(value:HistoryFilter){setFilter(value);setPage(0);}
  async function enqueue(){
    if(pending.current)return;
    pending.current=true;mutation.current++;setBusy(true);setMessage("");
@@ -149,7 +167,7 @@ export function AutomaticProductPromotion(){
    try{
      const result=await invoke({action:"enqueue",requestId:requestId.current,consent:true});
      if(result.job){const job=result.job;setJobs(prev=>[job,...prev.filter(j=>j.id!==job.id)]);}
-     requestId.current=null;setStatusStale(false);setLastChecked(Date.now());setMessage("Solicitação registrada. Continue acompanhando aqui ou feche o app; o servidor mantém a tarefa.");
+     requestId.current=null;selectFilter("active");setRefreshId(id=>id+1);setStatusStale(false);setLastChecked(Date.now());setMessage("Solicitação registrada. Continue acompanhando aqui ou feche o app; o servidor mantém a tarefa.");
    }catch{setMessage("Não foi possível confirmar a solicitação. Tente novamente; o mesmo pedido será consultado.");}
    finally{mutation.current++;pending.current=false;setBusy(false);}
  }
@@ -168,19 +186,26 @@ export function AutomaticProductPromotion(){
    finally{pending.current=false;setBusy(false);}
  }
  async function deleteVideo(job:Job){
-   if(pending.current||!window.confirm("Excluir definitivamente o vídeo do armazenamento? O histórico do produto será preservado para evitar repetir a divulgação."))return;
+   const prompt=job.phase==="needs_review"?"Encerrar esta tarefa sem repetir a geração, remover qualquer vídeo armazenado e ocultar a divulgação?":"Excluir definitivamente esta divulgação e qualquer vídeo armazenado? O histórico do produto será preservado para evitar repetir a divulgação.";
+   if(pending.current||!window.confirm(prompt))return;
    pending.current=true;mutation.current++;setBusy(true);setMessage("");
    try{
+     if(job.phase==="needs_review"){
+       const closed=await invoke({action:"resolve",jobId:job.id,confirm:true});
+       if(closed.closed!==true)throw new Error("job_not_resolvable");
+       setJobs(prev=>prev.map(item=>item.id===job.id?{...item,phase:"failed"}:item));
+     }
      const result=await invoke({action:"delete_video",jobId:job.id,confirm:true});
      if(result.deleted!==true)throw new Error("video_delete_unconfirmed");
-     setJobs(prev=>prev.filter(item=>item.id!==job.id));setMessage("Vídeo excluído.");
-   }catch{setMessage("Não foi possível confirmar a exclusão. Encerre o navegador de Produtos e aguarde a geração atual, se houver, antes de tentar novamente.");}
+     setJobs(prev=>prev.filter(item=>item.id!==job.id));setMessage(job.phase==="completed"?"Vídeo excluído.":"Divulgação excluída.");
+     setPage(0);setRefreshId(id=>id+1);
+   }catch{setMessage("Não foi possível confirmar a exclusão. Encerre o navegador de Produtos e aguarde a geração atual, se houver, antes de tentar novamente.");setRefreshId(id=>id+1);}
    finally{mutation.current++;pending.current=false;setBusy(false);}
  }
  async function resolve(job:Job){
    if(pending.current||!window.confirm("Encerrar esta tarefa sem repetir a geração?"))return;
    pending.current=true;mutation.current++;setBusy(true);
-   try{await invoke({action:"resolve",jobId:job.id,confirm:true});setJobs(prev=>prev.map(item=>item.id===job.id?{...item,phase:"failed"}:item));}
+   try{const result=await invoke({action:"resolve",jobId:job.id,confirm:true});if(result.closed!==true)throw new Error("job_not_resolvable");setJobs(prev=>prev.map(item=>item.id===job.id?{...item,phase:"failed"}:item));}
    catch{setMessage("Não foi possível encerrar a tarefa. Aguarde e tente novamente.");}
    finally{mutation.current++;pending.current=false;setBusy(false);}
  }
@@ -195,26 +220,36 @@ export function AutomaticProductPromotion(){
  }
  if(!available)return null;
  const blocked=jobs.some(j=>active(j)||j.phase==="needs_review");
+ const review=jobs.some(j=>j.phase==="needs_review");
+ const loadingHistory=loadedKey!==historyKey;
+ const visibleJobs=jobs.filter(j=>filter==="active"?active(j):filter==="ready"?j.phase==="completed":j.phase==="failed"||j.phase==="needs_review");
+ const filters:{value:HistoryFilter;label:string}[]=[{value:"active",label:"Em andamento"},{value:"ready",label:"Prontos"},{value:"failed",label:"Não concluídos"}];
  return <section className="rounded-xl border border-border p-4 space-y-3" aria-label="Divulgador automático">
    <div className="flex flex-wrap items-center gap-3">
-     <button type="button" disabled={busy||blocked} onClick={()=>void enqueue()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Divulgador automático</button>
+     <button type="button" disabled={busy||blocked||statusStale} onClick={()=>void enqueue()} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">Divulgador automático</button>
      <span className="text-xs text-muted">Inicia uma divulgação Shopee e autoriza o consumo de créditos do Flow.</span>
    </div>
    {schedule&&<Programmer schedule={schedule} batch={batch} busy={busy} onSave={saveSchedule}/>}
    {message&&<p role="status" className="text-sm">{message}</p>}
    {statusStale&&<p role="status" className="text-xs text-amber-600 dark:text-amber-400">Estado não atualizado. Mantendo o último resultado confirmado pelo servidor.</p>}
-   {jobs.length>0&&<div className="space-y-2" aria-label="Histórico de divulgações">
-     {jobs.map(job=><div key={job.id} className="rounded-lg border border-border p-3 text-sm">
+   <div className="space-y-2" aria-label="Histórico de divulgações">
+     <div className="grid grid-cols-3 gap-1 rounded-lg border border-border p-1" role="group" aria-label="Filtrar divulgações">
+       {filters.map(item=><button key={item.value} type="button" onClick={()=>selectFilter(item.value)} aria-pressed={filter===item.value} className={`rounded-md px-1.5 py-2 text-xs font-medium transition-colors ${filter===item.value?"bg-primary/10 text-primary":"text-muted hover:bg-muted/10"}`}>{item.label}{item.value==="failed"&&review&&<span className="ml-1 text-amber-600" aria-label="Precisa de revisão">●</span>}</button>)}
+     </div>
+     {review&&filter!=="failed"&&<button type="button" onClick={()=>selectFilter("failed")} className="text-xs font-medium text-amber-600 dark:text-amber-400">Uma divulgação precisa de revisão. Ver tarefa.</button>}
+     {loadingHistory?<p role="status" className="py-2 text-xs text-muted">Carregando divulgações…</p>:visibleJobs.length===0?<p className="rounded-lg border border-dashed border-border px-3 py-3 text-center text-xs text-muted">{filter==="active"?"Nenhuma geração em andamento.":filter==="ready"?"Nenhum vídeo pronto nesta página.":"Nenhuma divulgação não concluída nesta página."}</p>:visibleJobs.map(job=><div key={job.id} className="rounded-lg border border-border p-3 text-sm">
        <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}{job.scheduled&&<span className="ml-2 text-xs font-normal text-muted">Programado{job.sequence?` #${job.sequence}`:""}</span>}</strong>{!active(job)&&<span>{labels[job.phase]??job.phase}</span>}</div>
        {active(job)&&<JobProgress job={job} stale={statusStale} lastChecked={lastChecked}/>}
        {job.phase==="needs_review"&&<p className="text-xs mt-1 text-muted">A geração não será repetida automaticamente. Encerrar libera o navegador sem solicitar outro vídeo.</p>}
        {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{job.failure==="no_eligible_product"?"Nenhum produto elegível encontrado.":"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
        <div className="mt-2 flex flex-wrap items-center gap-2">
          {job.affiliateUrl&&<a className={button} href={job.affiliateUrl} target="_blank" rel="noopener noreferrer">Link de afiliado</a>}
-         {job.videoReady&&<><button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button><button className={`${button} text-red-600 dark:text-red-400`} disabled={busy||blocked} type="button" onClick={()=>void deleteVideo(job)}>Excluir vídeo</button></>}
+         {job.videoReady&&<button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button>}
+         {(job.videoReady||job.phase==="failed"||job.phase==="needs_review")&&<button className={`${button} text-red-600 dark:text-red-400`} disabled={busy||jobs.some(active)||(review&&job.phase!=="needs_review")} type="button" onClick={()=>void deleteVideo(job)}>{job.phase==="completed"?"Excluir vídeo":job.phase==="needs_review"?"Encerrar e excluir":"Excluir"}</button>}
          {job.phase==="needs_review"&&<button className={button} disabled={busy} type="button" onClick={()=>void resolve(job)}>Encerrar tarefa</button>}
        </div>
      </div>)}
-   </div>}
+     {filter!=="active"&&(page>0||hasMore)&&<div className="flex items-center justify-between gap-2 text-xs"><button className={button} type="button" disabled={busy||loadingHistory||page===0} onClick={()=>setPage(p=>p-1)}>Anterior</button><span className="text-muted">Página {page+1}</span><button className={button} type="button" disabled={busy||loadingHistory||!hasMore} onClick={()=>setPage(p=>p+1)}>Próxima</button></div>}
+   </div>
  </section>;
 }
