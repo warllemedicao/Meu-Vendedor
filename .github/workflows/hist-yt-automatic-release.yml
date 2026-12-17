@@ -1,0 +1,105 @@
+name: Validate and publish isolated Histórias automation
+on:
+  push:
+    branches: [release/hist-yt-automatic-20261217]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  validate:
+    name: Full isolated automation regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+      - name: Require exact editor-only release
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor 2430d61ca961ec99498b9465181b78c87f00b0d7 HEAD
+          git diff --name-only 2430d61ca961ec99498b9465181b78c87f00b0d7 HEAD | while IFS= read -r path; do
+            case "$path" in
+              src/lib/stories/youtube-auto-production.ts|supabase/functions/ytc-automate-pair/index.ts|src/components/stories/StoriesStudio.tsx|src/components/stories/StoryTimelineEditor.tsx|tests/story-yt-auto-production.test.mjs|.github/workflows/hist-yt-automatic-release.yml) ;;
+              *) echo "::error::Out-of-scope: $path"; exit 1 ;;
+            esac
+          done
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck && npm run typecheck:edge
+      - run: npm run build:pages
+      - name: Test FFmpeg and worker protocol
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install fastapi==0.115.14 httpx==0.28.1
+          python -m unittest discover -s executors/video_editor -p 'test_*.py'
+  publish:
+    name: Publish isolated Histórias automation
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: meu-vendedor-worker-deploy
+      cancel-in-progress: false
+    environment: production
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_WORKERS_BUILDS_DISABLED: ${{ vars.CLOUDFLARE_WORKERS_BUILDS_DISABLED }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+    steps:
+      - name: Validate current production baseline and credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base_run=50085625869
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$base_run/jobs" --jq '.jobs[] | select(.name == "Publish isolated Histórias editor" and .conclusion == "success") | .id' | grep -q '[0-9]'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs?created=%3E%3D2026-12-17T15%3A14%3A14Z&per_page=100" --jq '.workflow_runs[] | [.id,.path] | @tsv' > "$RUNNER_TEMP/runs.tsv"
+          while IFS=$'\t' read -r id path; do
+            [[ "$id" == "$base_run" || "$id" == "$GITHUB_RUN_ID" ]] && continue
+            case "$path" in
+              .github/workflows/ci-cd.yml|.github/workflows/frontend-production.yml|.github/workflows/frontend-recovery.yml|.github/workflows/hist-yt-release.yml|.github/workflows/hist-yt-editor-release.yml|.github/workflows/hist-yt-automatic-release.yml)
+                gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '.jobs[] | select((.name | test("Publish.*(frontend|Worker|editor|automation)|Deploy Supabase and Cloudflare";"i")) and (.conclusion == "success" or .status == "in_progress")) | .name' > "$RUNNER_TEMP/publish-jobs"
+                if [[ -s "$RUNNER_TEMP/publish-jobs" ]]; then
+                  echo "::error::Production baseline changed or another publisher is active: $id"; exit 1
+                fi ;;
+            esac
+          done < "$RUNNER_TEMP/runs.tsv"
+          for name in NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID SUPABASE_ACCESS_TOKEN; do
+            [[ -n "${!name}" ]] || exit 1
+          done
+          [[ "$CLOUDFLARE_WORKERS_BUILDS_DISABLED" == true ]]
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Install pinned deployment CLIs
+        run: |
+          npm install --prefix "$RUNNER_TEMP/story-editor-cli" --no-save --no-package-lock supabase@3.1.0
+          echo "$RUNNER_TEMP/story-editor-cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Deploy only ytc-automate-pair
+        run: |
+          supabase functions deploy ytc-automate-pair --remote=jzchlrvxdaffnrgbvabv --use-api --yes
+          supabase functions list --remote=jzchlrvxdaffnrgbvabv | grep 'ytc-automate-pair' | grep ACTIVE
+      - name: Publish existing Worker frontend
+        run: npx wrangler deploy --name meu-vendedor
+      - name: Verify public app
+        run: |
+          npx wrangler deployments list --name meu-vendedor
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors --output "$RUNNER_TEMP/index.html" "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev/"
+          grep -qi '<html' "$RUNNER_TEMP/index.html"
