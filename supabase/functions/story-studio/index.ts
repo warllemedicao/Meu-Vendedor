@@ -407,6 +407,7 @@ Deno.serve(async (request) => {
          const attemptReview:ReviewResult={issues:{},sources:{}};
          const repair=platform==="youtube-create"&&body.repairScene===true;
          const result=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,key,providerFetch,body.reviewScenes===true||repair?attemptReview:undefined);
+         if(platform==="youtube-create"&&body.reviewScenes===true&&result.every(scene=>!scene.action.trim()||!scene.setting.trim()))throw new Error("story_provider_invalid_response");
          if(repair){
            if(Object.keys(attemptReview.issues).length)throw new Error("story_provider_invalid_response");
            if(body.allowSceneSplit!==true&&result.length!==1)throw new Error("story_provider_invalid_response");

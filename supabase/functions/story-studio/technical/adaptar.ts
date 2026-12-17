@@ -64,6 +64,7 @@ export async function adaptEpisode(source:string,platform:Platform,cast:Cast[],s
  if(!res.ok)throw new Error(res.status===429?"story_provider_rate_limit":"story_provider_request_failed");
  const data=await res.json() as {choices?: {finish_reason?: string; message?: {content?: unknown}}[]};const choice=data.choices?.[0];if(choice?.finish_reason!=="stop"||typeof choice.message?.content!=="string")throw new Error("story_provider_invalid_response");
  const parsed=JSON.parse(choice.message.content);if(!Array.isArray(parsed.scenes)||!parsed.scenes.length||parsed.scenes.length>maxScenes)throw new Error(Array.isArray(parsed.scenes)&&parsed.scenes.length>maxScenes?"scene_count_exceeded":"scene_incomplete");
+ if(platform==="youtube-create"&&parsed.scenes.some((raw:unknown)=>!obj(raw)))throw new Error("story_provider_invalid_response");
  const rawScenes:unknown[]=platform==="youtube-create"?parsed.scenes.flatMap((raw:unknown)=>splitYoutubeLongScene(raw,cast,duration)):parsed.scenes;
  if(rawScenes.length>maxScenes)throw new Error("scene_count_exceeded");
  const parts:string[]=[];const scenes:Scene[]=rawScenes.map((raw:unknown,i:number)=>{try{
