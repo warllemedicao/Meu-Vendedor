@@ -1,0 +1,40 @@
+name: Read Products Flow diagnostic logs
+on:
+  push:
+    branches: [diagnostics/produtos-flow-20261217-0520]
+    paths: ['.github/workflows/read-produtos-flow-logs.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install modal==1.3.5
+      - name: Read only bounded application logs
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          modal app logs --help
+          timeout 70 modal app logs meu-vendedor-private-browser --since 2026-12-17T08:00:00Z --until 2026-12-17T08:22:00Z --timestamps > "$RUNNER_TEMP/modal-logs.txt"
+          python - <<'PY'
+          import os,re
+          from pathlib import Path
+          lines=(Path(os.environ["RUNNER_TEMP"])/"modal-logs.txt").read_text(errors="replace").splitlines()
+          for line in lines:
+              if re.search(r'mv_(?:chrome|flow|generation|automatic|display|download|video)|session/(?:stage|start|automatic|video/generated-ready)',line):
+                  # Restrict to known diagnostic event labels, status and fixed codes.
+                  event=re.search(r'mv_[a-zA-Z0-9_]+',line)
+                  status=re.search(r'(?:GET|POST) /session/[a-zA-Z0-9/_-]+[^0-9]*(?:HTTP/[0-9.]+[^0-9]*)?([245][0-9]{2})',line)
+                  stamp=re.search(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}',line)
+                  fields=re.findall(r'"(reason|errorType|code|stage|category|status|result|kind|started|failed|ready|elapsedSeconds|baselineCount)"\s*:\s*("[-a-zA-Z0-9_]{1,80}"|\d+|true|false)',line)
+                  if event or status:
+                      print(stamp.group(0) if stamp else "", event.group(0) if event else status.group(0), fields)
+          print("Total log lines:",len(lines))
+          PY
