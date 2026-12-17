@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           modal app logs --help
           if modal app logs --help | grep -q since; then
-            timeout 45 modal app logs meu-vendedor-private-browser --since 2026-12-17T13:49:00Z --until 2026-12-17T14:05:00Z --timestamps > "$RUNNER_TEMP/modal-logs.txt"
+            timeout 45 modal app logs meu-vendedor-private-browser --since 2026-12-17T15:25:00Z --until 2026-12-17T15:43:00Z --timestamps > "$RUNNER_TEMP/modal-logs.txt"
           else
             timeout 18 modal app logs meu-vendedor-private-browser --timestamps > "$RUNNER_TEMP/modal-logs.txt" || test "$?" = 124
           fi
@@ -32,7 +32,7 @@ jobs:
           from pathlib import Path
           lines=(Path(os.environ["RUNNER_TEMP"])/"modal-logs.txt").read_text(errors="replace").splitlines()
           for line in lines:
-              if re.search(r'mv_(?:chrome|flow|generation|automatic|display|download|video|browser|stage)|session/(?:stage|start|stop|status|view-ticket|accounts|automatic|video/generated-ready)',line):
+              if re.search(r'mv_(?:chrome|flow|generation|generate|automatic|display|download|video|browser|stage)|session/(?:stage|start|stop|status|view-ticket|accounts|automatic|video/generated-ready|flow-notice|video/generation-error)',line):
                   # Restrict to known diagnostic event labels, status and fixed codes.
                   event=re.search(r'mv_[a-zA-Z0-9_]+',line)
                   status=re.search(r'(?:GET|POST) /session/[a-zA-Z0-9/_-]+[^0-9]*(?:HTTP/[0-9.]+[^0-9]*)?([245][0-9]{2})',line)
