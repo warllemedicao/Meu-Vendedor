@@ -231,7 +231,22 @@ Deno.serve(async request=>{
      return reply({schedule:{enabled:body.enabled,rules}});
    }
    if(body.action==="status"){
-     const rows=checked(await db.from(table).select("*").eq("user_id",user.id).is("state->>videoDeletedAt",null).order("created_at",{ascending:false}).limit(30)) as Row[];
+     const visible=()=>db.from(table).select("*").eq("user_id",user.id).is("state->>videoDeletedAt",null).order("created_at",{ascending:false}).order("id",{ascending:false});
+     let rows:Row[],hasMore=false;
+     if(body.history==="active"||body.history==="ready"||body.history==="failed"){
+       const page=body.page??0;
+       if(typeof page!=="number"||!Number.isSafeInteger(page)||page<0||page>100000)return reply({error:"invalid_page"},400);
+       // Active/review tasks must remain available even while browsing old videos.
+       rows=checked(await visible().not("phase","in","(completed,failed)")) as Row[];
+       if(body.history!=="active"){
+         const offset=page*6;
+         const history=checked(await visible().eq("phase",body.history==="ready"?"completed":"failed").range(offset,offset+6)) as Row[];
+         hasMore=history.length>6;
+         rows.push(...history.slice(0,6));
+       }
+     }else{
+       rows=checked(await visible().limit(30)) as Row[];
+     }
      const cfg=checked(await db.from("mv_auto_product_schedules").select("enabled,rules").eq("user_id",user.id).maybeSingle()) as {enabled:boolean;rules:unknown[]}|null;
      const batch=checked(await db.from("mv_auto_product_batches").select("id,local_date,target,status").eq("user_id",user.id).order("local_date",{ascending:false}).limit(1).maybeSingle()) as {id:string;local_date:string;target:number;status:string}|null;
      let batchSummary=null;
@@ -239,7 +254,7 @@ Deno.serve(async request=>{
        const jobs=checked(await db.from(table).select("phase").eq("schedule_batch_id",batch.id).eq("user_id",user.id)) as {phase:string}[];
        batchSummary={date:batch.local_date,target:batch.target,status:batch.status,completed:jobs.filter(j=>j.phase==="completed").length};
      }
-     return reply({jobs:rows.map(summary),schedule:cfg??{enabled:false,rules:[]},batch:batchSummary});
+     return reply({jobs:rows.map(summary),hasMore,schedule:cfg??{enabled:false,rules:[]},batch:batchSummary});
    }
    if(body.action==="enqueue"){
      if(body.consent!==true||typeof body.requestId!=="string"||!uuid.test(body.requestId))return reply({error:"consent_required"},400);
@@ -264,11 +279,12 @@ Deno.serve(async request=>{
      const job=jobFrom(row);
      if(body.action==="delete_video"){
        if(body.confirm!==true)return reply({error:"confirmation_required"},400);
-       if(job.phase!=="completed"||job.outputId!==job.id)return reply({error:"video_not_ready"},409);
+       if(!["completed","failed"].includes(job.phase)||job.phase==="completed"&&job.outputId!==job.id)return reply({error:"job_not_deletable"},409);
+       if(row.lease_id&&row.lease_until&&Date.parse(row.lease_until)>Date.now())return reply({error:"job_not_deletable"},409);
        if(row.state.videoDeletedAt)return reply({deleted:true});
        const result=await flow(job,"/session/automatic/delete","POST",{confirm:true},60_000);
        if(result.status!=="deleted"||result.outputId!==job.id)throw new Failure("video_delete_unconfirmed");
-       const saved=checked(await db.from(table).update({state:{...row.state,videoDeletedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",user.id).eq("phase","completed").select("id").maybeSingle());
+       const saved=checked(await db.from(table).update({state:{...row.state,videoDeletedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",user.id).eq("phase",job.phase).eq("version",row.version).select("id").maybeSingle());
        if(!saved)throw new Failure("video_delete_unconfirmed");
        return reply({deleted:true});
      }
@@ -283,7 +299,8 @@ Deno.serve(async request=>{
      if(body.confirm!==true)return reply({error:"confirmation_required"},400);
      await flow(job,"/session/automatic/release");
      await cleanupReferences(job);
-     checked(await db.from(table).update({phase:"failed",state:{...row.state,failure:"closed_by_owner"},version:row.version+1,lease_id:null,lease_until:null}).eq("id",row.id).eq("version",row.version));
+     const closed=checked(await db.from(table).update({phase:"failed",state:{...row.state,failure:"closed_by_owner"},version:row.version+1,lease_id:null,lease_until:null}).eq("id",row.id).eq("user_id",user.id).eq("phase","needs_review").eq("version",row.version).select("id").maybeSingle());
+     if(!closed)return reply({error:"job_not_resolvable"},409);
      return reply({closed:true});
    }
    return reply({error:"invalid_action"},400);
