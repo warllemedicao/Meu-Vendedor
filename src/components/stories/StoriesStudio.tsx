@@ -8,6 +8,7 @@ import { normalizeCharacterProfile, profileVoice, type CharacterProfile } from "
 import { flowSpeechBudget } from "../../../supabase/functions/story-studio/google_flow/flow_regras";
 import { auditFlowMaterial, orderedFlowCast } from "../../../supabase/functions/story-studio/google_flow/flow_auditor";
 import { estimateStoryDuration, missingExplicitSpeakers } from "@/lib/stories/scene-diagnostics";
+import { replaceYoutubeScene, shiftSceneMap } from "@/lib/stories/youtube-scene-repair";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { HistoryFlowChromeFrame } from "@/components/auth/HistoryFlowChromeFrame";
 import { getSupabase } from "@/lib/supabase/client";
@@ -118,7 +119,7 @@ async function invokeStory(action: string, payload: Record<string, unknown>) {
       story_source_coverage_incomplete:"A adaptação não preservou todo o texto original. É necessário dividir a história em blocos menores ou tentar novamente.",
       scene_cast_limit:"A cena contém mais de três personagens. Divida a ação em cenas menores.",
       scene_cast_unknown:"A cena contém um personagem que não está no elenco cadastrado. Confira todos os personagens da história.",
-      scene_count_exceeded:"A adaptação em uma única solicitação excedeu 12 cenas. Importe um roteiro numerado ou divida o texto em partes.",
+      scene_count_exceeded:"A adaptação excedeu o limite da plataforma em uma solicitação. Divida o texto em partes sem omitir falas.",
       import_setting_missing:"O roteiro numerado não informa o cenário. Inclua uma linha Cenário: seguida do local.",
       import_scene_sequence_invalid:"A numeração das cenas importadas está incorreta ou excede o limite.",
       import_dialogue_missing:"Uma fala importada está vazia.",
@@ -1750,26 +1751,59 @@ export function StoriesStudio() {
     try{
       let scenes=project.scenes;
       const number=Number(key);
+      let nextPlan={...plan,sceneReviews:{...plan.sceneReviews},acceptedSceneReviews:{...plan.acceptedSceneReviews,[key]:{...issue,message:issue.message+" | decisão: "+decision}}};
+      delete nextPlan.sceneReviews[key];
+      let splitCount=1;
+      let revision:string|undefined;
       if(decision==="retry"){
         if(!number||!issue.source)throw new Error("Não há trecho isolado com segurança. Revise a história manualmente.");
-        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:plan.productionPlatform,...(plan.productionPlatform==="youtube-create"?{repairScene:true}:{}),flowDurationSeconds:plan.flowDurationSeconds,characters:project.characters}) as {scenes:Scene[];validated:boolean};
-        if(!result.validated||result.scenes.length!==1)throw new Error("A correção não coube em uma única cena. Edite manualmente; as demais cenas foram preservadas.");
-        const revised={...result.scenes[0],number};
-        compileTechnicalPrompt(plan.productionPlatform,revised,project.characters);
-        scenes=scenes.map(s=>s.number===number?revised:s);
+        const isYt=plan.productionPlatform==="youtube-create";
+        let protectedScenes:number[]=[];
+        if(isYt){
+          const [current,persistedPrompts,persistedClips,flowJobs]=await Promise.all([
+            client.from("mv_story_projects").select("updated_at").eq("id",project.id).eq("user_id",user.id).eq("status","draft").single(),
+            client.from("mv_story_prompts").select("scene_number").eq("project_id",project.id).eq("user_id",user.id).gte("scene_number",number),
+            client.from("mv_story_clips").select("scene_number").eq("project_id",project.id).eq("user_id",user.id).gte("scene_number",number),
+            client.from("mv_story_flow_jobs").select("scene_number").eq("project_id",project.id).eq("user_id",user.id).gte("scene_number",number),
+          ]);
+          if(current.error||persistedPrompts.error||persistedClips.error||flowJobs.error)throw new Error("Não foi possível verificar a segurança da correção.");
+          revision=current.data.updated_at;
+          protectedScenes=[...(persistedPrompts.data||[]),...(persistedClips.data||[]),...(flowJobs.data||[])].map(row=>row.scene_number);
+          if(protectedScenes.includes(number))throw new Error("Esta cena já tem material salvo. Preserve ou revise esse material antes da correção.");
+        }
+        const result=await invokeStory("adapt_story",{source:issue.source,sourceMode:"description",productionPlatform:plan.productionPlatform,...(isYt?{repairScene:true,allowSceneSplit:true}:{}),flowDurationSeconds:plan.flowDurationSeconds,characters:project.characters}) as {scenes:Scene[];validated:boolean;review?:{sources:Record<string,string>}};
+        if(!result.validated||!result.scenes.length||(!isYt&&result.scenes.length!==1))throw new Error("Não foi possível corrigir o trecho. As demais cenas foram preservadas.");
+        for(const scene of result.scenes)compileTechnicalPrompt(plan.productionPlatform,scene,project.characters);
+        if(isYt){
+          splitCount=result.scenes.length;
+          if(splitCount>1){
+            const hasDraft=[...Object.keys(sceneDialogueDrafts),...Object.keys(sceneCharacterDrafts)].some(k=>k.startsWith(project.id+":")&&Number(k.split(":").at(-1))>=number)||Object.entries(scenePromptDrafts).some(([k,v])=>!!v.trim()&&Number(k.split(":").at(-1))>=number);
+            if(hasDraft)throw new Error("Salve as edições pendentes antes de dividir a cena.");
+          }
+          const sourceParts=result.scenes.map((_,i)=>result.review?.sources[String(i+1)]||"");
+          if(sourceParts.some(part=>!part)||sourceParts.join(" ").replace(/\s+/g," ").trim()!==issue.source.replace(/\s+/g," ").trim())throw new Error("A correção não preservou todo o trecho original.");
+          scenes=replaceYoutubeScene(scenes,number,result.scenes,protectedScenes);
+          const sceneSources=shiftSceneMap(plan.sceneSources,number,splitCount);
+          sourceParts.forEach((part,i)=>{sceneSources[String(number+i)]=part;});
+          nextPlan={...nextPlan,sceneSources,sceneWarnings:shiftSceneMap(plan.sceneWarnings,number,splitCount),sceneReviews:shiftSceneMap(plan.sceneReviews,number,splitCount),acceptedSceneReviews:{...shiftSceneMap(plan.acceptedSceneReviews,number,splitCount),[key]:{...issue,message:issue.message+" | decisão: retry"}}};
+        }else{
+          const revised={...result.scenes[0],number};
+          scenes=scenes.map(s=>s.number===number?revised:s);
+        }
       }else if(number){
         const scene=scenes.find(s=>s.number===number);
         if(!scene||!scene.action.trim()||!scene.setting.trim())throw new Error("Preencha a ação e o cenário.");
         compileTechnicalPrompt(plan.productionPlatform,scene,project.characters);
       }
-      const remaining={...plan.sceneReviews};delete remaining[key];
-      const nextPlan={...plan,sceneReviews:remaining,acceptedSceneReviews:{...plan.acceptedSceneReviews,[key]:{...issue,message:issue.message+" | decisão: "+decision}}};
-      const {data,error}=await client.from("mv_story_projects").update({scenes,narrative_plan:nextPlan,director_verified_snapshot:null,updated_at:new Date().toISOString()}).eq("id",project.id).eq("user_id",user.id).eq("status","draft").select("id").maybeSingle();
-      if(error||!data)throw new Error("Não foi possível salvar a decisão.");
+      let update=client.from("mv_story_projects").update({scenes,narrative_plan:nextPlan,director_verified_snapshot:null,updated_at:new Date().toISOString()}).eq("id",project.id).eq("user_id",user.id).eq("status","draft");
+      if(revision)update=update.eq("updated_at",revision);
+      const {data,error}=await update.select("id").maybeSingle();
+      if(error||!data)throw new Error("Não foi possível salvar a decisão; atualize o roteiro e tente novamente.");
       const next={...project,scenes,narrative_plan:nextPlan,director_verified_snapshot:null};
       setProject(next);
-      if(!Object.keys(remaining).length)await approveLiteraryScript(next);
-      else setMessage("Decisão salva. As demais cenas foram preservadas.");
+      if(splitCount>1){setSelectedPlatformByScene(old=>shiftSceneMap(old,number,splitCount));setExpandedScene(number);setCopiedScenePrompt(null);}
+      if(!Object.keys(nextPlan.sceneReviews).length)await approveLiteraryScript(next);
+      else setMessage(splitCount>1?"Trecho dividido sem alterar as falas; as demais cenas foram preservadas.":"Decisão salva. As demais cenas foram preservadas.");
       void loadProjects();
     }catch(e){setError(plainError(e));}finally{setBusy(false);}
   }

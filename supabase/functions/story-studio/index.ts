@@ -405,11 +405,16 @@ Deno.serve(async (request) => {
       const review:ReviewResult={issues:{},sources:{}};
       const scenes=direct??await runStoryProvider(platform,readStorySecret,async(key,providerFetch)=>{
          const attemptReview:ReviewResult={issues:{},sources:{}};
-         const result=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,key,providerFetch,body.reviewScenes===true?attemptReview:undefined);
-         if(platform==="youtube-create"&&body.repairScene===true&&result.length!==1)throw new Error("story_provider_invalid_response");
+         const repair=platform==="youtube-create"&&body.repairScene===true;
+         const result=await adaptEpisode(source,platform,cast,typeof body.flowDurationSeconds==="number"?body.flowDurationSeconds:undefined,key,providerFetch,body.reviewScenes===true||repair?attemptReview:undefined);
+         if(platform==="youtube-create"&&body.reviewScenes===true&&result.every(scene=>!scene.action.trim()||!scene.setting.trim()))throw new Error("story_provider_invalid_response");
+         if(repair){
+           if(Object.keys(attemptReview.issues).length)throw new Error("story_provider_invalid_response");
+           if(body.allowSceneSplit!==true&&result.length!==1)throw new Error("story_provider_invalid_response");
+         }
          Object.assign(review,attemptReview);
          return result;
-       });
+       },fetch,platform==="youtube-create"&&body.repairScene===true);
       return json({scenes,validated:Object.keys(review.issues).length===0,review},200,origin);
     }
     if (body.action === "prompt_scene" || body.action === "prompts") {
@@ -426,7 +431,7 @@ Deno.serve(async (request) => {
       });
       const prompts=rawScenes.map((raw,i)=>{
         const number=batch?i+1:Number(body.sceneNumber);
-        if(!Number.isInteger(number)||number<1||number>12)throw new Error("prompts_invalid");
+        if(!Number.isInteger(number)||number<1||number>(platform==="youtube-create"?60:12))throw new Error("prompts_invalid");
         const scene=normalizeScene(raw,number-1);
         return {scene:number,platform,text:compileTechnicalPrompt(platform,scene,cast,body.youtubeAudio==="voiceover"&&platform==="youtube-create")};
       });

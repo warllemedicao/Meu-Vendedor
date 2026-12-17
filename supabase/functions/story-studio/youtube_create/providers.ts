@@ -14,10 +14,10 @@ function openRouterRequest(request:typeof fetch):typeof fetch {
    return request("https://openrouter.ai/api/v1/chat/completions",{...init,redirect:"error",signal:AbortSignal.timeout(25000),body:JSON.stringify({...body,model:"openrouter/free",max_tokens:maxTokens,provider:{max_price:{prompt:0,completion:0,request:0,image:0}}})});
  };
 }
-export async function runStoryProvider<T>(platform:unknown,readSecret:ReadSecret,work:Work<T>,request:typeof fetch=fetch):Promise<T>{
+export async function runStoryProvider<T>(platform:unknown,readSecret:ReadSecret,work:Work<T>,request:typeof fetch=fetch,preferAlternative=false):Promise<T>{
  if(platform!=="youtube-create")return work(readSecret("HIST_ROTEIRO_GROQ_API_KEY")||"",request);
  let last:unknown=new Error("story_provider_not_configured");
- for(let i=0;i<names.length;i++){
+ for(const i of (preferAlternative?[1,2,0]:[0,1,2])){
    const key=readSecret(names[i])?.trim();
    if(!key)continue;
    try{
