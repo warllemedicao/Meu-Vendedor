@@ -1,0 +1,81 @@
+name: Publish validated Products frontend (PR 103)
+
+on:
+  push:
+    branches: [release/divulgador-excluir-video-103]
+    paths: ['.github/workflows/release-produtos-pr103.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: d7b5888ef958b88f5a48932f0a9c65258960351e
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: test -n "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck && npm run typecheck:edge
+      - run: npm run build:pages
+  publish:
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    concurrency:
+      group: meu-vendedor-worker-deploy
+      cancel-in-progress: false
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: https://jzchlrvxdaffnrgbvabv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_WORKERS_BUILDS_DISABLED: ${{ vars.CLOUDFLARE_WORKERS_BUILDS_DISABLED }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: d7b5888ef958b88f5a48932f0a9c65258960351e
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Require existing deployment credentials and single publisher
+        run: |
+          test -n "$NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test "$CLOUDFLARE_WORKERS_BUILDS_DISABLED" = true
+      - run: npm ci
+      - run: npm run build:pages
+      - name: Ensure production still serves exclusively the PR 95 version
+        run: |
+          response=$(curl --fail --silent --show-error --max-time 30 \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/meu-vendedor/deployments")
+          if ! jq -e --arg expected "6a6add08-55d6-454e-818d-beaea41034c0" \
+            '.success == true and (.result.deployments[0].versions | length == 1 and .[0].version_id == $expected and .[0].percentage == 100)' \
+            >/dev/null <<<"$response"; then
+            echo "::error::Current production differs from the validated PR 95 baseline. No publish; never overwrite a newer release."
+            exit 1
+          fi
+      - name: Publish only the validated Products release
+        run: npx wrangler deploy --name meu-vendedor
+      - name: Verify live frontend
+        run: |
+          npx wrangler deployments list --name meu-vendedor
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 --retry-all-errors \
+            --output "$RUNNER_TEMP/index.html" \
+            "https://meu-vendedor.httpsgithubcomwarllemedicaosunshine-budget-guidegit.workers.dev/"
+          grep -qi '<html' "$RUNNER_TEMP/index.html"
