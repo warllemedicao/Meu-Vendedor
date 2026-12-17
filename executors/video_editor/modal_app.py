@@ -32,6 +32,13 @@ def validate_envelope(payload):
     clips = payload["clips"]
     if not isinstance(clips, list) or not 1 <= len(clips) <= 120 or payload["resolution"] not in (720, 1080):
         raise ValueError("Invalid timeline")
+    if payload.get("autoScenes") is True:
+        if len(clips) > 60 or any(set(clip) != {"assetId", "lane"} or
+                                 clip["lane"] != "video" or not UUID.fullmatch(clip["assetId"]) for clip in clips):
+            raise ValueError("Invalid automatic scene list")
+        if len({clip["assetId"] for clip in clips}) != len(clips):
+            raise ValueError("Duplicate automatic scene")
+        return
     for clip in clips:
         if not UUID.fullmatch(clip["assetId"]) or clip["lane"] not in ("video", "audio"):
             raise ValueError("Invalid clip")
@@ -43,12 +50,13 @@ def validate_envelope(payload):
 @app.function(image=image, secrets=[secret], timeout=1800, cpu=4, memory=8192, scaledown_window=30, max_containers=2)
 def process(payload):
     import httpx
-    from story_editor_render import AudioClip, VideoClip, probe, render
+    from story_editor_render import AudioClip, VideoClip, automatic_clips, probe, render
 
     validate_envelope(payload)
     headers = {"Authorization": "Bearer " + payload["token"], "X-Editor-Job": payload["jobId"]}
     clips = payload["clips"]
     callback = payload["callback"]
+    automatic = payload.get("autoScenes") is True
 
     with httpx.Client(timeout=httpx.Timeout(120, connect=20), follow_redirects=False) as client:
         def call(action, body=None, part=None, extra=None):
@@ -74,7 +82,7 @@ def process(payload):
                 total_bytes = 0
                 for asset in dict.fromkeys(clip["assetId"] for clip in clips):
                     source = directory / asset
-                    with client.stream("POST", callback, headers={**headers, "X-Editor-Worker": "media",
+                    with client.stream("POST", callback, headers={**headers, "X-Editor-Worker": "scene_media" if automatic else "media",
                                                                   "X-Editor-Asset": asset}) as response:
                         response.raise_for_status()
                         with source.open("xb") as file:
@@ -85,7 +93,9 @@ def process(payload):
                                 file.write(piece)
                     paths[asset] = source
                 video, audio = [], []
-                for clip in sorted(clips, key=lambda item: item["position"]):
+                if automatic:
+                    video = automatic_clips([paths[clip["assetId"]] for clip in clips])
+                for clip in sorted([] if automatic else clips, key=lambda item: item["position"]):
                     source = paths[clip["assetId"]]
                     if clip["lane"] == "video":
                         video.append(VideoClip(source, clip["start"], clip["end"], fit=clip["fit"],
@@ -94,7 +104,7 @@ def process(payload):
                     else:
                         audio.append(AudioClip(source, clip["start"], clip["end"], clip["position"], volume=clip["volume"]))
                 output = directory / "montage.mp4"
-                render(video, audio, output, height=1280 if payload["resolution"] == 720 else 1920, progress=publish)
+                render(video, audio, output, height=1280 if payload["resolution"] == 720 else 1920, progress=publish, normalize_audio=automatic)
                 info = probe(output)
                 kinds = {stream["codec_type"]: stream for stream in info["streams"]}
                 if (kinds.get("video", {}).get("codec_name") != "h264"

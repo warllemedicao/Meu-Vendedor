@@ -73,7 +73,7 @@ class WorkerTest(unittest.TestCase):
                 self.assertEqual(request.headers["Authorization"], "Bearer " + "c" * 64)
                 self.assertEqual(str(request.url), "https://test.supabase.co/functions/v1/editor-drive")
                 action = request.headers["X-Editor-Worker"]
-                if action == "media":
+                if action in ("media", "scene_media"):
                     asset = request.headers["X-Editor-Asset"]
                     downloaded.append(asset)
                     return httpx.Response(200, content=files[asset])
@@ -114,3 +114,22 @@ class WorkerTest(unittest.TestCase):
             self.assertAlmostEqual(float(meta["format"]["duration"]), 2.9, delta=.07)
             self.assertEqual(statuses[-1], "done")
             self.assertEqual(expected, {key: hashlib.sha256(raw).hexdigest() for key, raw in files.items()})
+
+            # Automatic mode resolves the privately authorized scene IDs directly,
+            # not the Drive editor library, and preserves every audible boundary.
+            downloaded.clear()
+            statuses.clear()
+            output.clear()
+            with patch.dict("sys.modules", load), patch.dict(os.environ, {"STORY_EDITOR_CALLBACK_ORIGIN": "https://test.supabase.co"}):
+                with patch.object(httpx, "Client", side_effect=lambda **options: make_client(
+                    **options, transport=httpx.MockTransport(respond),
+                )):
+                    worker.process({"callback": "https://test.supabase.co/functions/v1/editor-drive", "token": "c" * 64,
+                                    "jobId": "bbbbbbbb-0000-4000-8000-bbbbbbbbbbbb", "resolution": 720,
+                                    "autoScenes": True, "clips": [{"assetId": key, "lane": "video"} for key in keys]})
+            result.write_bytes(output)
+            self.assertEqual(downloaded, keys)
+            self.assertEqual(statuses[-1], "done")
+            self.assertAlmostEqual(float(probe(result)["format"]["duration"]), 6, delta=.08)
+            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(result), "-f", "null", "-"], check=True)
+

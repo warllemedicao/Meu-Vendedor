@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  cursorAfterClipEdit, detachAudio, endAt, makeClip, previewTime, readTimeline, renderableVideo, splitClip,
+  cursorAfterClipEdit, detachAudio, endAt, makeClip, previewTime, readTimeline, renderableVideo, reflowVideo, placeVideoTransition, splitClip,
 } from "../src/lib/stories/video_editor/timeline.ts";
 
 test("split creates independent occurrences of the original and preserves source offsets", () => {
@@ -54,4 +54,24 @@ test("preview stays on a valid frame after trimming or reaching the end", () => 
   assert.equal(previewTime(3, 6), 3);
   assert.equal(previewTime(6, 6), lastFrame);
   assert.equal(previewTime(0, 0), 0);
+});
+
+test("reflow closes all subsequent gaps and restores cuts without moving detached audio", () => {
+  const a = makeClip("a", "video", 10, 0);
+  const b = {...makeClip("b", "video", 10, 10), transition:"dissolve", transitionDuration:.5};
+  const c = makeClip("c", "video", 10, 20);
+  const sound = makeClip("audio", "audio", 2, 1);
+  const result = reflowVideo([a,b,c,sound]);
+  assert.deepEqual(result.map(clip=>clip.position), [0,9.5,19.5,1]);
+  assert.ok(renderableVideo(result));
+  assert.deepEqual(reflowVideo(result.map(clip=>clip.id===b.id?{...clip,transition:"cut"}:clip)).map(clip=>clip.position),[0,10,20,1]);
+});
+
+test("changing a transition shifts downstream clips while preserving intentional earlier gaps", () => {
+  const a = makeClip("a", "video", 10, 2);
+  const b = makeClip("b", "video", 10, 12);
+  const c = makeClip("c", "video", 10, 22);
+  const placed = placeVideoTransition([a,b,c],b.id,"dissolve",.5);
+  assert.deepEqual(placed.map(clip=>clip.position),[2,11.5,21.5]);
+  assert.deepEqual(placeVideoTransition(placed,b.id,"cut",0).map(clip=>clip.position),[2,12,22]);
 });

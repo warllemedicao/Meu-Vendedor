@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from render import AudioClip, VideoClip, probe, render
+from render import AudioClip, VideoClip, automatic_clips, probe, render
 
 
 class RenderTest(unittest.TestCase):
@@ -49,6 +49,23 @@ class RenderTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render([VideoClip(sources[0], 0, 1)], [], sources[0])
 
+
+    def test_automatic_assembly_does_not_overlap_audible_scenes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            files = []
+            for i, audio in enumerate(("anullsrc=r=48000:cl=stereo", "anullsrc=r=48000:cl=stereo", "sine=frequency=440:sample_rate=48000")):
+                path = root / f"scene{i}.mp4"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=160x240:r=30",
+                                "-f", "lavfi", "-i", audio, "-t", "2", "-c:v", "libx264", "-c:a", "aac", str(path)], check=True)
+                files.append(path)
+            clips = automatic_clips(files)
+            self.assertEqual([c.transition for c in clips], ["cut", "dissolve", "cut"])
+            self.assertAlmostEqual(clips[2].position, 3.8, delta=.04)
+            output = root / "automatic.mp4"
+            render(clips, [], output, normalize_audio=True)
+            self.assertAlmostEqual(float(probe(output)["format"]["duration"]), 5.8, delta=.08)
+            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(output), "-f", "null", "-"], check=True)
 
     def test_timeline_positions_transform_gap_and_audio_tail(self):
         with tempfile.TemporaryDirectory() as directory:

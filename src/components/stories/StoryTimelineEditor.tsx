@@ -6,7 +6,7 @@ import { callEditor, exportStoryClip, uploadAsset, type Asset, type RenderJob } 
 import { useMontage } from "@/lib/stories/video_editor/use-montage";
 import {
   clamp, cursorAfterClipEdit, detachAudio, emptyTimeline, endAt, length, makeClip, minClip, previewTime, renderableVideo, snap,
-  sortLane, splitClip, type TimelineClip, type Transition, type Lane,
+  placeVideoTransition, reflowVideo, sortLane, splitClip, type TimelineClip, type Transition, type Lane,
 } from "@/lib/stories/video_editor/timeline";
 
 type Scene = { sceneNumber: number; storagePath: string };
@@ -57,7 +57,7 @@ async function describeMedia(blob: Blob, url: string, mime: string): Promise<Met
     }
     // Audio analysis is limited to moderate files to avoid decoding large videos into RAM.
     const peaks: number[] = [];
-    if (blob.size <= 40_000_000 && duration <= 180) {
+    if (mime.startsWith("audio/") && blob.size <= 40_000_000 && duration <= 180) {
       const context = new AudioContext();
       try {
         const decoded = await context.decodeAudioData(await blob.arrayBuffer());
@@ -84,9 +84,9 @@ function formatTime(seconds: number) {
   return seconds.toFixed(1).replace(".", ",") + " s";
 }
 
-export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onImported }: {
+export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onImported, autoSceneCount }: {
   ownerId: string; projectId: string; scenes: Scene[]; imported?: { id: string; stamp: number };
-  onImported: (stamp: number) => void;
+  onImported: (stamp: number) => void; autoSceneCount?: number;
 }) {
   const montage = useMontage(ownerId, projectId);
   const timeline = montage.timeline ?? emptyTimeline;
@@ -108,7 +108,7 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
   const [error, setError] = useState("");
   const [uploading, setUploading] = useState(false);
   const [job, setJob] = useState<RenderJob | null>(null);
-  const [resolution, setResolution] = useState(720);
+  const [resolution, setResolution] = useState(autoSceneCount ? 1080 : 720);
   const [dragged, setDragged] = useState<TimelineClip | null>(null);
   const drag = useRef<Drag | null>(null);
   const latest = useRef(timeline);
@@ -327,14 +327,18 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
 
   function placedTransition(transition: Transition, seconds: number) {
     if (!selection) return;
-    if (transition === "cut") { update({ transition, transitionDuration: 0 }); return; }
+    if (transition === "cut") {
+      if (videoClips[0]?.id === selection.id) update({ transition, transitionDuration: 0 });
+      else commit(placeVideoTransition(timeline.clips, selection.id, transition, 0));
+      return;
+    }
     const previous = videoClips[videoClips.findIndex(clip => clip.id === selection.id) - 1];
     if (!previous) { setError("Posicione outra cena antes desta para aplicar uma transição."); return; }
     const limit = Math.min(10, length(previous) - minClip, length(selection) - minClip);
     if (limit < minClip) { setError("Os clipes são curtos demais para esta transição."); return; }
     const overlap = snap(clamp(seconds, minClip, limit));
     setError("");
-    update({ transition, transitionDuration: overlap, position: snap(endAt(previous) - overlap) });
+    commit(placeVideoTransition(timeline.clips, selection.id, transition, overlap));
   }
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>, clip: TimelineClip, mode: Drag["mode"]) {
@@ -451,6 +455,18 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
     finally { setUploading(false); }
   }
 
+  async function renderAutomatic() {
+    if (starting || activeJob(job) || !autoSceneCount || scenes.length !== autoSceneCount) return;
+    setStarting(true); setPlaying(false); setError("");
+    try {
+      const result = await callEditor<{ job: RenderJob }>("editor_auto_render", projectId, {
+        resolution, jobId: crypto.randomUUID(),
+      });
+      setJob(result.job);
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setStarting(false); }
+  }
+
   async function render() {
     if (starting || activeJob(job)) return;
     if (!videoClips.length) { setError("Adicione um vídeo à linha do tempo."); return; }
@@ -527,6 +543,15 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       {!timeline.clips.length && scenes.length > 0 && <button type="button" disabled={uploading || importingScene !== null} className={button}
         onClick={() => void importLegacy()}><Film size={icon}/>Importar montagem anterior</button>}
     </div>
+    {!!autoSceneCount && <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-secondary/40 p-3">
+      <div className="flex-1">
+        <p className="text-sm font-semibold">Montagem automática</p>
+        <p className="text-xs text-muted">{scenes.length} de {autoSceneCount} cenas gravadas · transições quando o áudio permitir · volume equilibrado</p>
+      </div>
+      <button type="button" className={button + " bg-primary text-primary-foreground"}
+        disabled={starting || !!activeJob(job) || scenes.length !== autoSceneCount}
+        onClick={() => void renderAutomatic()}>Gerar vídeo final</button>
+    </div>}
     {scenes.length > 0 && <details className="rounded-lg border border-border p-2">
       <summary className="cursor-pointer text-xs font-semibold">Cenas gravadas ({scenes.length})</summary>
       <ul className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -653,6 +678,8 @@ export function StoryTimelineEditor({ ownerId, projectId, scenes, imported, onIm
       </>}
     </fieldset>}
     <div className="flex flex-wrap items-center gap-2">
+      <button type="button" className={button} disabled={!videoClips.length}
+        onClick={() => commit(reflowVideo(timeline.clips))}>Organizar sem espaços</button>
       <label className="text-xs">Resolução <select value={resolution} onChange={event => setResolution(Number(event.currentTarget.value))}>
         <option value={720}>720p</option><option value={1080}>1080p</option></select></label>
       <button type="button" className={button + " bg-primary text-primary-foreground"} disabled={starting || !!activeJob(job) || !videoClips.length}
