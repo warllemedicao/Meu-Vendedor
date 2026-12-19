@@ -89,7 +89,7 @@ async def _locate_editor_download(page, diagnostic):
     return candidates[0]
 
 
-async def _open_completed_video(page, event, show_click, diagnostic):
+async def _open_completed_video(page, event, show_click, diagnostic, *, expected_fingerprint=None):
     if re.search(r"/edit/", page.url):
         diagnostic.update({"stage": "editor_open", "editorOpen": True, "reason": "already_in_editor"})
         return
@@ -130,7 +130,9 @@ async def _open_completed_video(page, event, show_click, diagnostic):
                         Math.round(r.width/8),Math.round(r.height/8)].join(':');
                     if(seen.has(key))continue;
                     seen.add(key);
-                    items.push({index:i,kind:isVideo?'video':isImg?'image':'background',
+                    const source=isVideo?(e.currentSrc||e.getAttribute('poster')||e.getAttribute('src')||''):
+                        isImg?(e.currentSrc||e.getAttribute('src')||''):style.backgroundImage;
+                    items.push({index:i,kind:isVideo?'video':isImg?'image':'background',source,
                         left:r.left,top:r.top,width:r.width,height:r.height});
                 }
                 return {items,rawVideo,rawImage,rawBackground,visibleMedia};
@@ -144,6 +146,15 @@ async def _open_completed_video(page, event, show_click, diagnostic):
                                "rawBackground": snapshot["rawBackground"]}
             diagnostics.append(diagnostic_item)
             for item in snapshot["items"]:
+                # An automatic monitor must click the same newly observed
+                # fingerprint, never simply the oldest/first visible card.
+                if expected_fingerprint is not None:
+                    import hashlib
+                    source = str(item.pop("source", "") or "")
+                    if not source or hashlib.sha256(source.encode()).hexdigest() != expected_fingerprint:
+                        continue
+                else:
+                    item.pop("source", None)
                 # Resolve by the same DOM order as the evaluate scan.
                 element = frame.locator("body *").nth(item["index"])
                 if element is not None:
@@ -163,6 +174,9 @@ async def _open_completed_video(page, event, show_click, diagnostic):
                                 else "video_filtered_out")
         raise RuntimeError("flow_video_not_unique")
 
+    if expected_fingerprint is not None and len(candidates) != 1:
+        diagnostic["reason"] = "new_gallery_candidate_ambiguous"
+        raise RuntimeError("flow_video_not_unique")
     # First row from left to right, per user instruction. Do not select the
     # similarly sized screenshot in the right-side prompt/details panel.
     candidates.sort(key=lambda pair: (round(pair[1]["top"] / 40),
@@ -187,6 +201,16 @@ async def _open_completed_video(page, event, show_click, diagnostic):
         "region": "left_inside_card"
     }), flush=True)
     await video.click(trial=True, timeout=3500, position=preview_position)
+    if expected_fingerprint is not None:
+        import hashlib
+        live_source = await video.evaluate("""e => {
+          const tag=e.tagName.toLowerCase();
+          return tag==='video'||e.getAttribute('role')==='video' ?
+              (e.currentSrc||e.getAttribute('poster')||e.getAttribute('src')||'') :
+              tag==='img' ? (e.currentSrc||e.getAttribute('src')||'') : getComputedStyle(e).backgroundImage;
+        }""")
+        if not live_source or hashlib.sha256(live_source.encode()).hexdigest() != expected_fingerprint:
+            raise RuntimeError("flow_video_not_unique")
     await show_click(page, video, "click_video_preview", position=preview_position)
     await video.click(timeout=3500, position=preview_position)
     diagnostic.update({"stage": "wait_for_editor", "previewClicked": True,
@@ -304,3 +328,4 @@ async def download_existing_video(page, before_ids, finished_mp4_files, event, s
             raise RuntimeError("flow_video_download_control_not_unique")
     diagnostic.update({"reason": "download_timeout"})
     raise RuntimeError("flow_video_download_not_started")
+

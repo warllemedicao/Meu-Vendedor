@@ -40,7 +40,7 @@ test('resposta ambígua depois de Gerar não dispara novo vídeo',async()=>{
  assert.equal(h.current().phase,'monitoring');
  await h.step(91000);await h.step(106000);
  assert.equal(generates,1);
- assert.equal((await h.step(700000)).phase,'needs_review');
+ assert.equal((await h.step(850000)).phase,'needs_review');
 });
 test('retomada de tarefa em sending não repete o efeito',async()=>{
  const h=harness();
@@ -91,6 +91,23 @@ test('produto divulgado manualmente enquanto o job aguardava volta à seleção'
 test('last reconciliation can rescue a ready video even after the timeout',async()=>{
  const h=harness({observe:async()=> 'ready'});
  for(let i=0;i<5;i++)await h.step();
- assert.equal((await h.step(700000)).phase,'downloading');
+ assert.equal((await h.step(850000)).phase,'downloading');
  assert.deepEqual(h.calls,['generate']);
+});
+
+
+test('editor de Produtos não pronto nunca chega ao comando Gerar',async()=>{
+ const h=harness({start:async()=> 'not_ready'});
+ for(let i=0;i<3;i++)await h.step();
+ assert.equal((await h.step(1000)).phase,'starting');
+ assert.equal((await h.step(31000)).phase,'starting');
+ assert.equal((await h.step(61000)).phase,'failed');
+ assert.equal(h.current().failure,'flow_editor_not_ready');
+ assert.deepEqual(h.calls,[]);
+});
+test('rejeição comprovadamente anterior ao clique não espera a geração nem repete o envio',async()=>{
+ const h=harness({generate:async()=>({beforeDispatchFailure:'stage_pre_dispatch_flow_project_not_active'})});
+ for(let i=0;i<5;i++)await h.step();
+ assert.equal(h.current().phase,'needs_review');
+ assert.match(h.current().failure,/stage_pre_dispatch/);
 });

@@ -30,7 +30,16 @@ async function flow(job:Job,path:string,method:"GET"|"POST"="POST",payload?:unkn
  const secret=Deno.env.get("MV_PRIVATE_BROWSER_SECRET")??"";
  if(secret.length<32)throw new Failure("flow_not_configured");
  const res=await fetch(new URL(path,serviceBase()),{method,headers:{"authorization":"Bearer "+secret,"x-mv-auto-job":job.id,"content-type":"application/json"},...(method==="POST"?{body:JSON.stringify(payload??{})}:{}),redirect:"error",signal:AbortSignal.timeout(timeout)});
- if(!res.ok)throw new Failure("flow_request_failed",res.status);
+ if(!res.ok){
+   const upstream=await res.json().catch(()=>null) as {detail?:{beforeDispatch?:unknown;code?:unknown}}|null;
+   const detail=upstream?.detail;
+   // Only a structured, explicitly pre-dispatch rejection from the trusted
+   // stage endpoint proves that no Generate click was attempted.
+   if(path==="/session/stage"&&res.status===409&&detail?.beforeDispatch===true&&
+      typeof detail.code==="string"&&/^(?:flow_[a-z_]{1,60}|prompt_field_not_unique|no_context)$/.test(detail.code))
+      throw new Failure("stage_pre_dispatch_"+detail.code,409);
+   throw new Failure("flow_request_failed",res.status);
+ }
  return await res.json() as Record<string,unknown>;
 }
 async function marketplace(action:"open_product"|"generate_link",payload:Record<string,unknown>){
@@ -156,14 +165,24 @@ async function runOne(){
        await cleanupReferences(j);
        return "product_already_divulged";
      }
-     const started=await flow(j,"/session/start","POST",{purpose:"flow"},60_000);
-     if(!["running","already_running"].includes(String(started.status)))throw new Failure("flow_start_failed");
-     return "ready";
+     const started=await flow(j,"/session/start","POST",{purpose:"flow"},60_000).catch(()=>null);
+     const readiness=await flow(j,"/session/ready","GET",undefined,20_000).catch(()=>null);
+     if(readiness?.ready===true)return "ready";
+     if(started?.stage==="flow_login_required")return "login_required";
+     console.info("auto_product_editor_pending");
+     return "not_ready";
    },
    generate:async j=>{
      const images=await Promise.all(j.referenceIds!.map(async path=>{const image=await readImage(path,j.userId);return {mime:image.mime,data:base64(image.bytes)};}));
-     const staged=await flow(j,"/session/stage","POST",{prompt:j.prompt,images,imageRightsConfirmed:true,configureAndGenerate:true},120_000);
-     return staged.generationStarted===true&&staged.imagesSubmitted===images.length&&staged.referencesIncluded===true?"started":"unknown";
+     try{
+       const staged=await flow(j,"/session/stage","POST",{prompt:j.prompt,images,imageRightsConfirmed:true,configureAndGenerate:true},120_000);
+       if(staged.generationNotDispatched===true&&staged.generationStarted===false)
+         return {beforeDispatchFailure:"stage_pre_dispatch_generation_inputs_unverified"};
+       return staged.generationStarted===true&&staged.imagesSubmitted===images.length&&staged.referencesIncluded===true?"started":"unknown";
+     }catch(e){
+       if(e instanceof Failure&&e.code.startsWith("stage_pre_dispatch_"))return {beforeDispatchFailure:e.code};
+       return "unknown";
+     }
    },
    observe:async j=>{
      const result=await flow(j,"/session/video/generated-ready","GET",undefined,30_000).catch(()=>null);
@@ -332,3 +351,4 @@ Deno.serve(async request=>{
    return reply({error:"invalid_action"},400);
  }catch(e){return reply({error:e instanceof Failure?e.code:"automatic_unavailable"},e instanceof Failure?e.status:503);}
 });
+

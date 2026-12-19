@@ -1,0 +1,42 @@
+name: Validate isolated Products Flow
+
+on:
+  pull_request:
+    paths:
+      - 'produtos_robo_flow/**'
+      - 'src/components/videos/ProductFlowProduction.tsx'
+      - 'supabase/functions/divulgador-produtos-automatico/**'
+      - 'supabase/migrations/*product_schedule_bounded_recovery.sql'
+      - 'tests/*product-flow*.test.mjs'
+      - 'tests/*divulgador*.test.mjs'
+      - 'tests/product-schedule*.test.mjs'
+      - '.github/workflows/validate-produtos-flow.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-products:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r produtos_robo_flow/requirements.txt
+      - run: python -m compileall -q produtos_robo_flow
+      - run: python -m playwright install --with-deps chromium
+      - run: python -m unittest discover -s produtos_robo_flow/tests -v
+        env:
+          MV_RUN_BROWSER_FIXTURES: "1"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Product orchestration, database and manual session recovery
+        run: node --experimental-strip-types --test tests/divulgador-produtos-automatico.test.mjs tests/divulgador-produtos-database.test.mjs tests/divulgador-programador.test.mjs tests/product-flow-session-recovery.test.mjs tests/product-schedule-bounded-recovery.test.mjs
+      - run: npm run typecheck
+      - run: npm run typecheck:edge

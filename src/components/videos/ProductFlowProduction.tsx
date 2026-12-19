@@ -7,7 +7,7 @@ import { affiliateUrlValid } from "@/lib/product-campaign";
 import { publicationShareTargets, sharePublication, type PublicationShareTarget } from "@/lib/publication-share";
 
 type BrowserResult = {
-  running?: boolean; generationStarted?: boolean; status?: string;
+  running?: boolean; generationStarted?: boolean; generationUncertain?: boolean; status?: string;
   ready?: boolean; failed?: boolean; reason?: string; error?: string;
   video?: { id: string; bytes: number };
   downloadUrl?: string; bytes?: number; viewUrl?: string;
@@ -17,7 +17,7 @@ type BrowserResult = {
 };
 type Reference = { mime: "image/jpeg"; data: string };
 
-const checks = [90, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220];
+const checks = [90, 120, ...Array.from({length: 49}, (_, i) => 135 + i * 15)];
 const button = "rounded-xl border border-border px-4 py-2.5 text-sm disabled:opacity-50";
 
 async function call(action: string, extras: Record<string, unknown> = {}): Promise<BrowserResult> {
@@ -215,9 +215,9 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
         if (checkSignal.aborted) throw new Error("Verificação interrompida.");
         if (result.ready === true) return;
         stage = result.stage ?? "editor não preparado";
-        // Recovery is restricted to confirmed absent Chrome, BEFORE stage.
-        // Never replay a generation command or change the selected profile.
-        if (stage === "chrome_not_running" && !recovered) {
+        // One safe Start resumes the already-running home page, before any
+        // stage call. A live unhydrated editor is only read, not restarted.
+        if (["chrome_not_running", "flow_project_not_active"].includes(stage) && !recovered) {
           recovered = true;
           await call("start", { purpose: "flow" });
           if (checkSignal.aborted) throw new Error("Verificação interrompida.");
@@ -249,8 +249,7 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
     setPhase("starting"); setError("");
     try {
       await call("start", { purpose: "flow" });
-      // Readiness confirms Chrome and the actual Flow control; recover only
-      // if the backend explicitly reports that Chrome is no longer running.
+      // Confirm the real editor, not just the running process.
       await verifyEditor();
       setPhase("ready");
     } catch (reason) { await collectEvents(); fail(reason); }
@@ -294,8 +293,10 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
       const staged = await call("stage", {
         prompt: prompt.trim(), images, imageRightsConfirmed: true, configureAndGenerate: true,
       });
-      if (!staged.generationStarted) throw new Error("O robô não confirmou o clique Gerar. Nenhuma repetição foi solicitada.");
-      generationConfirmed.current = true;
+      if (!staged.generationStarted && !staged.generationUncertain) throw new Error("O robô não confirmou o clique Gerar. Nenhuma repetição foi solicitada.");
+      // A timed-out click may already have reached Flow. Observe it instead
+      // of staging again; terminal notice handling still requires confirmation.
+      generationConfirmed.current = staged.generationStarted === true;
       await collectEvents();
       if (abort.signal.aborted || generation.current !== current) return;
       setPhase("monitoring"); setPercent(40);
@@ -304,8 +305,9 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
       for (let i = 0; i < checks.length; i++) {
         const remaining = Math.max(0, checks[i] * 1000 - (Date.now() - started));
         await delay(remaining, abort.signal);
-        const state = await call("video_generated_ready");
+        const state = await call("video_generated_ready").catch(() => null);
         if (abort.signal.aborted || generation.current !== current) return;
+        if (!state) continue;
         if (state.failed) throw new Error(state.reason || "A geração foi interrompida pelo Flow.");
         if (state.ready) { ready = true; break; }
         setPercent(Math.min(82, 40 + Math.floor((i + 1) * 42 / checks.length)));
@@ -320,7 +322,7 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
       setPhase("downloading"); setPercent(86);
       const downloaded = await call("video_train");
       if (downloaded.status !== "download_completed" || !downloaded.video?.id)
-        throw new Error("O download 720p não foi confirmado.");
+        throw new Error("O download do vídeo em tamanho original não foi confirmado.");
       setPercent(94);
       const transfer = await call("video_download", { downloadId: downloaded.video.id });
       const url = new URL(transfer.downloadUrl || "");
@@ -517,3 +519,4 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
     {phase === "closing" && <p role="status" className="text-sm">Encerrando o Chrome de Produtos…</p>}
   </section>;
 }
+
