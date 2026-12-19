@@ -1,5 +1,7 @@
 """Product-only preflight and safe generation attribution regressions."""
 import sys
+import re
+import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -61,3 +63,46 @@ class ProjectPreflightTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(click.index("before_dispatch()"),click.index("await target.click(timeout=3500)"))
         self.assertIn("beforeDispatch",s)
         self.assertIn("expected_fingerprint=new_fingerprint",s)
+
+
+class ProjectNavigationNamesTests(unittest.TestCase):
+    def test_material_icon_accessible_names(self):
+        for name in ("folder Projetos", "folder_open Projects", "Meus projetos", "All projects"):
+            self.assertIsNotNone(re.fullmatch(robot.PROJECT_LIST_NAME, name, re.I))
+        for name in ("add Novo projeto", "Create new project", "add_circle Criar novo projeto"):
+            self.assertIsNotNone(re.fullmatch(robot.PROJECT_CREATE_NAME, name, re.I))
+        for name in ("Quick Flows", "Projetos antigos", "New project tutorial", "add", "arrow_forward"):
+            self.assertIsNone(re.fullmatch(robot.PROJECT_CREATE_NAME, name, re.I))
+            self.assertIsNone(re.fullmatch(robot.PROJECT_LIST_NAME, name, re.I))
+
+
+@unittest.skipUnless(os.getenv("MV_RUN_BROWSER_FIXTURES") == "1", "requires installed Playwright Chromium")
+class ProjectNavigationDOMTests(unittest.IsolatedAsyncioTestCase):
+    async def test_semantic_tab_and_card_without_selecting_old_project(self):
+        # Captured home layout shape: two tabs, an unnamed composer and a
+        # create card next to previously generated projects. Synthetic names
+        # deliberately include icon ligatures to exercise accessible names.
+        html = """<button role="tab">Quick Flows</button>
+          <button role="tab"><span>folder_open</span> Projetos</button>
+          <div><button>add</button><div role="textbox" contenteditable="true"></div>
+          <button disabled>arrow_forward</button></div>
+          <div><button><span>add</span> Novo projeto</button>
+          <a href="/project/old">Novo projeto</a>
+          <a href="/project/old2">Projetos</a></div>"""
+        async with robot.async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                async def fixture(route):
+                    await route.fulfill(content_type="text/html", body=html)
+                await page.route("https://flow.google.com/**", fixture)
+                await page.goto("https://flow.google.com/")
+                tab, _ = await robot.resolve_flow_control(page, "projects_tab")
+                create, _ = await robot.resolve_flow_control(page, "new_project")
+                self.assertEqual(" ".join((await tab.inner_text()).split()), "folder_open Projetos")
+                self.assertEqual(" ".join((await create.inner_text()).split()), "add Novo projeto")
+                await page.get_by_role("button", name="add Novo projeto").evaluate("el => el.remove()")
+                self.assertEqual(await robot.resolve_flow_control(page, "new_project"), (None,None))
+                self.assertEqual(await robot.resolve_flow_control(page, "prompt"), (None,None))
+            finally:
+                await browser.close()
