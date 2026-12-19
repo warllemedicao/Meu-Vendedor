@@ -9,6 +9,19 @@ import re
 # Training pace: leave each click visible in the private Chrome viewer.
 CLICK_OBSERVATION_SECONDS = 2.5
 
+# Actual current Flow DOM: a completed video is a flow-video-tile within
+# the library grid. The chat repeats the same thumbnail in a
+# flow-a2ui-video-option, while uploaded references are flow-image-tile.
+# Use one shared predicate for the baseline, ready probe and preview click.
+GALLERY_SCOPE_JS = r"""
+    const modernGallery=!!body.querySelector('flow-grid-tile-container,flow-tile-container,flow-video-tile,flow-image-tile');
+    const inGallery=e=>{
+        if(e.closest('flow-a2ui-video-option,flow-a2ui-multiple-choice,flow-chat-bubble,flow-image-tile'))return false;
+        if(modernGallery)return !!e.closest('flow-video-tile')&&!!e.closest('flow-grid-tile-container,flow-tile-container');
+        return true;
+    };
+"""
+
 
 async def gallery_thumbnail_fingerprints(page):
     """Collect opaque fingerprints of visible gallery thumbnails, not page content.
@@ -19,7 +32,7 @@ async def gallery_thumbnail_fingerprints(page):
     fingerprints = []
     for frame in page.frames[:8]:
         try:
-            media = await frame.locator("body").evaluate(r"""body => {
+            media = await frame.locator("body").evaluate(r"""body => {""" + GALLERY_SCOPE_JS + r"""
                 const all=[...body.querySelectorAll('*')], result=[], seen=new Set();
                 for (const element of all.slice(0,4000)) {
                     const tag=element.tagName.toLowerCase();
@@ -27,7 +40,7 @@ async def gallery_thumbnail_fingerprints(page):
                     const isVideo=tag==='video'||element.getAttribute('role')==='video';
                     const isImage=tag==='img';
                     const isBg=!isVideo&&!isImage&&style.backgroundImage.includes('url(');
-                    if (!isVideo&&!isImage&&!isBg) continue;
+                    if ((!isVideo&&!isImage&&!isBg)||!inGallery(element)) continue;
                     const r=element.getBoundingClientRect(),w=innerWidth,h=innerHeight;
                     if (style.display==='none'||style.visibility==='hidden'||
                         r.width<100||r.height<85||r.bottom<80||r.top>h||
@@ -104,7 +117,7 @@ async def _open_completed_video(page, event, show_click, diagnostic, *, expected
     diagnostics = []
     for frame_index, frame in enumerate(page.frames[:8]):
         try:
-            snapshot = await frame.locator("body").evaluate(r"""body => {
+            snapshot = await frame.locator("body").evaluate(r"""body => {""" + GALLERY_SCOPE_JS + r"""
                 const items=[], seen=new Set(), all=[...body.querySelectorAll('*')];
                 let rawVideo=0,rawImage=0,rawBackground=0,visibleMedia=0;
                 const vpW=innerWidth,vpH=innerHeight;
@@ -116,6 +129,7 @@ async def _open_completed_video(page, event, show_click, diagnostic, *, expected
                     const isBg=!isVideo&&!isImg&&style.backgroundImage!=='none'&&
                         style.backgroundImage.includes("url(");
                     if(!isVideo&&!isImg&&!isBg)continue;
+                    if(!inGallery(e))continue;
                     if(isVideo)rawVideo++;else if(isImg)rawImage++;else rawBackground++;
                     const r=e.getBoundingClientRect();
                     if(style.display==='none'||style.visibility==='hidden'||
@@ -203,7 +217,8 @@ async def _open_completed_video(page, event, show_click, diagnostic, *, expected
     await video.click(trial=True, timeout=3500, position=preview_position)
     if expected_fingerprint is not None:
         import hashlib
-        live_source = await video.evaluate("""e => {
+        live_source = await video.evaluate("""e => { const body=document.body;""" + GALLERY_SCOPE_JS + """
+          if(!inGallery(e))return "";
           const tag=e.tagName.toLowerCase();
           return tag==='video'||e.getAttribute('role')==='video' ?
               (e.currentSrc||e.getAttribute('poster')||e.getAttribute('src')||'') :
