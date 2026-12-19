@@ -215,9 +215,9 @@ export function ProductFlowProduction({ prompt, productPhoto, additionalProductP
         if (checkSignal.aborted) throw new Error("Verificação interrompida.");
         if (result.ready === true) return;
         stage = result.stage ?? "editor não preparado";
-        // One safe Start resumes the already-running home page, before any
-        // stage call. A live unhydrated editor is only read, not restarted.
-        if (["chrome_not_running", "flow_project_not_active"].includes(stage) && !recovered) {
+        // One safe Start repairs home navigation or the explicitly detected
+        // closed agent panel. A generic unhydrated editor is only read.
+        if (["chrome_not_running", "flow_project_not_active", "flow_agent_panel_closed"].includes(stage) && !recovered) {
           recovered = true;
           await call("start", { purpose: "flow" });
           if (checkSignal.aborted) throw new Error("Verificação interrompida.");

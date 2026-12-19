@@ -368,6 +368,8 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "stage_started", "stage_completed", "stage_failed", "stage_prompt_filled", "stage_upload_failed",
     "flow_project_opened", "flow_project_navigation_pending", "flow_project_list_opened",
     "flow_project_navigation_started", "flow_project_navigation_failed", "flow_project_composer_ready",
+    "flow_agent_sidebar_click_attempted", "flow_agent_sidebar_click_dispatched",
+    "flow_agent_sidebar_opened", "flow_agent_sidebar_unverified",
     "flow_navigation_menu_opened", "flow_generation_dispatch_uncertain",
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
@@ -797,12 +799,12 @@ async def prepare_flow_project_locked():
             if "/edit/" in urlsplit(page.url).path:
                 project_url = page.url.split("/edit/", 1)[0]
                 await page.goto(project_url, wait_until="domcontentloaded", timeout=12000)
-            control, _ = await resolve_flow_control(page, "prompt")
+            control, readiness_stage = await ensure_flow_composer(page)
             if control is not None:
                 record_event("flow_project_composer_ready")
                 return {"ready": True, "stage": "flow_control_ready"}
             record_event("flow_project_navigation_pending")
-            return {"ready": False, "stage": "flow_control_not_ready"}
+            return {"ready": False, "stage": readiness_stage}
     except Exception as exc:
         code = str(exc) if str(exc) in ("flow_project_not_active", "flow_page_not_active") else "browser_control_unavailable"
         record_event("flow_project_navigation_failed")
@@ -1374,8 +1376,10 @@ async def flow_ready(request: Request):
                     control, _ = await resolve_flow_control(page, "prompt")
                 except Exception:
                     return {"ready": False, "stage": "flow_control_not_ready"}
-                return {"ready": control is not None,
-                        "stage": "flow_control_ready" if control is not None else "flow_control_not_ready"}
+                if control is not None:
+                    return {"ready": True, "stage": "flow_control_ready"}
+                closed = await find_closed_flow_agent_panel(page)
+                return {"ready": False, "stage": "flow_agent_panel_closed" if closed is not None else "flow_control_not_ready"}
         except Exception:
             return {"ready": False, "stage": "browser_control_unavailable"}
 
@@ -1550,6 +1554,8 @@ async def resolve_flow_control(page, purpose):
                         if existing_project:
                             continue
                     if purpose == "prompt":
+                        if not await item.is_editable():
+                            continue
                         label = await item.evaluate("""el => [el.getAttribute('aria-label'), el.getAttribute('data-placeholder'), el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
                         if not re.search(pattern, label or "", re.I):
                             continue
@@ -1570,6 +1576,114 @@ def is_flow_project_editor(page):
             len(parts) >= 2 and parts[0] == "project" and
             parts[1] not in ("new", "create", "projects"))
 
+
+
+# Observed Flow alternate layout: the user can close its agent sidebar and
+# the preference persists into new projects and browser restarts. The floating
+# "Descreva seu objetivo" editor is NOT interchangeable with the trained panel.
+# Restore the panel using its explicit UI toggle before touching the prompt.
+FLOATING_GOAL_NAME = re.compile(r"^(?:Descreva seu objetivo|Describe your goal)[?.]?$", re.I)
+OPEN_AGENT_PANEL_NAME = re.compile(r"^(?:Usar o painel lateral|Use (?:the )?side panel)$", re.I)
+
+async def find_closed_flow_agent_panel(page):
+    """Read only. Require one real floating agent editor and its own toggle."""
+    if not is_flow_project_editor(page) or "/edit/" in urlsplit(page.url).path:
+        return None
+    matches = []
+    for frame in page.frames[:8]:
+        try:
+            cards = frame.locator("flow-creative-agent-prompt-box")
+            for idx in range(min(await cards.count(), 12)):
+                card = cards.nth(idx)
+                if not await card.is_visible():
+                    continue
+                fields = card.locator('[role="textbox"][contenteditable="true"][aria-label]')
+                editable = []
+                for i in range(min(await fields.count(), 12)):
+                    field = fields.nth(i)
+                    if (await field.is_visible() and await field.is_editable()
+                            and FLOATING_GOAL_NAME.fullmatch(await field.get_attribute("aria-label") or "")):
+                        editable.append(field)
+                if len(editable) != 1:
+                    continue
+                controls = card.locator('flow-agent-response-header button[aria-label]')
+                for i in range(min(await controls.count(), 12)):
+                    control = controls.nth(i)
+                    if (await control.is_visible() and await control.is_enabled()
+                            and OPEN_AGENT_PANEL_NAME.fullmatch(await control.get_attribute("aria-label") or "")
+                            and "right_panel_open" in (await control.inner_text()).split()):
+                        matches.append(control)
+        except Exception:
+            continue
+    return matches[0] if len(matches) == 1 else None
+
+
+async def sidebar_toggle_still_verified(control):
+    """Revalidate the same pinned element, not a replacement at its index."""
+    try:
+        if not await control.is_visible() or not await control.is_enabled():
+            return False
+        label = await control.get_attribute("aria-label")
+        return bool(OPEN_AGENT_PANEL_NAME.fullmatch(label or "") and
+            "right_panel_open" in (await control.inner_text()).split() and
+            await control.evaluate("""e => {
+              if(!e.isConnected || !e.closest('flow-agent-response-header')) return false;
+              const card=e.closest('flow-creative-agent-prompt-box');
+              if(!card)return false;
+              const fields=[...card.querySelectorAll('[role="textbox"][contenteditable="true"][aria-label]')]
+                .filter(f=>{const r=f.getBoundingClientRect(),s=getComputedStyle(f);
+                  return f.isContentEditable&&r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'&&
+                    /^(?:Descreva seu objetivo|Describe your goal)[?.]?$/i.test(f.getAttribute('aria-label')||'')});
+              return fields.length===1;
+            }"""))
+    except Exception:
+        return False
+
+
+async def ensure_flow_composer(page, *, timeout_seconds=18):
+    """Bounded project hydration + one authorized sidebar visibility repair.
+
+    Called only by explicit Start/stage under the existing Products lock.
+    Never fills a field, opens a second project, changes account or generates.
+    The read-only /session/ready probe never calls this mutating helper.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    attempted = False
+    while time.monotonic() < deadline:
+        if not is_flow_project_editor(page) or "/edit/" in urlsplit(page.url).path:
+            return None, "flow_project_not_active"
+        prompt, _ = await resolve_flow_control(page, "prompt")
+        if prompt is not None:
+            if not attempted or await prompt.evaluate("e=>!!e.closest('flow-agent-panel')"):
+                if attempted:
+                    record_event("flow_agent_sidebar_opened")
+                return prompt, "flow_control_ready"
+        if not attempted:
+            toggle = await find_closed_flow_agent_panel(page)
+            if toggle is not None:
+                try:
+                    control = await toggle.element_handle(timeout=1500)
+                    if control is None or not await sidebar_toggle_still_verified(control):
+                        await asyncio.sleep(0.25)
+                        continue
+                    await control.click(trial=True, timeout=1800)
+                    if not await sidebar_toggle_still_verified(control):
+                        await asyncio.sleep(0.25)
+                        continue
+                    attempted = True  # Never replay a possibly dispatched toggle.
+                    record_event("flow_agent_sidebar_click_attempted")
+                    await control.click(timeout=2500)
+                    record_event("flow_agent_sidebar_click_dispatched")
+                except Exception:
+                    # An uncertain actual click may already have opened it.
+                    # Observe until the bounded deadline; do not toggle again.
+                    pass
+        await asyncio.sleep(0.35)
+    if attempted:
+        record_event("flow_agent_sidebar_unverified")
+        return None, "flow_agent_panel_unverified"
+    closed = await find_closed_flow_agent_panel(page)
+    return None, "flow_agent_panel_closed" if closed is not None else "flow_control_not_ready"
 
 async def resolve_project_navigation(page):
     """Follow only visible, explicit Flow navigation links; never invent a URL."""
@@ -3019,32 +3133,12 @@ async def stage_flow_locked(data, prompt, images):
                         await frame.evaluate(LEARNING_SCRIPT)
                     except Exception:
                         pass
-            # The URL can change before the composer has hydrated.
-            # Wait for its interactive field rather than a fixed sleep.
-            try:
-                await page.get_by_role("textbox", name=re.compile(
-                    r"o que você quer criar|what do you want to create", re.I)).first.wait_for(
-                    state="visible", timeout=15000)
-            except Exception:
-                await page.locator('[contenteditable="true"],[role="textbox"]').first.wait_for(
-                    state="visible", timeout=10000)
-            # Preserve the previously working Flow prompt locator as primary.
-            matches = []
-            for frame in page.frames[:8]:
-                fields = frame.locator('[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]')
-                for idx in range(min(await fields.count(), 30)):
-                    field = fields.nth(idx)
-                    if not await field.is_visible():
-                        continue
-                    label = await field.evaluate("""el => [el.getAttribute('aria-label'),el.getAttribute('data-placeholder'),el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
-                    if re.search(r"o que você quer criar|what do you want to create", label or "", re.I):
-                        matches.append(field)
-            if len(matches) == 1:
-                prompt_control = matches[0]
-            else:
-                prompt_control, _ = await resolve_flow_control(page, "prompt")
-                if prompt_control is None:
-                    raise RuntimeError("prompt_field_not_unique")
+            # Use the same verified composer as Start. The sidebar can have
+            # been closed in the meantime, or the client may have rehydrated.
+            prompt_control, composer_stage = await ensure_flow_composer(page)
+            if prompt_control is None:
+                raise RuntimeError(composer_stage if composer_stage != "flow_control_not_ready"
+                                   else "prompt_field_not_unique")
             await show_red_click(page, prompt_control, "click_prompt")
             await prompt_control.click(timeout=4000)
             await prompt_control.fill(prompt.strip(), timeout=8000)
@@ -3110,6 +3204,7 @@ async def stage_flow_locked(data, prompt, images):
         # Only return fixed diagnostic codes, never browser content or credentials.
         allowed = {"no_context", "flow_page_not_active", "new_project_button_not_found",
                    "flow_project_not_active", "prompt_field_not_unique",
+                   "flow_agent_panel_closed", "flow_agent_panel_unverified",
                    "flow_upload_action_not_found", "flow_upload_incomplete", "flow_add_elements_not_found",
                    "flow_add_elements_ambiguous", "flow_image_rights_unresolved",
                    "flow_reference_selection_unavailable", "flow_reference_include_unavailable",

@@ -49,6 +49,7 @@ const observationDetails:Record<string,string>={
 };
 const failureDetails:Record<string,string>={
  no_eligible_product:"Nenhum produto elegível encontrado.",
+ flow_editor_not_ready:"O Flow não confirmou que o campo de criação estava pronto. Nenhuma geração foi solicitada.",
  flow_credits_exhausted:"Nenhuma conta disponível possui créditos suficientes para a opção econômica.",
  flow_try_again:"O Flow informou erro na geração.",
  generation_reconciliation_expired:"O Flow não confirmou um vídeo dentro do prazo. Nenhum novo comando foi enviado automaticamente.",
