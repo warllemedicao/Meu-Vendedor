@@ -21,7 +21,7 @@ function ownerId(){return Deno.env.get("MV_PRIVATE_BROWSER_OWNER_USER_ID") ?? ""
 function jobFrom(row:Row):Job { return {...row.state,id:row.id,userId:row.user_id,phase:row.phase,version:row.version,nextRunAt:Date.parse(row.next_run_at)}; }
 function checked<T>(result:{data:T;error:unknown}):T {if(result.error)throw new Failure("storage_unavailable");return result.data;}
 function activeLease(row:Row){return Boolean(row.lease_id&&row.lease_until&&Date.parse(row.lease_until)>Date.now());}
-function summary(row:Row){const j=jobFrom(row);return {canDeleteProcess:canHideFailedProcess(j,activeLease(row)),id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id&&!row.state.videoDeletedAt};}
+function summary(row:Row){const j=jobFrom(row);return {canDeleteProcess:canHideFailedProcess(j,activeLease(row)),id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,observation:j.observation,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id&&!row.state.videoDeletedAt};}
 function serviceBase(){
  const base=new URL(Deno.env.get("MV_PRIVATE_BROWSER_URL")??"");
  if(base.protocol!=="https:"||base.pathname!=="/"||base.search||base.hash||base.username||base.password)throw new Failure("flow_not_configured");
@@ -177,11 +177,18 @@ async function runOne(){
      const images=await Promise.all(j.referenceIds!.map(async path=>{const image=await readImage(path,j.userId);return {mime:image.mime,data:base64(image.bytes)};}));
      try{
        const staged=await flow(j,"/session/stage","POST",{prompt:j.prompt,images,imageRightsConfirmed:true,configureAndGenerate:true},120_000);
-       if(staged.generationNotDispatched===true&&staged.generationStarted===false)
+       if(staged.generationNotDispatched===true&&staged.generationStarted===false){
+         console.info("auto_product_stage", "before_dispatch_inputs_unverified");
          return {beforeDispatchFailure:"stage_pre_dispatch_generation_inputs_unverified"};
-       return staged.generationStarted===true&&staged.imagesSubmitted===images.length&&staged.referencesIncluded===true?"started":"unknown";
+       }
+       const dispatched=staged.generationStarted===true&&staged.imagesSubmitted===images.length&&staged.referencesIncluded===true;
+       console.info("auto_product_stage",dispatched?"click_dispatched":"dispatch_unconfirmed");
+       return dispatched?"started":"unknown";
      }catch(e){
-       if(e instanceof Failure&&e.code.startsWith("stage_pre_dispatch_"))return {beforeDispatchFailure:e.code};
+       if(e instanceof Failure&&e.code.startsWith("stage_pre_dispatch_")){
+         console.info("auto_product_stage",e.code);return {beforeDispatchFailure:e.code};
+       }
+       console.info("auto_product_stage",e instanceof Failure?e.code:"dispatch_response_unavailable");
        return "unknown";
      }
    },
@@ -189,7 +196,7 @@ async function runOne(){
      const result=await flow(j,"/session/video/generated-ready","GET",undefined,30_000).catch(()=>null);
      const reason=typeof result?.reason==="string"&&/^[a-z_]{1,64}$/.test(result.reason)?result.reason:"flow_observation_unavailable";
      console.info("auto_product_observation",reason);
-     return result?.ready===true?"ready":result?.failed===true?"failed":result?"pending":"unknown";
+     return result?.ready===true?"ready":result?.failed===true?{state:"failed",reason}:result?{state:"pending",reason}:"unknown";
    },
    download:async j=>{
      const result=await flow(j,"/session/automatic/download","POST",{},60_000);
@@ -362,4 +369,5 @@ Deno.serve(async request=>{
    return reply({error:"invalid_action"},400);
  }catch(e){return reply({error:e instanceof Failure?e.code:"automatic_unavailable"},e instanceof Failure?e.status:503);}
 });
+
 

@@ -672,7 +672,7 @@ async def stop_browser():
             active_chrome_profile = None
     generation_watch.update({"active": False, "ready": False, "failed": False,
                              "baseline": [], "projectUrl": "", "newFirstObserved": False,
-                             "creditBaseline": (), "failureReason": None})
+                             "creditBaseline": (), "creditStatus": None, "failureReason": None})
 
 @app.get("/health")
 async def health(request: Request):
@@ -1197,7 +1197,10 @@ async def generated_video_ready(request: Request):
                 baseline = set(generation_watch["baseline"])
                 novel = set(current) - baseline
                 if not novel:
-                    return {"ready": False, "reason": "still_processing" if current else "gallery_not_visible"}
+                    # An unchanged gallery does NOT prove generation was accepted.
+                    # Preserve the last known credit / dispatch state for the worker.
+                    credit_status = generation_watch.get("creditStatus")
+                    return {"ready": False, "reason": credit_status or ("still_processing" if current else "gallery_not_visible")}
                 if len(novel) != 1:
                     return {"ready": False, "reason": "gallery_candidate_ambiguous"}
                 new_fingerprint = next(iter(novel))
@@ -3063,6 +3066,7 @@ async def stage_flow_locked(data, prompt, images):
                         "newFirstObserved": False, "failed": False,
                         "networkFailures": 0, "lastNetworkCategory": None,
                         "cacheCleared": False, "failureReason": None, "creditBaseline": credit_baseline,
+                        "creditStatus": "generation_dispatch_unconfirmed",
                     })
                 try:
                     generation_clicked = await click_flow_generate(page, prompt_control, uploaded, mark_dispatch)
@@ -3077,6 +3081,7 @@ async def stage_flow_locked(data, prompt, images):
                             "settingsApplied": settings_applied, "generationStarted": False,
                             "generationUncertain": True}
                 if generation_clicked:
+                    generation_watch["creditStatus"] = "generation_click_dispatched"
                     if await flow_retry_message_visible(page):
                         await abort_failed_generation(page, "after_generate_click")
                     print("mv_generation_watch " + __import__("json").dumps({
@@ -3117,18 +3122,21 @@ async def stage_flow_locked(data, prompt, images):
 
 
 async def recover_credit_options(data, prompt, images):
-    """One in-memory task per authorized attempt. Only rotate on an explicit
-    pre-approval rejection with fewer than 10 credits. Never replay an
-    ambiguous click or a generation already accepted by Google Flow.
+    """One in-memory task per authorized attempt. Rotate only on an explicit
+    pre-approval rejection; never replay an ambiguous payment or generation.
     """
     from flow_credit_policy import inspect, next_account
     tried = {read_flow_accounts()["selected"]}
     economy_sent = False
+    approval_sent = False
     deadline = time.monotonic() + 300
     account_deadline = time.monotonic() + 120
+    last_probe = None
+    scan_errors = 0
+    saw_credit_prompt = False
     def fail(reason, event):
         generation_watch.update({"active": False, "ready": False, "failed": True,
-                                 "failureReason": reason})
+                                 "failureReason": reason, "creditStatus": reason})
         record_event(event)
     try:
         while time.monotonic() < min(deadline, account_deadline):
@@ -3136,28 +3144,60 @@ async def recover_credit_options(data, prompt, images):
                 if not generation_watch.get("active") or generation_watch.get("ready") or not chrome_running():
                     return
                 action = "wait"
-                async with async_playwright() as pw:
-                    browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=8000)
-                    try:
-                        pages = [p for ctx in browser.contexts for p in ctx.pages
-                                 if not p.is_closed() and p.url.startswith(generation_watch["projectUrl"])]
-                        if len(pages) != 1:
-                            return
-                        page = pages[0]
-                        action, control = await inspect(page, economy_sent, baseline=generation_watch.get("creditBaseline", ()))
-                        if action in ("economy", "approve"):
-                            await control.click(trial=True, timeout=2500)
-                            # Record intent BEFORE click; a timeout never causes another click.
-                            if action == "economy":
-                                economy_sent = True
-                                record_event("flow_credit_economy_selected")
-                            else:
-                                record_event("flow_credit_approved")
-                            await control.click(timeout=4000)
-                            if action == "approve":
-                                return
-                    finally:
-                        await browser.close()
+                probe = {}
+                # Recovery of a read-only CDP inspection is safe; payment clicks
+                # are not retried if dispatch becomes uncertain.
+                try:
+                    async with async_playwright() as pw:
+                        browser = await pw.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=8000)
+                        try:
+                            pages = [p for ctx in browser.contexts for p in ctx.pages
+                                     if not p.is_closed() and p.url.startswith(generation_watch["projectUrl"])]
+                            if len(pages) != 1:
+                                raise RuntimeError("credit_project_not_visible")
+                            page = pages[0]
+                            action, control = await inspect(page, economy_sent, approval_sent,
+                                baseline=generation_watch.get("creditBaseline", ()), diagnostic=probe)
+                            scan_errors = 0
+                            if probe != last_probe:
+                                print("mv_credit_probe " + __import__("json").dumps(probe), flush=True)
+                                last_probe = probe.copy()
+                            if probe.get("freshCreditMessages") and (probe.get("recognizedQuotes") or probe.get("approvalControls") or probe.get("economyControls")):
+                                saw_credit_prompt = True
+                                generation_watch["creditStatus"] = "credit_approval_pending"
+                            if action in ("economy", "approve"):
+                                await control.click(trial=True, timeout=2500)
+                                # Set intent BEFORE dispatch. Never click the same
+                                # option twice after a timeout or disconnect.
+                                if action == "economy":
+                                    economy_sent = True
+                                    generation_watch["creditStatus"] = "credit_economy_dispatch_unconfirmed"
+                                    record_event("flow_credit_economy_selected")
+                                else:
+                                    approval_sent = True
+                                    generation_watch["creditStatus"] = "credit_approval_dispatch_unconfirmed"
+                                    record_event("flow_credit_approved")
+                                await control.click(timeout=4000)
+                                if action == "approve":
+                                    generation_watch["creditStatus"] = "credit_approval_dispatched"
+                                    return
+                                generation_watch["creditStatus"] = "credit_economy_selected"
+                        finally:
+                            await browser.close()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    if approval_sent or generation_watch.get("creditStatus") == "credit_economy_dispatch_unconfirmed":
+                        # The click may have reached Flow. Only monitor; do not replay.
+                        record_event("flow_credit_recovery_failed")
+                        return
+                    scan_errors += 1
+                    print("mv_credit_probe_error " + __import__("json").dumps({"attempt": scan_errors, "errorType": type(exc).__name__}), flush=True)
+                    if scan_errors >= 3:
+                        generation_watch["creditStatus"] = "credit_inspection_unavailable"
+                        record_event("flow_credit_recovery_failed")
+                        return
+                    action = "wait"
                 if action == "rotate" and not economy_sent:
                     config = read_flow_accounts()
                     chosen = next_account(config, tried)
@@ -3173,26 +3213,31 @@ async def recover_credit_options(data, prompt, images):
                         await persist()
                     record_event("flow_credit_account_rotated")
                     await start_browser_locked(False)
-                    # The previous request was explicitly rejected before approval.
-                    # Preserve exactly the authorized prompt and references.
+                    # Explicit rejection before approval; preserve authorized prompt/references.
                     result = await stage_flow_locked(data, prompt, images)
-                    if not result.get("generationStarted"):
+                    if not result.get("generationStarted") and not result.get("generationUncertain"):
                         fail("flow_credit_recovery_failed", "flow_credit_recovery_failed")
                         return
                     economy_sent = False
+                    approval_sent = False
+                    scan_errors = 0
+                    last_probe = None
+                    saw_credit_prompt = False
                     account_deadline = time.monotonic() + 120
             await asyncio.sleep(2)
-        # Do not close or retry an uncertain request. The existing monitor can
-        # still reconcile a completed generation; never approve a higher cost.
+        # The absence of a new video is not proof of processing. Keep watching
+        # in case Flow already accepted the generation, but expose the uncertainty.
+        if generation_watch.get("active"):
+            generation_watch["creditStatus"] = "credit_approval_unverified" if saw_credit_prompt or economy_sent else "generation_acceptance_unverified"
         record_event("flow_credit_approval_unverified")
     except asyncio.CancelledError:
         raise
     except Exception:
-        # A possibly dispatched click must not be replayed. Keep the normal
-        # video monitor alive if the attempt could have reached the generator.
         record_event("flow_credit_recovery_failed")
         if not generation_watch.get("active"):
             fail("flow_credit_recovery_failed", "flow_credit_recovery_failed")
+        else:
+            generation_watch["creditStatus"] = "credit_recovery_unverified"
 
 
 

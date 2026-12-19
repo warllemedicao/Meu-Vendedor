@@ -14,11 +14,11 @@ export type Job = {
   id: string; userId: string; phase: Phase; version: number;
   candidate?: Candidate; affiliateUrl?: string; prompt?: string;
   referenceIds?: string[]; outputId?: string; failure?: string;
-  nextRunAt: number; generationRequestedAt?: number; recoveryPending?: boolean; finalizeRetries?: number; preflightAttempts?: number;
+  nextRunAt: number; generationRequestedAt?: number; recoveryPending?: boolean; finalizeRetries?: number; preflightAttempts?: number; observation?: string;
 };
 export type Selection = { candidate: Candidate; referenceIds: string[] } | { continue: true } | null;
 export type Generation = "started" | "unknown" | "rejected" | { beforeDispatchFailure: string };
-export type Observation = "pending" | "ready" | "failed" | "unknown";
+export type Observation = "pending" | "ready" | "failed" | "unknown" | { state: "pending" | "failed"; reason: string };
 export interface Store {
   // Compare version AND exclusive lease, updating durable state atomically.
   save(previous: Job, change: Partial<Job>): Promise<Job>;
@@ -115,10 +115,16 @@ export async function advance(job: Job, store: Store, service: Services, now = D
     case "monitoring": {
       if (job.generationRequestedAt === undefined) return uncertain("generation_reconciliation_expired");
       const state = await service.observe(job);
-      if (state === "failed") return uncertain("flow_generation_failed");
-      if (state === "ready") return save({ phase: "downloading" });
-      if (now - job.generationRequestedAt > MAX_MONITOR_MS) return uncertain("generation_reconciliation_expired");
-      return save({ phase: "monitoring", nextRunAt: now + 15_000 });
+      const observation = typeof state === "object" ? state.reason : undefined;
+      if (state === "failed" || typeof state === "object" && state.state === "failed")
+        return save({ phase: "needs_review", failure: observation || "flow_generation_failed", observation });
+      if (state === "ready") return save({ phase: "downloading", observation: "editor_confirmed" });
+      if (now - job.generationRequestedAt > MAX_MONITOR_MS) {
+        const failure = observation && ["credit_approval_pending", "credit_approval_unverified", "credit_inspection_unavailable", "credit_recovery_unverified", "credit_economy_dispatch_unconfirmed", "credit_approval_dispatch_unconfirmed", "generation_acceptance_unverified", "generation_dispatch_unconfirmed", "generation_not_registered"].includes(observation)
+          ? observation : "generation_reconciliation_expired";
+        return save({ phase: "needs_review", failure, observation });
+      }
+      return save({ phase: "monitoring", observation, nextRunAt: now + 15_000 });
     }
     case "downloading": {
       const outputId = await service.download(job);
@@ -133,4 +139,5 @@ export async function advance(job: Job, store: Store, service: Services, now = D
   }
   return job;
 }
+
 
