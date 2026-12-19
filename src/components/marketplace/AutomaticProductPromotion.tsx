@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 
-type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;createdAt:string;videoReady:boolean;canDeleteProcess?:boolean;scheduled?:boolean;sequence?:number|null};
+type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;observation?:string;createdAt:string;videoReady:boolean;canDeleteProcess?:boolean;scheduled?:boolean;sequence?:number|null};
 type Rule={day:number;time:string;count:number};
 type Schedule={enabled:boolean;rules:Rule[]};
 type Batch={date:string;target:number;status:string;completed:number};
@@ -30,6 +30,38 @@ const phaseDetails:Record<string,string>={
  downloading:"Aguardando a transferência do vídeo já gerado.",
  finalizing:"Aguardando gravação e confirmação do arquivo.",
 };
+const observationDetails:Record<string,string>={
+ credit_recovery_in_progress:"Verificando a opção de 10 créditos e o saldo da conta.",
+ credit_approval_pending:"Validando a aprovação de 10 créditos antes de gerar.",
+ credit_economy_selected:"Opção econômica selecionada; aguardando a confirmação do Flow.",
+ credit_economy_dispatch_unconfirmed:"A seleção de 10 créditos ainda não foi confirmada. Não será repetida automaticamente.",
+ credit_approval_dispatch_unconfirmed:"O comando de aprovação foi tentado; o retorno do Flow ainda não foi confirmado.",
+ credit_approval_dispatched:"Aprovação enviada; aguardando o vídeo confirmado pelo Flow.",
+ credit_approval_unverified:"A aprovação dos créditos não foi confirmada. Verificando se há vídeo, sem repetir o comando.",
+ credit_inspection_unavailable:"Não foi possível inspecionar os créditos; verificando o resultado sem repetir a geração.",
+ credit_recovery_unverified:"Não foi possível confirmar a recuperação de créditos; aguardando o resultado.",
+ generation_acceptance_unverified:"O Flow não confirmou que começou a gerar. Verificando o resultado sem repetir o comando.",
+ generation_dispatch_unconfirmed:"O comando de geração foi tentado, mas não confirmado.",
+ generation_click_dispatched:"Comando de geração enviado; aguardando confirmação do Flow.",
+ generation_not_registered:"Nenhuma geração foi registrada pelo navegador. Reconciliando a tentativa.",
+ gallery_not_visible:"A galeria do projeto ainda não está visível.",
+ preview_not_openable:"Nova mídia detectada; aguardando o editor do vídeo.",
+};
+const failureDetails:Record<string,string>={
+ no_eligible_product:"Nenhum produto elegível encontrado.",
+ flow_credits_exhausted:"Nenhuma conta disponível possui créditos suficientes para a opção econômica.",
+ flow_try_again:"O Flow informou erro na geração.",
+ generation_reconciliation_expired:"O Flow não confirmou um vídeo dentro do prazo. Nenhum novo comando foi enviado automaticamente.",
+ credit_approval_pending:"A aprovação de 10 créditos não foi confirmada dentro do prazo.",
+ credit_approval_unverified:"O Flow não confirmou a aprovação de 10 créditos nem um vídeo pronto.",
+ credit_economy_dispatch_unconfirmed:"Não foi possível confirmar a seleção da opção de 10 créditos.",
+ credit_approval_dispatch_unconfirmed:"Não foi possível confirmar a aprovação dos créditos.",
+ credit_inspection_unavailable:"O navegador não conseguiu inspecionar a aprovação dos créditos.",
+ credit_recovery_unverified:"O robô não conseguiu confirmar a recuperação dos créditos.",
+ generation_acceptance_unverified:"O Flow não confirmou que recebeu e iniciou a geração.",
+ generation_dispatch_unconfirmed:"O robô não conseguiu confirmar o envio do comando de geração.",
+ generation_not_registered:"O navegador não registrou uma geração e nenhum vídeo foi confirmado.",
+};
 function JobProgress({job,stale,lastChecked}:{job:Job;stale:boolean;lastChecked:number|null}){
  const step=stepByPhase[job.phase]??0;
  return <div className="mt-3 flex items-start gap-4">
@@ -49,7 +81,7 @@ function JobProgress({job,stale,lastChecked}:{job:Job;stale:boolean;lastChecked:
    </div>
    <div className="min-w-0 flex-1 space-y-2" role="status" aria-live="polite">
      <div className="text-sm font-semibold">{stale?"Última etapa conhecida: ":"Etapa registrada: "}{labels[job.phase]??job.phase}</div>
-     <p className="text-xs text-muted">{stale?"Não foi possível atualizar o estado. A tarefa pode continuar no servidor.":phaseDetails[job.phase]??"Aguardando confirmação do servidor."}</p>
+     <p className="text-xs text-muted">{stale?"Não foi possível atualizar o estado. A tarefa pode continuar no servidor.":(job.phase==="monitoring"&&job.observation?observationDetails[job.observation]:undefined)??phaseDetails[job.phase]??"Aguardando confirmação do servidor."}</p>
      <div className="grid grid-cols-3 gap-1 sm:grid-cols-6" aria-label="Etapas confirmadas">
        {steps.map((label,index)=><div key={label} aria-current={index===step?"step":undefined} className={`rounded-md border px-1 py-1.5 text-center text-[10px] leading-tight ${index<step?"border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400":index===step?"border-primary bg-primary/10 font-semibold text-primary":"border-border text-muted"}`}>
          <span className="block tabular-nums">{index<step?"✓":index+1}</span>{label}
@@ -242,7 +274,7 @@ export function AutomaticProductPromotion(){
        <div className="flex flex-wrap justify-between gap-2"><strong>{job.title??"Produto aleatório"}{job.scheduled&&<span className="ml-2 text-xs font-normal text-muted">Programado{job.sequence?` #${job.sequence}`:""}</span>}</strong>{!active(job)&&<span>{labels[job.phase]??job.phase}</span>}</div>
        {active(job)&&<JobProgress job={job} stale={statusStale} lastChecked={lastChecked}/>}
        {job.phase==="needs_review"&&<p className="text-xs mt-1 text-muted">A geração não será repetida automaticamente. Encerrar libera o navegador sem solicitar outro vídeo.</p>}
-       {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{job.failure==="no_eligible_product"?"Nenhum produto elegível encontrado.":"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
+       {job.phase==="failed"&&<p className="text-xs mt-1 text-muted">{failureDetails[job.failure??""]??"Confira a conexão Shopee, as referências ou o status do Flow."}</p>}
        <div className="mt-2 flex flex-wrap items-center gap-2">
          {job.affiliateUrl&&<a className={button} href={job.affiliateUrl} target="_blank" rel="noopener noreferrer">Link de afiliado</a>}
          {job.videoReady&&<button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button>}
@@ -254,3 +286,4 @@ export function AutomaticProductPromotion(){
    </div>
  </section>;
 }
+

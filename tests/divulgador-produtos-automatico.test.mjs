@@ -111,3 +111,18 @@ test('rejeição comprovadamente anterior ao clique não espera a geração nem 
  assert.equal(h.current().phase,'needs_review');
  assert.match(h.current().failure,/stage_pre_dispatch/);
 });
+
+
+test('aprovação de créditos não confirmada permanece identificada e nunca repete Gerar',async()=>{
+ const h=harness({observe:async()=>({state:'pending',reason:'credit_approval_unverified'})});
+ for(let i=0;i<5;i++)await h.step();
+ assert.equal((await h.step(91000)).observation,'credit_approval_unverified');
+ assert.equal((await h.step(850000)).failure,'credit_approval_unverified');
+ assert.deepEqual(h.calls,['generate']);
+});
+test('falha explícita do Flow preserva motivo em vez de informar falha genérica',async()=>{
+ const h=harness({observe:async()=>({state:'failed',reason:'flow_credits_exhausted'})});
+ for(let i=0;i<5;i++)await h.step();
+ assert.equal((await h.step(91000)).failure,'flow_credits_exhausted');
+ assert.deepEqual(h.calls,['generate']);
+});
