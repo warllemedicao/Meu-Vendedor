@@ -140,6 +140,7 @@ test("marketplace isolates the review session and uses only approved Shopee oper
   const foreignProductId = "22222222-0000-4000-8000-333333333333";
   const budget = [];
   const providerCalls = [];
+  const catalogCursors = [];
   let handler;
   let savedProduct;
   let routed;
@@ -225,9 +226,23 @@ test("marketplace isolates the review session and uses only approved Shopee oper
       if (cardQuery) {
         rows = [["1", "2", JSON.stringify({ photos: [{ url: "https://example.test/a" }, { url: "https://example.test/b" }] })]];
       } else {
-        assert.equal(args[0], '["100631"]');
-        assert.equal(args.at(-1), "0");
-        rows = args[5] === "13" ? [] : Array.from({ length: 13 }, (_, i) => ["1", String(i + 2)]);
+        // The indexed keyword+category query binds the source scope first,
+        // followed by the keyset cursor, scoped FTS expression, category,
+        // limit and offset. The previous category-first fixture mistook the
+        // current page limit (13) for a cursor and returned an empty page.
+        assert.match(stmt.sql, /catalog_search CROSS JOIN catalog_active/);
+        assert.match(stmt.sql, /m\.connection_id=\? AND \(m\.shop_id,m\.item_id\)>\(\?,\?\)/);
+        assert.match(stmt.sql, /c\.connection_id=m\.connection_id/);
+        assert.equal(args.length, 7);
+        const [scope, shop, item, match, categories, limit, offset] = args;
+        assert.equal(scope, sourceConnection);
+        assert.equal(match, `scope : "${sourceConnection.replaceAll("-", "")}" AND terms : ("ração"*)`);
+        assert.equal(categories, '["100631"]');
+        assert.equal(limit, "13");
+        assert.equal(offset, "0");
+        assert.deepEqual([shop, item], catalogCursors.length === 0 ? ["", ""] : ["1", "13"]);
+        catalogCursors.push([shop, item]);
+        rows = item === "13" ? [] : Array.from({ length: 13 }, (_, i) => ["1", String(i + 2)]);
       }
       return Response.json({ results: [{ type: "ok", response: { result: {
         cols: (cardQuery ? ["shop_id", "item_id", "content"] : ["shop_id", "item_id"]).map(name => ({ name })),
@@ -291,6 +306,7 @@ test("marketplace isolates the review session and uses only approved Shopee oper
     });
     assert.equal(later.status, 200);
     assert.equal((await later.json()).hasNextPage, false);
+    assert.deepEqual(catalogCursors, [["", ""], ["1", "13"]]);
     assert.equal(products[0].id, "1:2");
     assert.equal(products[0].content.images, 2);
     assert.equal((await call("generate_link", { productId: foreignProductId })).status, 404);
