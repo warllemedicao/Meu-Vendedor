@@ -31,7 +31,8 @@ async function flow(job:Job,path:string,method:"GET"|"POST"="POST",payload?:unkn
  if(secret.length<32)throw new Failure("flow_not_configured");
  const res=await fetch(new URL(path,serviceBase()),{method,headers:{"authorization":"Bearer "+secret,"x-mv-auto-job":job.id,"content-type":"application/json"},...(method==="POST"?{body:JSON.stringify(payload??{})}:{}),redirect:"error",signal:AbortSignal.timeout(timeout)});
  if(!res.ok){
-   const detail=(await res.json().catch(()=>null))?.detail;
+   const upstream=await res.json().catch(()=>null) as {detail?:{beforeDispatch?:unknown;code?:unknown}}|null;
+   const detail=upstream?.detail;
    // Only a structured, explicitly pre-dispatch rejection from the trusted
    // stage endpoint proves that no Generate click was attempted.
    if(path==="/session/stage"&&res.status===409&&detail?.beforeDispatch===true&&
