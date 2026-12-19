@@ -112,6 +112,10 @@ def classify_flow_notice(candidates):
         if len(message) < 12:
             continue
         plain = _normalized(message)
+        from flow_credit_policy import confirmation_timed_out
+        if confirmation_timed_out(message):
+            return {"kind": "flow_error", "text": message,
+                    "fresh": item.get("fresh") is True, "terminal": item.get("fresh") is True}
         credits = (
             re.search(r"\b0\s+creditos?\s+restantes\b", plain)
             or re.search(r"\b(?:sem|nenhum|zero)\s+creditos?\b", plain)
@@ -152,3 +156,4 @@ async def read_flow_notice(page):
         except Exception:
             continue
     return classify_flow_notice(findings)
+
