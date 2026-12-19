@@ -1387,7 +1387,16 @@ async def inspect(request: Request):
                     try:
                         items = await frame.locator('button,a[href],[role="button"],[role="menuitem"],[role="tab"],[role="textbox"],textarea,[contenteditable="true"],input[type="file"],[role="combobox"]').evaluate_all(r"""elements => {
                           const known = /^(novo projeto|new project|criar projeto|create project|projetos|projects|meus projetos|my projects|todos os projetos|all projects|criar v[ií]deo|create (?:a )?video|gerar v[ií]deo|generate (?:a )?video|a[cç][oõ]es r[aá]pidas|quick actions|o que você quer criar[?]?|what do you want to create[?]?|adicionar imagens|add images|adicionar elementos|add elements|fazer upload|upload|configurações|settings|gerar|generate|criar|create|vídeo|video|imagem|image|plus|add|add_2|arrow_forward|send|tune|attach_file|image_add|add_photo_alternate|9:16|16:9)$/i;
-                          const safe = s => {s=(s||'').trim().replace(/\s+/g,' ');return known.test(s)?s:'';};
+                          // Material icon ligatures can be part of an accessible name. Strip only
+                          // explicitly known navigation icons, never return arbitrary page text.
+                          const navIcon = /^(?:\+|add|add_2|add_circle|folder|folder_open|folder_special|inventory_2|workspaces|video_library|dashboard|grid_view|collections)\s+/i;
+                          const knownNavigation = /^(?:(?:novo|criar|criar novo|adicionar) projeto|new project|create (?:a |new |a new )?project|projetos|projects|meus projetos|my projects|todos os projetos|all projects)$/i;
+                          const safe = s => {
+                            s=(s||'').trim().replace(/\s+/g,' ');
+                            if(known.test(s))return s;
+                            const clean=s.replace(navIcon,'');
+                            return knownNavigation.test(clean)?clean:'';
+                          };
                           const navKind=el=>{
                             const link=el.closest('a[href]');
                             if(!link)return '';
@@ -1460,16 +1469,21 @@ async def inspect(request: Request):
 
 # Per-process semantic locator cache. Never persist page text or coordinates.
 # Revalidate on every use; discard stale locators and rescan when UI changes.
+# Keep patterns anchored: a project named “New project tutorial” must never
+# be mistaken for the actual creation control. Icon ligatures are part of
+# accessible names on the redesigned home page.
+PROJECT_CREATE_NAME = r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:(?:novo|criar|criar novo|adicionar) projeto|new project|create (?:a |new |a new )?project)\s*$"
+PROJECT_LIST_NAME = r"^\s*(?:(?:folder|folder_open|folder_special|inventory_2|workspaces|video_library|dashboard|grid_view|collections)\s+)?(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"
 FLOW_LOCATORS = {
     "new_project": [
-        ("role", "button", r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:novo projeto|new project|criar projeto|create project)\s*$"),
-        ("role", "link", r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:novo projeto|new project|criar projeto|create project)\s*$"),
+        ("role", "button", PROJECT_CREATE_NAME),
+        ("role", "link", PROJECT_CREATE_NAME),
     ],
     "projects_tab": [
-        ("role", "tab", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
-        ("role", "link", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
-        ("role", "button", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
-        ("role", "menuitem", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
+        ("role", "tab", PROJECT_LIST_NAME),
+        ("role", "link", PROJECT_LIST_NAME),
+        ("role", "button", PROJECT_LIST_NAME),
+        ("role", "menuitem", PROJECT_LIST_NAME),
     ],
     "navigation_menu": [
         ("role", "button", r"^\s*(?:open navigation menu|show navigation|abrir menu de navegação|menu de navegação|navigation menu)\s*$"),
@@ -1506,6 +1520,18 @@ async def resolve_flow_control(page, purpose):
                     # File inputs are commonly hidden; Playwright can still set files.
                     if purpose != "upload" or kind != "css":
                         if not await item.is_visible() or not await item.is_enabled():
+                            continue
+                    if purpose in ("new_project", "projects_tab"):
+                        # A gallery entry can be titled exactly like a command.
+                        # A link to a concrete project is not navigation or creation.
+                        existing_project = await item.evaluate(r"""el => {
+                          const link=el.closest('a[href]');
+                          if(!link)return false;
+                          const url=new URL(link.getAttribute('href'),document.baseURI);
+                          return url.origin === 'https://flow.google.com' &&
+                            /^\/project\/(?!new(?:\/|$)|create(?:\/|$))[^/]+/.test(url.pathname);
+                        }""")
+                        if existing_project:
                             continue
                     if purpose == "prompt":
                         label = await item.evaluate("""el => [el.getAttribute('aria-label'), el.getAttribute('data-placeholder'), el.getAttribute('placeholder')].filter(Boolean).join(' ')""")
