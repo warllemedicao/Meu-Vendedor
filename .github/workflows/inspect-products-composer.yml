@@ -1,42 +1,40 @@
-name: Inspect current Products Flow composer (read-only)
+name: Restore exact manual Flow composer sidebar without generating
 on:
   push:
     branches: ['diagnostic/products-flow-composer-20261219']
 permissions:
   contents: read
 jobs:
-  inspect:
+  restore-panel:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
     environment: production
+    timeout-minutes: 3
     steps:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
       - run: python -m pip install modal
-      - name: Inspect manual composer without clicks or writes
+      - name: Click only the observed sidebar visibility control
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           python - <<'PY'
           import json,os,subprocess
-          if not os.environ.get("MODAL_TOKEN_ID") or not os.environ.get("MODAL_TOKEN_SECRET"):
-              raise SystemExit("Modal credential unavailable")
+          if not os.environ.get("MODAL_TOKEN_ID") or not os.environ.get("MODAL_TOKEN_SECRET"):raise SystemExit("Modal credential unavailable")
           listed=subprocess.run(["modal","container","list","--json"],capture_output=True,text=True,timeout=20)
-          if listed.returncode: raise SystemExit("Container list unavailable")
+          if listed.returncode:raise SystemExit("Container list unavailable")
           rows=json.loads(listed.stdout)
           matched=[row for row in rows if row.get("app_name")=="meu-vendedor-private-browser"]
           if len(matched)!=1:
-              print("Product browser container count:",len(matched)); raise SystemExit(0)
+              print("Container count:",len(matched));raise SystemExit(0)
           cid=matched[0].get("container_id") or matched[0].get("id")
-          if not cid: raise SystemExit("Missing container identifier")
-          probe="import asyncio,json,re\nfrom pathlib import Path\nfrom playwright.async_api import async_playwright\ndef report(**data): print(\"MV_COMPOSER \"+json.dumps(data,ensure_ascii=False),flush=True)\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if marker.is_file() and marker.read_text().strip():\n        report(status=\"automatic_job_reserved\")\n        return\n    async with async_playwright() as pw:\n        try: browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=6000)\n        except Exception as e:\n            report(status=\"cdp_unavailable\",error=type(e).__name__);return\n        try:\n            result=[]\n            for ctx in browser.contexts:\n                for page in ctx.pages[:8]:\n                    if page.is_closed():continue\n                    url=page.url\n                    kind=\"editor\" if url.startswith(\"https://flow.google.com/project/\") and \"/edit/\" in url else \"project\" if url.startswith(\"https://flow.google.com/project/\") else \"home\" if url.startswith(\"https://flow.google.com/\") else \"login\" if url.startswith(\"https://accounts.google.com/\") else \"other\"\n                    entry={\"pageKind\":kind,\"frames\":[]}\n                    if kind in (\"editor\",\"project\",\"home\"):\n                        for frame in page.frames[:8]:\n                            try:\n                                x=await frame.evaluate(r\"\"\"() => {\n                                  const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth&&s.visibility!=='hidden'&&s.display!=='none'};\n                                  const safe=s=>String(s||'').replace(/[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}|https?:\\/\\/\\S+/g,'[redacted]').slice(0,100);\n                                  const t=e=>(e.innerText||'').trim();\n                                  const attrs=e=>Object.fromEntries(['role','aria-label','placeholder','data-placeholder','data-testid','title','contenteditable','aria-disabled','aria-expanded','aria-hidden'].map(a=>[a,safe(e.getAttribute(a))]).filter(([k,v])=>v));\n                                  const elem=e=>{const r=e.getBoundingClientRect();const chain=[];let p=e;for(let i=0;i<7&&p;i++,p=p.parentElement)chain.push(p.tagName.toLowerCase());return {tag:e.tagName.toLowerCase(),attrs:attrs(e),visible:V(e),editable:!!e.isContentEditable||e.tagName==='TEXTAREA',rect:[r.x,r.y,r.width,r.height].map(Math.round),chain}};\n                                  const fields=[...document.querySelectorAll('[contenteditable],textarea,[role=textbox],input:not([type=hidden]),[data-placeholder],flow-prompt-box,flow-agent-panel')].filter(e=>!['password','email'].includes(e.getAttribute('type'))).slice(0,30).map(elem);\n                                  const buttons=[...document.querySelectorAll('button,[role=button],a,[role=tab]')].filter(e=>V(e)&&/agent|agente|chat|convers|sess[aã]o|session|right.panel|side.panel|painel|abrir|open|fechar|close|criar|create|new project|novo projeto|prompt|text.box/i.test([e.getAttribute('aria-label'),e.getAttribute('title'),e.getAttribute('data-tooltip'),t(e).slice(0,80)].join(' '))&&!/conta do google|google account|email|@/i.test([e.getAttribute('aria-label'),t(e)].join(' '))).slice(0,35).map(e=>({...elem(e),text:safe(t(e)),tooltip:safe(e.getAttribute('data-tooltip'))}));\n                                  const tags=[...new Set([...document.querySelectorAll('*')].filter(e=>e.tagName.startsWith('FLOW-')&&/prompt|agent|panel|chat|composer|input|session/.test(e.tagName.toLowerCase())).map(e=>e.tagName.toLowerCase()))].slice(0,40);\n                                  return {fields,buttons,tags,viewport:[innerWidth,innerHeight]};\n                                }\"\"\")\n                                entry[\"frames\"].append(x)\n                            except Exception as e:entry[\"frames\"].append({\"error\":type(e).__name__})\n                    result.append(entry)\n            report(status=\"observed\",pages=result)\n        finally:await browser.close()\nasyncio.run(main())"
-          result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-u","-c",probe],capture_output=True,text=True,timeout=35)
+          probe="import asyncio,json\nfrom pathlib import Path\nfrom playwright.async_api import async_playwright\ndef report(**data): print(\"MV_PANEL \"+json.dumps(data,ensure_ascii=False),flush=True)\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if marker.is_file() and marker.read_text().strip():return report(state=\"automatic_job_reserved\")\n    async with async_playwright() as pw:\n        browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=6000)\n        try:\n            pages=[p for ctx in browser.contexts for p in ctx.pages if not p.is_closed() and p.url.startswith(\"https://flow.google.com/project/\") and \"/edit/\" not in p.url]\n            if len(pages)!=1:return report(state=\"project_not_unique\")\n            page=pages[0]\n            fields=page.locator('flow-creative-agent-prompt-box [role=\"textbox\"][aria-label=\"Descreva seu objetivo\"][contenteditable=\"true\"]')\n            toggle=page.locator('flow-creative-agent-prompt-box flow-agent-response-header button[aria-label=\"Usar o painel lateral\"]')\n            if await fields.count()!=1 or not await fields.is_visible() or not await fields.is_editable() or await toggle.count()!=1 or not await toggle.is_visible() or not await toggle.is_enabled():\n                return report(state=\"floating_composer_not_unique\")\n            h=await toggle.element_handle(timeout=1500)\n            if \"right_panel_open\" not in (await h.inner_text()):\n                return report(state=\"icon_not_verified\")\n            await h.click(trial=True,timeout=1800)\n            if marker.is_file() and marker.read_text().strip():return report(state=\"automatic_job_reserved\")\n            if not await h.is_visible() or not await h.is_enabled() or await h.get_attribute(\"aria-label\")!=\"Usar o painel lateral\":return report(state=\"toggle_changed\")\n            await h.click(timeout=2500)\n            await asyncio.sleep(1.5)\n            found=await page.evaluate(r\"\"\"() => {\n                const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&s.visibility!=='hidden'&&s.display!=='none'};\n                return [...document.querySelectorAll('flow-agent-panel [role=textbox],flow-agent-panel [contenteditable=true],flow-agent-panel textarea')].filter(V).map(e=>({tag:e.tagName.toLowerCase(),role:e.getAttribute('role'),label:e.getAttribute('aria-label'),placeholder:e.getAttribute('data-placeholder')||e.getAttribute('placeholder'),editable:e.isContentEditable||e.tagName==='TEXTAREA'}));\n            }\"\"\")\n            report(state=\"sidebar_open_command_sent\",fields=found)\n        finally:await browser.close()\nasyncio.run(main())"
+          result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-u","-c",probe],capture_output=True,text=True,timeout=25)
           for line in result.stdout.splitlines():
-              if "MV_COMPOSER " in line:
-                  try: print("MV_COMPOSER "+json.dumps(json.loads(line.split("MV_COMPOSER ",1)[1]),ensure_ascii=False))
-                  except ValueError: pass
-          if result.returncode: raise SystemExit("Inspection unavailable")
+              if "MV_PANEL " in line:
+                  try:print("MV_PANEL "+json.dumps(json.loads(line.split("MV_PANEL ",1)[1]),ensure_ascii=False))
+                  except ValueError:pass
+          if result.returncode:raise SystemExit("Panel recovery unavailable")
           
           PY
