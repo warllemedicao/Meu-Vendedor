@@ -369,6 +369,8 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "flow_project_opened", "flow_project_navigation_pending", "flow_project_list_opened",
     "flow_project_navigation_started", "flow_project_navigation_failed", "flow_project_composer_ready",
     "flow_navigation_menu_opened", "flow_generation_dispatch_uncertain",
+    "scroll_started", "scroll_completed", "new_project_found", "new_project_in_viewport",
+    "new_project_click_confirmed", "flow_composer_wait_started",
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
@@ -797,7 +799,14 @@ async def prepare_flow_project_locked():
             if "/edit/" in urlsplit(page.url).path:
                 project_url = page.url.split("/edit/", 1)[0]
                 await page.goto(project_url, wait_until="domcontentloaded", timeout=12000)
-            control, _ = await resolve_flow_control(page, "prompt")
+            record_event("flow_composer_wait_started")
+            composer_deadline = time.monotonic() + 15
+            control = None
+            while time.monotonic() < composer_deadline and not page.is_closed():
+                control, _ = await resolve_flow_control(page, "prompt")
+                if control is not None:
+                    break
+                await asyncio.sleep(0.5)
             if control is not None:
                 record_event("flow_project_composer_ready")
                 return {"ready": True, "stage": "flow_control_ready"}
@@ -1601,6 +1610,31 @@ async def resolve_project_navigation(page):
     return None, None
 
 
+async def scroll_flow_navigation(page, direction):
+    """Bounded viewport-relative search, including nested scroll containers."""
+    record_event("scroll_started")
+    try:
+        for frame in page.frames[:8]:
+            try:
+                await frame.locator("body").evaluate(r"""(body, direction) => {
+                  const root = document.scrollingElement;
+                  const containers = [root, ...body.querySelectorAll('*')].filter(el => {
+                    if (!el || el.scrollHeight <= el.clientHeight + 8) return false;
+                    if (el === root) return true;
+                    const r = el.getBoundingClientRect();
+                    return r.width > 100 && r.height > 100 && r.bottom > 0 &&
+                      r.top < innerHeight && /auto|scroll/.test(getComputedStyle(el).overflowY);
+                  }).slice(0, 12);
+                  for (const el of containers) {
+                    el.scrollTop += direction * Math.max(100, Math.floor(el.clientHeight * 0.75));
+                  }
+                }""", direction, timeout=1000)
+            except Exception:
+                continue
+    finally:
+        record_event("scroll_completed")
+
+
 async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=25):
     """Open a real project editor via discovered navigation, without generating."""
     deadline = time.monotonic() + locate_seconds
@@ -1610,6 +1644,7 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
     tutorial_dismissed = False
     creation_clicked = False
     navigation_menu_clicked = False
+    scroll_attempts = 0
     while time.monotonic() < min(deadline, hard_deadline):
         pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
         project = next((p for p in pages if is_flow_project_editor(p)), None)
@@ -1659,13 +1694,23 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
             if candidate is None:
                 candidate, kind = await resolve_project_navigation(home)
             if candidate is not None and (kind == "create_project" or not list_opened):
-                await candidate.click(trial=True, timeout=3000)
                 if kind == "create_project":
+                    record_event("new_project_found")
+                try:
+                    await candidate.scroll_into_view_if_needed(timeout=2500)
+                    await candidate.click(trial=True, timeout=3000)
+                except Exception:
+                    await asyncio.sleep(0.4)
+                    continue
+                if kind == "create_project":
+                    record_event("new_project_in_viewport")
                     creation_clicked = True
                     await show_red_click(home, candidate, "click_new_project")
                 else:
                     list_opened = True
                 await candidate.click(timeout=4000)
+                if kind == "create_project":
+                    record_event("new_project_click_confirmed")
                 if kind == "project_list":
                     record_event("flow_project_list_opened")
                 # Wait for SPA navigation or another tab, without repeat clicks.
@@ -1678,6 +1723,10 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
                     await menu.click(timeout=3000)
                     record_event("flow_navigation_menu_opened")
                     deadline = time.monotonic() + locate_seconds
+                    continue
+            if candidate is None and scroll_attempts < 8:
+                await scroll_flow_navigation(home, 1 if scroll_attempts < 4 else -1)
+                scroll_attempts += 1
         await asyncio.sleep(0.4)
     if not creation_clicked:
         print("mv_flow_editor_navigation_unresolved", flush=True)
