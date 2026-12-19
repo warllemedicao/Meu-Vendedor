@@ -106,3 +106,97 @@ class ProjectNavigationDOMTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await robot.resolve_flow_control(page, "prompt"), (None,None))
             finally:
                 await browser.close()
+
+
+# Actual captured layout after the previous run closed the agent panel:
+# the floating creative-agent card exposes "Descreva seu objetivo" and an
+# explicit "Usar o painel lateral" button, instead of the trained composer.
+FLOATING = """
+<flow-creative-agent-prompt-box style="display:block">
+  <flow-agent-response-header style="display:block">
+    <button aria-label="Usar o painel lateral" onclick="openPanel()">right_panel_open Usar o painel lateral</button>
+  </flow-agent-response-header>
+  <div role="textbox" aria-label="Descreva seu objetivo" contenteditable="true" style="width:350px;height:40px"></div>
+</flow-creative-agent-prompt-box>
+"""
+SIDE_PANEL = """
+<flow-agent-panel style="display:block">
+  <div role="textbox" aria-label="O que você quer criar?" contenteditable="true" style="width:350px;height:40px"></div>
+</flow-agent-panel>
+"""
+SCRIPT = """
+<button aria-label="Usar o painel lateral" onclick="window.wrong=true">right_panel_open Usar o painel lateral</button>
+<button onclick="window.generated=true" aria-label="Gerar">arrow_forward</button>
+<script>
+window.clicked=0;
+function openPanel(){
+  window.clicked++;
+  setTimeout(()=>{
+    document.querySelector('flow-creative-agent-prompt-box').outerHTML = %s;
+  }, 220);
+}
+</script>
+""" % repr(SIDE_PANEL)
+
+@unittest.skipUnless(os.getenv("MV_RUN_BROWSER_FIXTURES") == "1", "requires installed Playwright Chromium")
+class AgentComposerDOMTests(unittest.IsolatedAsyncioTestCase):
+    async def open_fixture(self, page, html):
+        await page.route("https://flow.google.com/**", lambda route: route.fulfill(content_type="text/html", body=html))
+        await page.goto("https://flow.google.com/project/test-project")
+
+    async def test_real_closed_agent_panel_restored_once_then_waits_for_hydration(self):
+        async with robot.async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await self.open_fixture(page, FLOATING + SCRIPT)
+                self.assertEqual(await robot.resolve_flow_control(page,"prompt"), (None,None))
+                self.assertIsNotNone(await robot.find_closed_flow_agent_panel(page))
+                self.assertEqual(await page.evaluate("window.clicked"),0)
+                with patch.object(robot, "record_event") as events:
+                    prompt, stage = await robot.ensure_flow_composer(page, timeout_seconds=5)
+                    self.assertEqual(stage,"flow_control_ready")
+                    self.assertIsNotNone(prompt)
+                    self.assertEqual(await prompt.get_attribute("aria-label"),"O que você quer criar?")
+                    self.assertIn("flow_agent_sidebar_opened",[x.args[0] for x in events.call_args_list])
+                self.assertEqual(await page.evaluate("window.clicked"),1)
+                self.assertFalse(await page.evaluate("!!window.wrong || !!window.generated"))
+                # Reusing project or staging again when the panel is open
+                # must not close/reopen it or fill the user's prompt.
+                await prompt.fill("rascunho existente")
+                again, stage = await robot.ensure_flow_composer(page, timeout_seconds=2)
+                self.assertEqual(stage,"flow_control_ready")
+                self.assertEqual(await again.inner_text(),"rascunho existente")
+                self.assertEqual(await page.evaluate("window.clicked"),1)
+            finally:
+                await browser.close()
+
+    async def test_ambiguous_or_disabled_toggle_and_generic_editor_never_clicked(self):
+        async with robot.async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await self.open_fixture(page, FLOATING + FLOATING + SCRIPT)
+                self.assertIsNone(await robot.find_closed_flow_agent_panel(page))
+                self.assertEqual(await robot.ensure_flow_composer(page,timeout_seconds=0.8),(None,"flow_control_not_ready"))
+                self.assertEqual(await page.evaluate("window.clicked"),0)
+                await page.set_content(FLOATING.replace("<button aria-label=", "<button disabled aria-label=") + SCRIPT)
+                self.assertIsNone(await robot.find_closed_flow_agent_panel(page))
+                self.assertEqual(await robot.ensure_flow_composer(page,timeout_seconds=0.8),(None,"flow_control_not_ready"))
+                self.assertFalse(await page.evaluate("!!window.wrong || !!window.generated"))
+                await page.set_content('<input aria-label="Texto editável"><button aria-label="Usar o painel lateral" onclick="window.wrong=true">right_panel_open</button>')
+                self.assertEqual(await robot.ensure_flow_composer(page,timeout_seconds=0.8),(None,"flow_control_not_ready"))
+                self.assertFalse(await page.evaluate("!!window.wrong"))
+            finally:
+                await browser.close()
+
+    async def test_uncertain_panel_transition_is_not_repeated(self):
+        async with robot.async_playwright() as pw:
+            browser = await pw.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await self.open_fixture(page,FLOATING + "<script>window.clicked=0;function openPanel(){window.clicked++}</script>")
+                self.assertEqual(await robot.ensure_flow_composer(page,timeout_seconds=1.6),(None,"flow_agent_panel_unverified"))
+                self.assertEqual(await page.evaluate("window.clicked"),1)
+            finally:
+                await browser.close()

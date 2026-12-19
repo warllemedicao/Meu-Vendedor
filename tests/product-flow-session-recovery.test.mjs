@@ -30,3 +30,13 @@ test("home do Flow em Chrome ativo recebe uma recuperação de navegação sem g
  await run(async action=>{calls.push(action); if(action==="start")return {}; return ++reads===1?{ready:false,stage:"flow_project_not_active"}:{ready:true};},async()=>{},undefined);
  assert.deepEqual(calls,["ready","start","ready"]);
 });
+
+test("closed Flow assistant panel receives exactly one safe Start, not a generation", async () => {
+  const calls = []; let reads = 0;
+  await run(async action => { calls.push(action); if(action === "start") return {}; return ++reads === 1 ? {ready:false,stage:"flow_agent_panel_closed"} : {ready:true}; }, async()=>{}, undefined);
+  assert.deepEqual(calls, ["ready","start","ready"]);
+  const pending=[];
+  await assert.rejects(run(async action=>{pending.push(action); return {ready:false,stage:"flow_agent_panel_closed"};},async()=>{},undefined),/flow_agent_panel_closed/);
+  assert.equal(pending.filter(x=>x==="start").length,1);
+  assert.ok(!pending.includes("stage"));
+});
