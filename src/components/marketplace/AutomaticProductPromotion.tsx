@@ -53,6 +53,7 @@ const failureDetails:Record<string,string>={
  flow_try_again:"O Flow informou erro na geração.",
  generation_reconciliation_expired:"O Flow não confirmou um vídeo dentro do prazo. Nenhum novo comando foi enviado automaticamente.",
  credit_approval_pending:"A aprovação de 10 créditos não foi confirmada dentro do prazo.",
+ credit_confirmation_timed_out:"O Flow cancelou a geração por falta de confirmação, sem cobrança de créditos.",
  credit_approval_unverified:"O Flow não confirmou a aprovação de 10 créditos nem um vídeo pronto.",
  credit_economy_dispatch_unconfirmed:"Não foi possível confirmar a seleção da opção de 10 créditos.",
  credit_approval_dispatch_unconfirmed:"Não foi possível confirmar a aprovação dos créditos.",

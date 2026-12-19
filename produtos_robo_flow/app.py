@@ -375,6 +375,7 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "click_video_menu", "click_video_download_menu", "click_video_720p", "click_video_360p", "video_download_detected", "video_menu_not_unique", "click_video_preview",
     "settings_video_duration_10s_verified", "settings_video_duration_prompt_fallback",
     "flow_credit_economy_selected", "flow_credit_approved", "flow_credit_account_rotated",
+    "flow_credit_project_approval_dispatched", "flow_credit_confirmation_timed_out",
     "flow_credit_all_accounts_exhausted", "flow_credit_approval_unverified", "flow_credit_recovery_failed", "settings_always_verified",
     "chrome_profile_cleanup_completed", "chrome_profile_cleanup_partial",
     "service_started", "service_stopped"))
@@ -1140,6 +1141,12 @@ async def generation_error_status(request: Request):
                          if not p.is_closed() and p.url.startswith(project_url)]
                 if len(pages) != 1:
                     return {"failed": False, "reason": "project_not_visible"}
+                from flow_credit_policy import fresh_confirmation_timeout
+                if not generation_watch.get("ready") and await fresh_confirmation_timeout(pages[0], generation_watch.get("creditBaseline", ())):
+                    generation_watch.update({"active": False, "ready": False, "failed": True,
+                        "failureReason": "credit_confirmation_timed_out", "creditStatus": "credit_confirmation_timed_out"})
+                    record_event("flow_credit_confirmation_timed_out")
+                    return {"failed": True, "reason": "credit_confirmation_timed_out"}
                 if await flow_retry_message_visible(pages[0]):
                     await abort_failed_generation(pages[0], "initial_wait")
                     return {"failed": True, "reason": "flow_try_again"}
@@ -1178,6 +1185,12 @@ async def generated_video_ready(request: Request):
                 if len(pages) != 1:
                     return {"ready": False, "reason": "project_not_visible"}
                 page = pages[0]
+                from flow_credit_policy import fresh_confirmation_timeout
+                if not generation_watch.get("ready") and await fresh_confirmation_timeout(page, generation_watch.get("creditBaseline", ())):
+                    generation_watch.update({"active": False, "ready": False, "failed": True,
+                        "failureReason": "credit_confirmation_timed_out", "creditStatus": "credit_confirmation_timed_out"})
+                    record_event("flow_credit_confirmation_timed_out")
+                    return {"ready": False, "failed": True, "reason": "credit_confirmation_timed_out"}
                 if await flow_retry_message_visible(page):
                     await abort_failed_generation(page, "monitoring")
                     return {"ready": False, "failed": True, "reason": "flow_try_again"}
@@ -3125,12 +3138,12 @@ async def recover_credit_options(data, prompt, images):
     """One in-memory task per authorized attempt. Rotate only on an explicit
     pre-approval rejection; never replay an ambiguous payment or generation.
     """
-    from flow_credit_policy import inspect, next_account
+    from flow_credit_policy import inspect, next_account, approval_still_verified
     tried = {read_flow_accounts()["selected"]}
     economy_sent = False
     approval_sent = False
-    deadline = time.monotonic() + 300
-    account_deadline = time.monotonic() + 120
+    deadline = time.monotonic() + 420
+    account_deadline = time.monotonic() + 240
     last_probe = None
     scan_errors = 0
     saw_credit_prompt = False
@@ -3162,11 +3175,18 @@ async def recover_credit_options(data, prompt, images):
                             if probe != last_probe:
                                 print("mv_credit_probe " + __import__("json").dumps(probe), flush=True)
                                 last_probe = probe.copy()
-                            if probe.get("freshCreditMessages") and (probe.get("recognizedQuotes") or probe.get("approvalControls") or probe.get("economyControls")):
+                            if probe.get("freshPermissionCards") or (probe.get("freshCreditMessages") and (probe.get("recognizedQuotes") or probe.get("projectApprovalControls") or probe.get("economyControls"))):
                                 saw_credit_prompt = True
                                 generation_watch["creditStatus"] = "credit_approval_pending"
+                            if action == "cancelled":
+                                fail("credit_confirmation_timed_out", "flow_credit_confirmation_timed_out")
+                                return
                             if action in ("economy", "approve"):
                                 await control.click(trial=True, timeout=2500)
+                                if action == "approve" and not await approval_still_verified(control):
+                                    # The quote or control changed during the trial. Re-inspect,
+                                    # without dispatching any approval.
+                                    continue
                                 # Set intent BEFORE dispatch. Never click the same
                                 # option twice after a timeout or disconnect.
                                 if action == "economy":
@@ -3180,6 +3200,7 @@ async def recover_credit_options(data, prompt, images):
                                 await control.click(timeout=4000)
                                 if action == "approve":
                                     generation_watch["creditStatus"] = "credit_approval_dispatched"
+                                    record_event("flow_credit_project_approval_dispatched")
                                     return
                                 generation_watch["creditStatus"] = "credit_economy_selected"
                         finally:
@@ -3223,7 +3244,7 @@ async def recover_credit_options(data, prompt, images):
                     scan_errors = 0
                     last_probe = None
                     saw_credit_prompt = False
-                    account_deadline = time.monotonic() + 120
+                    account_deadline = time.monotonic() + 240
             await asyncio.sleep(2)
         # The absence of a new video is not proof of processing. Keep watching
         # in case Flow already accepted the generation, but expose the uncertainty.
