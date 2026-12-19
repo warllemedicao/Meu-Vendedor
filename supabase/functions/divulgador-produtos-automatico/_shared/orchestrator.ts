@@ -14,10 +14,10 @@ export type Job = {
   id: string; userId: string; phase: Phase; version: number;
   candidate?: Candidate; affiliateUrl?: string; prompt?: string;
   referenceIds?: string[]; outputId?: string; failure?: string;
-  nextRunAt: number; generationRequestedAt?: number; recoveryPending?: boolean; finalizeRetries?: number;
+  nextRunAt: number; generationRequestedAt?: number; recoveryPending?: boolean; finalizeRetries?: number; preflightAttempts?: number;
 };
 export type Selection = { candidate: Candidate; referenceIds: string[] } | { continue: true } | null;
-export type Generation = "started" | "unknown" | "rejected";
+export type Generation = "started" | "unknown" | "rejected" | { beforeDispatchFailure: string };
 export type Observation = "pending" | "ready" | "failed" | "unknown";
 export interface Store {
   // Compare version AND exclusive lease, updating durable state atomically.
@@ -30,7 +30,7 @@ export interface Services {
   link(job: Job): Promise<string>;
   analyze(job: Job): Promise<{ prompt: string }>;
   // Reserve the exclusive Products Flow browser against other manual/automatic runs.
-  start(job: Job): Promise<"ready" | "busy" | "login_required" | "product_already_divulged">;
+  start(job: Job): Promise<"ready" | "busy" | "not_ready" | "login_required" | "product_already_divulged">;
   // Only invoked when changing starting -> sending in THIS execution.
   generate(job: Job): Promise<Generation>;
   // Can only observe or reconcile the same run, never send another prompt.
@@ -54,7 +54,7 @@ export function validAffiliateUrl(raw: string): boolean {
       ["shopee.com.br","shope.ee","shp.ee"].some(domain=>u.hostname===domain||u.hostname.endsWith("."+domain));
   } catch { return false; }
 }
-const MAX_MONITOR_MS = 600_000;
+const MAX_MONITOR_MS = 840_000; // leave a final reconciliation before the 1080s executor watch expires
 export async function advance(job: Job, store: Store, service: Services, now = Date.now()): Promise<Job> {
   const save = (patch: Partial<Job>) => store.save(job, { nextRunAt: now, ...patch });
   const fail = (failure: string) => save({ phase: "failed", failure });
@@ -85,14 +85,24 @@ export async function advance(job: Job, store: Store, service: Services, now = D
       const readiness = await service.start(job);
       if (readiness === "busy") return save({ nextRunAt: now + 30_000 });
       if (readiness === "login_required") return fail("flow_login_required");
+      if (readiness === "not_ready") {
+        const preflightAttempts = (job.preflightAttempts ?? 0) + 1;
+        if (preflightAttempts >= 3) return fail("flow_editor_not_ready");
+        return save({ preflightAttempts, nextRunAt: now + 30_000 });
+      }
       if (readiness === "product_already_divulged") return save({ phase: "selecting", candidate: undefined, affiliateUrl: undefined, prompt: undefined, referenceIds: undefined });
-      return save({ phase: "ready_to_send" });
+      return save({ phase: "ready_to_send", preflightAttempts: 0 });
     }
     case "ready_to_send": {
       // Persist intent BEFORE the irreversible operation. A crashed or timed-out
       // worker can only reconcile the same generation; it cannot issue another.
       const sending = await save({ phase: "sending", generationRequestedAt: now });
       const result = await service.generate(sending).catch((): Generation => "unknown");
+      if (typeof result === "object") {
+        // The executor explicitly proved it never reached the click. Release
+        // the reservation via the same recovery path, without a 14-minute wait.
+        return store.save(sending, { phase: "needs_review", failure: result.beforeDispatchFailure });
+      }
       if (result === "rejected") return store.save(sending, { phase: "needs_review", failure: "flow_generation_not_confirmed" });
       return store.save(sending, { phase: "monitoring", nextRunAt: now + 90_000 });
     }
@@ -118,3 +128,4 @@ export async function advance(job: Job, store: Store, service: Services, now = D
   }
   return job;
 }
+

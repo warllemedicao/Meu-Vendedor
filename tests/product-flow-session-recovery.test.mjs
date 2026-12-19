@@ -23,3 +23,10 @@ test("unready live editor is never restarted", async () => {
 test("generation command remains explicit and unique", () => {
   assert.equal((source.match(/await call\("stage",/g)||[]).length,1);
 });
+
+
+test("home do Flow em Chrome ativo recebe uma recuperação de navegação sem gerar", async () => {
+ const calls=[]; let reads=0;
+ await run(async action=>{calls.push(action); if(action==="start")return {}; return ++reads===1?{ready:false,stage:"flow_project_not_active"}:{ready:true};},async()=>{},undefined);
+ assert.deepEqual(calls,["ready","start","ready"]);
+});

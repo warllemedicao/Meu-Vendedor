@@ -367,6 +367,8 @@ DIAGNOSTIC_CODES = frozenset(("chrome_started", "chrome_already_running", "chrom
     "viewer_rejected", "viewer_connected", "viewer_disconnected", "viewer_proxy_failed",
     "stage_started", "stage_completed", "stage_failed", "stage_prompt_filled", "stage_upload_failed",
     "flow_project_opened", "flow_project_navigation_pending", "flow_project_list_opened",
+    "flow_project_navigation_started", "flow_project_navigation_failed", "flow_project_composer_ready",
+    "flow_navigation_menu_opened", "flow_generation_dispatch_uncertain",
     "click_new_project", "click_prompt", "click_add_elements", "click_upload", "click_settings", "click_generate", "click_rights", "click_reference", "click_include",
     "add_elements_not_found", "upload_not_found", "upload_incomplete", "reference_wait_started",
     "reference_click_confirmed", "reference_selection_finished", "include_button_ready",
@@ -698,7 +700,10 @@ async def start_browser_locked(login_only=False):
     global chrome_process, browser_monitor_task, active_chrome_profile
     if chrome_running():
         record_event("chrome_already_running")
-        return {"status": "already_running"}
+        # A running process is not a ready Flow editor. Repair navigation on
+        # an explicit start, but never disturb an active generation or login.
+        readiness = await prepare_flow_project_locked() if not login_only else {}
+        return {"status": "already_running", **readiness}
     if chrome_process is not None:
         await stop_browser()
     try:
@@ -755,13 +760,6 @@ async def start_browser_locked(login_only=False):
                         await flow_pages[0].bring_to_front()
                         await flow_pages[0].keyboard.press("Control+0")
                         record_event("flow_zoom_100_requested")
-                    if not login_only:
-                        try:
-                            await ensure_flow_project(browser, locate_seconds=8, navigation_seconds=12)
-                        except Exception:
-                            # Keep Chrome accessible for login or manual diagnosis.
-                            # Do not treat the home composer as a video editor.
-                            record_event("flow_project_navigation_pending")
             except Exception:
                 record_event("flow_zoom_100_unverified")
         if not chrome_running():
@@ -774,7 +772,44 @@ async def start_browser_locked(login_only=False):
     if browser_monitor_task is None or browser_monitor_task.done():
         browser_monitor_task = asyncio.create_task(observe_chrome_errors())
     record_event("chrome_started")
-    return {"status": "running"}
+    readiness = await prepare_flow_project_locked() if not login_only else {}
+    return {"status": "running", **readiness}
+
+
+async def prepare_flow_project_locked():
+    """Pre-generation navigation shared by fresh and already-running Chrome.
+    Never type a prompt, dispatch Generate, restart Chrome or change account.
+    The caller owns the same exclusive lock as staging.
+    """
+    if generation_watch.get("active") or (credit_recovery_task and not credit_recovery_task.done()):
+        return {"ready": False, "stage": "flow_generation_already_active"}
+    if account_login_state.get("active") and account_login_state.get("confirmations", 0) < 2:
+        return {"ready": False, "stage": "flow_login_required"}
+    record_event("flow_project_navigation_started")
+    try:
+        async with async_playwright() as pw:
+            browser = await pw.chromium.connect_over_cdp(
+                "http://127.0.0.1:9222", timeout=8000)
+            page = await ensure_flow_project(browser, locate_seconds=12, navigation_seconds=15)
+            # An earlier completed MP4's editor is not the next generation's composer.
+            # This is an explicit Start with no active generation.
+            if "/edit/" in urlsplit(page.url).path:
+                project_url = page.url.split("/edit/", 1)[0]
+                await page.goto(project_url, wait_until="domcontentloaded", timeout=12000)
+            control, _ = await resolve_flow_control(page, "prompt")
+            if control is not None:
+                record_event("flow_project_composer_ready")
+                return {"ready": True, "stage": "flow_control_ready"}
+            record_event("flow_project_navigation_pending")
+            return {"ready": False, "stage": "flow_control_not_ready"}
+    except Exception as exc:
+        code = str(exc) if str(exc) in ("flow_project_not_active", "flow_page_not_active") else "browser_control_unavailable"
+        record_event("flow_project_navigation_failed")
+        print("mv_flow_project_preflight " + __import__("json").dumps({
+            "code": code, "errorType": type(exc).__name__
+        }), flush=True)
+        return {"ready": False, "stage": code}
+
 
 @app.post("/session/stop")
 async def stop(request: Request):
@@ -1128,7 +1163,7 @@ async def generated_video_ready(request: Request):
         return {"ready": False, "reason": "generation_not_registered"}
     # The persistent automatic orchestrator owns the deadline. Allow its last
     # reconciliation to see a completed editor instead of discarding it.
-    if time.monotonic() - generation_watch["startedAt"] > 900:
+    if time.monotonic() - generation_watch["startedAt"] > 1080:
         generation_watch["active"] = False
         return {"ready": False, "reason": "generation_expired"}
     async with lock:
@@ -1160,19 +1195,25 @@ async def generated_video_ready(request: Request):
                     return {"ready": False, "reason": "gallery_not_visible"}
                 current = await gallery_thumbnail_fingerprints(page)
                 baseline = set(generation_watch["baseline"])
-                new_first = bool(current and current[0] not in baseline)
-                if not new_first:
-                    return {"ready": False, "reason": "still_processing"}
-                generation_watch["newFirstObserved"] = True
+                novel = set(current) - baseline
+                if not novel:
+                    return {"ready": False, "reason": "still_processing" if current else "gallery_not_visible"}
+                if len(novel) != 1:
+                    return {"ready": False, "reason": "gallery_candidate_ambiguous"}
+                new_fingerprint = next(iter(novel))
                 # Opening the generated card must navigate to a real /edit/
                 # page with the known download toolbar. If Flow is still
                 # processing, it will fail safely and the UI retries in 10s.
                 from flow_video_download import _open_completed_video, _locate_editor_download
                 evidence = {}
                 try:
-                    await _open_completed_video(page, record_event, show_red_click, evidence)
+                    await _open_completed_video(page, record_event, show_red_click, evidence,
+                                                expected_fingerprint=new_fingerprint)
+                    generation_watch["newFirstObserved"] = True
                     await _locate_editor_download(page, evidence)
                 except Exception as exc:
+                    if evidence.get("previewClicked"):
+                        generation_watch["newFirstObserved"] = True
                     print("mv_generation_ready " + __import__("json").dumps({
                         "ready": False, "reason": "preview_not_openable",
                         "errorType": type(exc).__name__
@@ -1425,7 +1466,13 @@ FLOW_LOCATORS = {
         ("role", "link", r"^\s*(?:(?:\+|add|add_2|add_circle)\s*)?(?:novo projeto|new project|criar projeto|create project)\s*$"),
     ],
     "projects_tab": [
-        ("role", "tab", r"(?:projetos|projects)\s*$"),
+        ("role", "tab", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
+        ("role", "link", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
+        ("role", "button", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
+        ("role", "menuitem", r"^\s*(?:meus projetos|my projects|todos os projetos|all projects|projetos|projects)\s*$"),
+    ],
+    "navigation_menu": [
+        ("role", "button", r"^\s*(?:open navigation menu|show navigation|abrir menu de navegação|menu de navegação|navigation menu)\s*$"),
     ],
     "prompt": [
         ("css", '[role="textbox"][data-placeholder], [role="textbox"][aria-label], [contenteditable="true"][data-placeholder], [contenteditable="true"][aria-label], [contenteditable="true"][placeholder]', r"o que você quer criar|what do you want to create"),
@@ -1515,11 +1562,13 @@ async def resolve_project_navigation(page):
 async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=25):
     """Open a real project editor via discovered navigation, without generating."""
     deadline = time.monotonic() + locate_seconds
+    hard_deadline = time.monotonic() + max(locate_seconds, navigation_seconds) + 10
     list_opened = False
     project_tab_clicked = False
     tutorial_dismissed = False
     creation_clicked = False
-    while time.monotonic() < deadline:
+    navigation_menu_clicked = False
+    while time.monotonic() < min(deadline, hard_deadline):
         pages = [p for ctx in browser.contexts for p in ctx.pages if not p.is_closed()]
         project = next((p for p in pages if is_flow_project_editor(p)), None)
         if project is not None:
@@ -1579,6 +1628,14 @@ async def ensure_flow_project(browser, *, locate_seconds=12, navigation_seconds=
                     record_event("flow_project_list_opened")
                 # Wait for SPA navigation or another tab, without repeat clicks.
                 deadline = time.monotonic() + navigation_seconds
+            elif not navigation_menu_clicked and not project_tab_clicked and not list_opened:
+                menu, _ = await resolve_flow_control(home, "navigation_menu")
+                if menu is not None:
+                    await menu.click(trial=True, timeout=2000)
+                    navigation_menu_clicked = True
+                    await menu.click(timeout=3000)
+                    record_event("flow_navigation_menu_opened")
+                    deadline = time.monotonic() + locate_seconds
         await asyncio.sleep(0.4)
     if not creation_clicked:
         print("mv_flow_editor_navigation_unresolved", flush=True)
@@ -2630,7 +2687,7 @@ async def configure_flow_agent(page, prompt_control):
     raise RuntimeError("flow_settings_return_to_composer_unverified")
 
 
-async def click_flow_generate(page, prompt_control, reference_count=0):
+async def click_flow_generate(page, prompt_control, reference_count=0, before_dispatch=None):
     """Find the Flow composer send arrow using prompt geometry and icon metadata."""
     import json
 
@@ -2817,6 +2874,8 @@ async def click_flow_generate(page, prompt_control, reference_count=0):
         generate_log("generate_target_verified", frame=frame_index,
                      method="prompt_geometry_and_icon_metadata")
         await show_red_click(page, target, "click_generate")
+        if before_dispatch is not None:
+            before_dispatch()
         await target.click(timeout=3500)
         generate_log("generate_click_dispatched", frame=frame_index)
     except Exception as exc:
@@ -2874,12 +2933,13 @@ async def stage_flow(request: Request):
         if generation_watch.get("active") or (credit_recovery_task and not credit_recovery_task.done()):
             raise HTTPException(409, "flow_generation_already_active")
         result = await stage_flow_locked(data, prompt, images)
-        if result.get("generationStarted"):
+        if result.get("generationStarted") or result.get("generationUncertain"):
             credit_recovery_task = asyncio.create_task(recover_credit_options(data, prompt, images))
         return result
 
 
 async def stage_flow_locked(data, prompt, images):
+    dispatch_attempted = False
     record_event("stage_started")
     if not chrome_running():
         record_event("chrome_not_running")
@@ -2967,8 +3027,9 @@ async def stage_flow_locked(data, prompt, images):
                 credit_baseline = await snapshot(page)
                 before_generation = await gallery_thumbnail_fingerprints(page)
                 record_event("generate_authorized")
-                generation_clicked = await click_flow_generate(page, prompt_control, uploaded)
-                if generation_clicked:
+                def mark_dispatch():
+                    nonlocal dispatch_attempted
+                    dispatch_attempted = True
                     generation_watch.update({
                         "active": True, "baseline": before_generation,
                         "projectUrl": page.url.split("/edit/")[0],
@@ -2977,6 +3038,19 @@ async def stage_flow_locked(data, prompt, images):
                         "networkFailures": 0, "lastNetworkCategory": None,
                         "cacheCleared": False, "failureReason": None, "creditBaseline": credit_baseline,
                     })
+                try:
+                    generation_clicked = await click_flow_generate(page, prompt_control, uploaded, mark_dispatch)
+                except Exception:
+                    if not dispatch_attempted:
+                        raise
+                    # A click may have reached Flow. Preserve the watch; the
+                    # caller can reconcile it, but cannot send a second video.
+                    record_event("flow_generation_dispatch_uncertain")
+                    return {"status": "generation_uncertain", "promptStaged": True,
+                            "imagesSubmitted": uploaded, "referencesIncluded": references_included,
+                            "settingsApplied": settings_applied, "generationStarted": False,
+                            "generationUncertain": True}
+                if generation_clicked:
                     if await flow_retry_message_visible(page):
                         await abort_failed_generation(page, "after_generate_click")
                     print("mv_generation_watch " + __import__("json").dumps({
@@ -2986,7 +3060,7 @@ async def stage_flow_locked(data, prompt, images):
             record_event("stage_completed")
             return {"status": "draft_staged", "promptStaged": True, "imagesSubmitted": uploaded, "referencesIncluded": references_included,
                     "referencesVerified": False, "settingsApplied": settings_applied,
-                    "generationStarted": generation_clicked}
+                    "generationStarted": generation_clicked, "generationNotDispatched": not dispatch_attempted}
     except Exception as exc:
         record_event("stage_failed")
         # Only return fixed diagnostic codes, never browser content or credentials.
@@ -3013,7 +3087,7 @@ async def stage_flow_locked(data, prompt, images):
         print("mv_stage_failure_diagnostic " + __import__("json").dumps({
             "code": code, "errorType": type(exc).__name__,
         }), flush=True)
-        raise HTTPException(409, code) from None
+        raise HTTPException(409, {"code": code, "beforeDispatch": not dispatch_attempted}) from None
 
 
 async def recover_credit_options(data, prompt, images):
@@ -3022,11 +3096,10 @@ async def recover_credit_options(data, prompt, images):
     ambiguous click or a generation already accepted by Google Flow.
     """
     from flow_credit_policy import inspect, next_account
-    from flow_video_download import gallery_thumbnail_fingerprints
     tried = {read_flow_accounts()["selected"]}
     economy_sent = False
     deadline = time.monotonic() + 300
-    account_deadline = time.monotonic() + 80
+    account_deadline = time.monotonic() + 120
     def fail(reason, event):
         generation_watch.update({"active": False, "ready": False, "failed": True,
                                  "failureReason": reason})
@@ -3045,9 +3118,6 @@ async def recover_credit_options(data, prompt, images):
                         if len(pages) != 1:
                             return
                         page = pages[0]
-                        current = await gallery_thumbnail_fingerprints(page)
-                        if current and current[0] not in set(generation_watch["baseline"]):
-                            return
                         action, control = await inspect(page, economy_sent, baseline=generation_watch.get("creditBaseline", ()))
                         if action in ("economy", "approve"):
                             await control.click(trial=True, timeout=2500)
@@ -3084,7 +3154,7 @@ async def recover_credit_options(data, prompt, images):
                         fail("flow_credit_recovery_failed", "flow_credit_recovery_failed")
                         return
                     economy_sent = False
-                    account_deadline = time.monotonic() + 80
+                    account_deadline = time.monotonic() + 120
             await asyncio.sleep(2)
         # Do not close or retry an uncertain request. The existing monitor can
         # still reconcile a completed generation; never approve a higher cost.
@@ -3273,3 +3343,4 @@ async def viewer_socket(socket: WebSocket):
 import sys
 from auto_products import install as install_automatic_products
 automatic_owner = install_automatic_products(app, sys.modules[__name__])
+
