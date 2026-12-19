@@ -1,0 +1,30 @@
+name: Validate Shopee review contract
+
+on:
+  pull_request:
+    paths:
+      - 'tests/shopee-review.test.mjs'
+      - 'supabase/functions/_shared/shopee-storage/reader.ts'
+      - 'supabase/functions/marketplace/**'
+      - '.github/workflows/validate-shopee-review.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  review-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: Review isolation, authorization and catalog pagination
+        run: node --experimental-strip-types --test tests/shopee-review.test.mjs
+      - run: npm test
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run typecheck:edge
