@@ -10,7 +10,7 @@ test("programador recupera uma falha, mantém sequência exclusiva e limita a re
  const rows=async()=> (await db.query("select phase,schedule_sequence from mv_auto_product_jobs order by schedule_sequence")).rows;
  try{
    await db.exec("create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql stable as $$select null::uuid$$;");
-   for(const name of ["20261216105825_divulgador_produtos_automatico.sql","20261216113724_divulgador_produtos_programador.sql","20261218213000_product_schedule_bounded_recovery.sql"]){
+   for(const name of ["20261216105825_divulgador_produtos_automatico.sql","20261216113724_divulgador_produtos_programador.sql","20261219010650_product_schedule_bounded_recovery.sql"]){
       await db.exec(await readFile(new URL("../supabase/migrations/"+name,import.meta.url),"utf8"));
    }
    await db.query("insert into auth.users values($1)",[owner]);
