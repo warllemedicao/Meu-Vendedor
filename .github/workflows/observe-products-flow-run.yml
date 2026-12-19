@@ -1,20 +1,20 @@
-name: Identify current project sidebar visibility control (read-only)
+name: Recover current completed video by closing duplicate sidebar
 on:
   push:
     branches: ['diagnostic/observe-products-flow-166fbf65']
 permissions:
   contents: read
 jobs:
-  observe:
+  recover:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
     environment: production
+    timeout-minutes: 3
     steps:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
       - run: python -m pip install modal
-      - name: Read current reserved Flow state without clicks
+      - name: Close only verified duplicate preview panel, no generation
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -23,7 +23,7 @@ jobs:
           import json,os,subprocess
           if not os.environ.get("MODAL_TOKEN_ID") or not os.environ.get("MODAL_TOKEN_SECRET"):
               raise SystemExit("Modal credential unavailable")
-          listed=subprocess.run(["modal","container","list","--json"],capture_output=True,text=True,timeout=30)
+          listed=subprocess.run(["modal","container","list","--json"],capture_output=True,text=True,timeout=20)
           if listed.returncode: raise SystemExit("Container list unavailable")
           rows=json.loads(listed.stdout)
           matched=[row for row in rows if row.get("app_name")=="meu-vendedor-private-browser"]
@@ -31,12 +31,12 @@ jobs:
               print("Product browser container count:",len(matched)); raise SystemExit(0)
           cid=matched[0].get("container_id") or matched[0].get("id")
           if not cid: raise SystemExit("Missing container identifier")
-          probe="import asyncio, json, re\nfrom pathlib import Path\nfrom playwright.async_api import async_playwright\nJOB=\"166fbf65-d0c6-4d3a-b143-a603722dce86\"\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if not marker.is_file() or marker.read_text().strip()!=JOB:\n        print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"job_not_reserved\"}))\n        return\n    async with async_playwright() as pw:\n        try:\n            browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=8000)\n        except Exception as exc:\n            print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"cdp_unavailable\",\"error\":type(exc).__name__}))\n            return\n        try:\n            result=[]\n            for ctx in browser.contexts:\n                for page in ctx.pages[:8]:\n                    if page.is_closed(): continue\n                    url=page.url\n                    kind=\"flow_project\" if url.startswith(\"https://flow.google.com/project/\") else \"flow_home\" if url.startswith(\"https://flow.google.com/\") else \"login\" if url.startswith(\"https://accounts.google.com/\") else \"other\"\n                    entry={\"pageKind\":kind}\n                    if kind in (\"flow_project\",\"flow_home\"):\n                        try:\n                            entry.update(await page.evaluate(r\"\"\"() => {\n                              const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};\n                              const t=e=>(e.innerText||e.getAttribute('aria-label')||'').trim();\n                              const controls=[...document.querySelectorAll('[role=textbox],[contenteditable=true],textarea')].filter(V);\n                              const projectButtons=[...document.querySelectorAll('button,[role=button],[role=tab]')].filter(e=>V(e)&&/^(?:projects|projetos|new project|novo projeto|create project|criar projeto)$/i.test(t(e)));\n                              const cards=[...document.querySelectorAll('flow-permission-message')].filter(V).map(e=>({tenCredits:/\\b10\\s+cr[eé]ditos?\\b|\\b10\\s+credits?\\b/i.test(t(e)),projectApprovalOptions:[...e.querySelectorAll('[role=radio]')].filter(x=>/^(sempre aprovar no projeto|always approve in (this|the) project)$/i.test(x.getAttribute('aria-label')||'')).map(x=>({disabled:!!x.closest('[disabled],[aria-disabled=true],[inert]'),visible:V(x),checked:x.getAttribute('aria-checked')==='true'}))}));\n                              const headerControls=[...document.querySelectorAll('button,[role=button]')].filter(e=>{const r=e.getBoundingClientRect();return V(e)&&r.top<165&&r.right>innerWidth*.55&&r.width<=120&&r.height<=100}).map(e=>{const r=e.getBoundingClientRect();return {label:(e.getAttribute('aria-label')||e.getAttribute('title')||e.getAttribute('data-tooltip')||'').slice(0,100),text:t(e).slice(0,70),left:Math.round(r.left),top:Math.round(r.top),disabled:!!e.closest('[disabled],[aria-disabled=true]'),parent:e.parentElement?.tagName.toLowerCase(),ancestor:e.closest('flow-chat-header,flow-agent-panel,flow-chat-panel,flow-chat')?.tagName.toLowerCase()||null}}).slice(0,35);return {headerControls,composerCount:controls.length,projectNavigationCount:projectButtons.length,permissions:cards,confirmationTimedOut:[...document.querySelectorAll('flow-chat-bubble')].filter(V).some(e=>/generation was cancelled because the confirmation timed out/i.test(t(e)))};\n                            }\"\"\"))\n                        except Exception as exc: entry[\"evaluationError\"]=type(exc).__name__\n                    result.append(entry)\n            print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"observed\",\"pages\":result},ensure_ascii=False))\n        finally: await browser.close()\nasyncio.run(main())"
-          result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-c",probe],capture_output=True,text=True,timeout=55)
+          probe="import asyncio, json\nfrom pathlib import Path\nfrom datetime import datetime,timezone\nfrom playwright.async_api import async_playwright\nJOB=\"166fbf65-d0c6-4d3a-b143-a603722dce86\"\ndef report(state,**kw): print(\"MV_RECOVERY \"+json.dumps({\"state\":state,**kw}))\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if not marker.is_file() or marker.read_text().strip()!=JOB:\n        return report(\"job_not_reserved\")\n    # Avoid the two-minute worker poll itself. This is only cosmetic panel\n    # dismissal in the uniquely reserved project; never click generate, a\n    # credit confirmation, a media tile, or any destructive control.\n    if datetime.now(timezone.utc).second >= 2 and datetime.now(timezone.utc).minute % 2 == 0:\n        return report(\"worker_window_skipped\")\n    async with async_playwright() as pw:\n        browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=4000)\n        try:\n            pages=[p for ctx in browser.contexts for p in ctx.pages if not p.is_closed() and p.url.startswith(\"https://flow.google.com/project/\") and \"/edit/\" not in p.url]\n            if len(pages)!=1:return report(\"project_not_unique\")\n            page=pages[0]\n            evidence=await page.evaluate(r\"\"\"() => {\n                const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&s.visibility!=='hidden'&&s.display!=='none'};\n                const src=e=>e.currentSrc||e.getAttribute('src')||'';\n                const gallery=[...document.querySelectorAll('flow-grid-tile-container flow-video-tile img')].filter(V);\n                const duplicate=[...document.querySelectorAll('flow-agent-panel flow-a2ui-video-option img')].filter(V);\n                return {gallery:gallery.length,duplicate:duplicate.length,same:gallery.length===1&&duplicate.length===1&&!!src(gallery[0])&&src(gallery[0])===src(duplicate[0])};\n            }\"\"\")\n            if not evidence[\"same\"]:return report(\"duplicate_not_unique\",**evidence)\n            # Only the exact observed sidebar visibility control, inside the\n            # agent panel, with the right_panel_close icon. Pin/revalidate.\n            controls=page.locator('flow-agent-panel button[aria-label=\"Fechar\"],flow-agent-panel [role=\"button\"][aria-label=\"Fechar\"]')\n            if await controls.count()!=1:return report(\"panel_close_not_unique\",**evidence)\n            h=await controls.element_handle(timeout=1500)\n            if not await h.is_visible() or not await h.is_enabled() or (await h.inner_text()).strip()!=\"right_panel_close\":return report(\"panel_close_not_verified\")\n            await h.click(trial=True,timeout=1200)\n            now=datetime.now(timezone.utc)\n            if not marker.is_file() or marker.read_text().strip()!=JOB or (now.minute%2==0 and now.second>=2) or now.second>=58:return report(\"worker_window_skipped\")\n            await h.click(timeout=1500)\n            await asyncio.sleep(0.7)\n            remaining=await page.locator('flow-agent-panel flow-a2ui-video-option img:visible').count()\n            report(\"panel_closed\" if remaining==0 else \"panel_still_visible\",remaining=remaining)\n        finally:await browser.close()\nasyncio.run(main())"
+          result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-c",probe],capture_output=True,text=True,timeout=20)
           for line in result.stdout.splitlines():
-              if line.startswith("MV_OBSERVATION "):
-                  data=json.loads(line[len("MV_OBSERVATION "):])
-                  print("MV_OBSERVATION "+json.dumps(data,ensure_ascii=False))
-          if result.returncode: raise SystemExit("Read-only browser inspection unavailable")
+              if line.startswith("MV_RECOVERY "):
+                  data=json.loads(line[len("MV_RECOVERY "):])
+                  print("MV_RECOVERY "+json.dumps(data))
+          if result.returncode: raise SystemExit("Panel recovery could not be verified")
           
           PY
