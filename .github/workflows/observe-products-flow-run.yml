@@ -1,11 +1,11 @@
-name: Recover current completed video by closing duplicate sidebar
+name: Verify technical metadata of completed product MP4 (read-only)
 on:
   push:
     branches: ['diagnostic/observe-products-flow-166fbf65']
 permissions:
   contents: read
 jobs:
-  recover:
+  verify-mp4:
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 3
@@ -14,7 +14,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install modal
-      - name: Close only verified duplicate preview panel, no generation
+      - name: Inspect only exact job-owned MP4 metadata
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
@@ -31,12 +31,12 @@ jobs:
               print("Product browser container count:",len(matched)); raise SystemExit(0)
           cid=matched[0].get("container_id") or matched[0].get("id")
           if not cid: raise SystemExit("Missing container identifier")
-          probe="import asyncio, json\nfrom pathlib import Path\nfrom datetime import datetime,timezone\nfrom playwright.async_api import async_playwright\nJOB=\"166fbf65-d0c6-4d3a-b143-a603722dce86\"\ndef report(state,**kw): print(\"MV_RECOVERY \"+json.dumps({\"state\":state,**kw}))\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if not marker.is_file() or marker.read_text().strip()!=JOB:\n        return report(\"job_not_reserved\")\n    # Avoid the two-minute worker poll itself. This is only cosmetic panel\n    # dismissal in the uniquely reserved project; never click generate, a\n    # credit confirmation, a media tile, or any destructive control.\n    if datetime.now(timezone.utc).second >= 2 and datetime.now(timezone.utc).minute % 2 == 0:\n        return report(\"worker_window_skipped\")\n    async with async_playwright() as pw:\n        browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=4000)\n        try:\n            pages=[p for ctx in browser.contexts for p in ctx.pages if not p.is_closed() and p.url.startswith(\"https://flow.google.com/project/\") and \"/edit/\" not in p.url]\n            if len(pages)!=1:return report(\"project_not_unique\")\n            page=pages[0]\n            evidence=await page.evaluate(r\"\"\"() => {\n                const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight&&s.visibility!=='hidden'&&s.display!=='none'};\n                const src=e=>e.currentSrc||e.getAttribute('src')||'';\n                const gallery=[...document.querySelectorAll('flow-grid-tile-container flow-video-tile img')].filter(V);\n                const duplicate=[...document.querySelectorAll('flow-agent-panel flow-a2ui-video-option img')].filter(V);\n                return {gallery:gallery.length,duplicate:duplicate.length,same:gallery.length===1&&duplicate.length===1&&!!src(gallery[0])&&src(gallery[0])===src(duplicate[0])};\n            }\"\"\")\n            if not evidence[\"same\"]:return report(\"duplicate_not_unique\",**evidence)\n            # Only the exact observed sidebar visibility control, inside the\n            # agent panel, with the right_panel_close icon. Pin/revalidate.\n            controls=page.locator('flow-agent-panel button[aria-label=\"Fechar\"],flow-agent-panel [role=\"button\"][aria-label=\"Fechar\"]')\n            if await controls.count()!=1:return report(\"panel_close_not_unique\",**evidence)\n            h=await controls.element_handle(timeout=1500)\n            if not await h.is_visible() or not await h.is_enabled() or (await h.inner_text()).strip()!=\"right_panel_close\":return report(\"panel_close_not_verified\")\n            await h.click(trial=True,timeout=1200)\n            now=datetime.now(timezone.utc)\n            if not marker.is_file() or marker.read_text().strip()!=JOB or (now.minute%2==0 and now.second>=2) or now.second>=58:return report(\"worker_window_skipped\")\n            await h.click(timeout=1500)\n            await asyncio.sleep(0.7)\n            remaining=await page.locator('flow-agent-panel flow-a2ui-video-option img:visible').count()\n            report(\"panel_closed\" if remaining==0 else \"panel_still_visible\",remaining=remaining)\n        finally:await browser.close()\nasyncio.run(main())"
+          probe="import json,struct\nfrom pathlib import Path\np=Path(\"/data/browser/automatic-products/166fbf65-d0c6-4d3a-b143-a603722dce86.mp4\")\ndef print_result(**kw):print(\"MV_MP4 \"+json.dumps(kw))\nif not p.is_file():\n    print_result(state=\"not_present\")\n    raise SystemExit(0)\nsize=p.stat().st_size\nif size<16:\n    print_result(state=\"invalid\",bytes=size)\n    raise SystemExit(0)\ndef boxes(f,start,end):\n    offset=start\n    while offset+8<=end:\n        f.seek(offset)\n        data=f.read(8)\n        if len(data)!=8: break\n        n,tag=struct.unpack(\">I4s\",data)\n        header=8\n        if n==1:\n            wide=f.read(8)\n            if len(wide)!=8:break\n            n=struct.unpack(\">Q\",wide)[0];header=16\n        elif n==0:n=end-offset\n        if n<header or offset+n>end:break\n        yield tag,offset+header,offset+n\n        offset+=n\ndef take(f,a,b,n=128):\n    f.seek(a);return f.read(min(b-a,n))\nout={\"state\":\"present\",\"bytes\":size,\"durationSeconds\":None,\"videoTracks\":[],\"audioTracks\":0}\nwith p.open(\"rb\") as f:\n    if f.read(12)[4:8]!=b\"ftyp\":\n        print_result(state=\"invalid\",bytes=size)\n        raise SystemExit(0)\n    for tag,a,b in boxes(f,0,size):\n        if tag!=b\"moov\":continue\n        for sub,c,d in boxes(f,a,b):\n            if sub==b\"mvhd\":\n                raw=take(f,c,d)\n                if len(raw)>=32 and raw[0]==1:\n                    scale,duration=struct.unpack_from(\">IQ\",raw,20)\n                elif len(raw)>=20:\n                    scale,duration=struct.unpack_from(\">II\",raw,12)\n                else:continue\n                if scale and duration<2**63:out[\"durationSeconds\"]=round(duration/scale,3)\n            elif sub==b\"trak\":\n                dims=None;kind=None\n                for k,e,g in boxes(f,c,d):\n                    if k==b\"tkhd\" and g-e>=8:\n                        f.seek(g-8);w,h=struct.unpack(\">II\",f.read(8))\n                        dims=[w/65536,h/65536]\n                    elif k==b\"mdia\":\n                        for child,i,j in boxes(f,e,g):\n                            if child==b\"hdlr\":\n                                val=take(f,i,j,12)\n                                if len(val)>=12:kind=val[8:12]\n                if kind==b\"vide\" and dims:\n                    out[\"videoTracks\"].append({\"width\":round(dims[0]),\"height\":round(dims[1])})\n                if kind==b\"soun\":out[\"audioTracks\"]+=1\nprint_result(**out)"
           result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-c",probe],capture_output=True,text=True,timeout=20)
           for line in result.stdout.splitlines():
-              if line.startswith("MV_RECOVERY "):
-                  data=json.loads(line[len("MV_RECOVERY "):])
-                  print("MV_RECOVERY "+json.dumps(data))
-          if result.returncode: raise SystemExit("Panel recovery could not be verified")
+              if line.startswith("MV_MP4 "):
+                  data=json.loads(line[len("MV_MP4 "):])
+                  print("MV_MP4 "+json.dumps(data))
+          if result.returncode: raise SystemExit("MP4 metadata inspection unavailable")
           
           PY
