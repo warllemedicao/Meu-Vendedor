@@ -34,6 +34,9 @@ class ProjectPreflightTests(unittest.IsolatedAsyncioTestCase):
             def __init__(self, on_click):
                 self.on_click = on_click
                 self.clicks = 0
+                self.scrolls = 0
+            async def scroll_into_view_if_needed(self, **kwargs):
+                self.scrolls += 1
             async def get_attribute(self, _): return None
             async def evaluate(self, _): return False
             async def click(self, **kwargs):
@@ -56,6 +59,7 @@ class ProjectPreflightTests(unittest.IsolatedAsyncioTestCase):
              patch.object(robot,"show_red_click",new=AsyncMock()),patch.object(robot,"record_event"):
             self.assertIs(await robot.ensure_flow_project(browser,locate_seconds=1,navigation_seconds=1),page)
         self.assertEqual((tab.clicks,create.clicks),(1,1))
+        self.assertEqual(create.scrolls, 1)
 
     def test_generation_watch_registered_before_dispatch(self):
         s=Path(robot.__file__).read_text()
