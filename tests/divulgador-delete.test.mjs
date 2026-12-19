@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {canHideFailedProcess} from '../supabase/functions/divulgador-produtos-automatico/_shared/orchestrator.ts';
 const edge=readFileSync(new URL('../supabase/functions/divulgador-produtos-automatico/index.ts',import.meta.url),'utf8');
 const ui=readFileSync(new URL('../src/components/marketplace/AutomaticProductPromotion.tsx',import.meta.url),'utf8');
 test('delete requires owner, terminal phase, confirmation and remote success; keeps dedup and batch history',()=>{
@@ -19,7 +20,7 @@ test('delete requires owner, terminal phase, confirmation and remote success; ke
 test('UI confirms, resolves review first, and hides only after server confirms deletion',()=>{
  const action=ui.slice(ui.indexOf('async function deleteVideo'),ui.indexOf('async function resolve'));
  assert.match(action,/window.confirm\(prompt\)/);
- assert.ok(action.indexOf('action:"resolve"')<action.indexOf('action:"delete_video"'));
+ assert.ok(action.indexOf('action:"resolve"')<action.indexOf('processOnly?"delete_process":"delete_video"'));
  assert.match(action,/closed.closed!==true/);
  assert.match(action,/result.deleted!==true/);
  assert.ok(action.indexOf('result.deleted!==true')<action.indexOf('setJobs(prev=>prev.filter(item=>item.id!==job.id))'));
@@ -47,4 +48,22 @@ test('weekly scheduler retains per-day settings, consent and collapsed compact l
  assert.match(ui,/type="time"/);
  assert.match(ui,/type="number"/);
  assert.match(ui,/enabled&&\(!valid\|\|!consent\)/);
+});
+
+test('only a terminal failed process without video, recovery or active lease may be hidden',()=>{
+ const failed={phase:'failed'};
+ assert.equal(canHideFailedProcess(failed,false),true);
+ for(const phase of ['selecting','linking','analyzing','starting','ready_to_send','sending','monitoring','downloading','finalizing','completed','needs_review'])assert.equal(canHideFailedProcess({phase},false),false);
+ assert.equal(canHideFailedProcess({...failed,outputId:'confirmed-id'},false),false);
+ assert.equal(canHideFailedProcess({...failed,recoveryPending:true},false),false);
+ assert.equal(canHideFailedProcess(failed,true),false);
+ const action=edge.slice(edge.indexOf('if(body.action==="delete_process")'),edge.indexOf('if(body.action==="delete_video")'));
+ assert.match(action,/body.confirm!==true/);
+ assert.match(action,/canHideFailedProcess\(job,activeLease\(row\)\)/);
+ assert.match(action,/eq\("id",row.id\)\.eq\("user_id",user.id\)\.eq\("phase","failed"\)\.eq\("version",row.version\)/);
+ assert.match(action,/videoDeletedAt:new Date\(\).toISOString\(\)/);
+ assert.doesNotMatch(action,/await flow\(|\.delete\(|cleanupReferences/);
+ assert.match(ui,/Excluir processo/);
+ assert.match(ui,/busy\|\|\(!job.canDeleteProcess&&\(jobs.some\(active\)/);
+ assert.match(ui,/processOnly\?"delete_process":"delete_video"/);
 });

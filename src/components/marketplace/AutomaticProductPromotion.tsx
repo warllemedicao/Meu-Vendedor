@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getSupabase } from "@/lib/supabase/client";
 
-type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;createdAt:string;videoReady:boolean;scheduled?:boolean;sequence?:number|null};
+type Job = {id:string;phase:string;title?:string;affiliateUrl?:string;failure?:string;createdAt:string;videoReady:boolean;canDeleteProcess?:boolean;scheduled?:boolean;sequence?:number|null};
 type Rule={day:number;time:string;count:number};
 type Schedule={enabled:boolean;rules:Rule[]};
 type Batch={date:string;target:number;status:string;completed:number};
@@ -101,7 +101,7 @@ function Programmer({schedule,batch,busy,onSave}:{schedule:Schedule;batch:Batch|
          </div>;
        })}
      </div>}
-     <p className="text-xs text-muted">Um vídeo por vez, mesmo com o app fechado. Uma falha interrompe o lote. No dia da ativação, escolha um horário futuro.</p>
+     <p className="text-xs text-muted">Um vídeo por vez, mesmo com o app fechado. Uma falha isolada pode ser recuperada; falhas consecutivas ou bloqueios interrompem o lote. No dia da ativação, escolha um horário futuro.</p>
      {enabled&&<label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>setConsent(e.target.checked)}/>Autorizo as gerações programadas e o consumo de créditos do Flow.</label>}
      <div className="flex flex-wrap items-center justify-between gap-2">
        <span className="text-[11px] text-muted">Horário de Brasília. Pausar não interrompe o vídeo em curso.</span>
@@ -186,7 +186,8 @@ export function AutomaticProductPromotion(){
    finally{pending.current=false;setBusy(false);}
  }
  async function deleteVideo(job:Job){
-   const prompt=job.phase==="needs_review"?"Encerrar esta tarefa sem repetir a geração, remover qualquer vídeo armazenado e ocultar a divulgação?":"Excluir definitivamente esta divulgação e qualquer vídeo armazenado? O histórico do produto será preservado para evitar repetir a divulgação.";
+   const processOnly=job.phase==="failed"&&job.canDeleteProcess===true;
+   const prompt=processOnly?"Excluir este processo não concluído da lista? O registro técnico será preservado para evitar repetir o produto. Nenhum vídeo será apagado.":job.phase==="needs_review"?"Encerrar esta tarefa sem repetir a geração, remover qualquer vídeo armazenado e ocultar a divulgação?":"Excluir definitivamente esta divulgação e qualquer vídeo armazenado? O histórico do produto será preservado para evitar repetir a divulgação.";
    if(pending.current||!window.confirm(prompt))return;
    pending.current=true;mutation.current++;setBusy(true);setMessage("");
    try{
@@ -195,11 +196,11 @@ export function AutomaticProductPromotion(){
        if(closed.closed!==true)throw new Error("job_not_resolvable");
        setJobs(prev=>prev.map(item=>item.id===job.id?{...item,phase:"failed"}:item));
      }
-     const result=await invoke({action:"delete_video",jobId:job.id,confirm:true});
+     const result=await invoke({action:processOnly?"delete_process":"delete_video",jobId:job.id,confirm:true});
      if(result.deleted!==true)throw new Error("video_delete_unconfirmed");
-     setJobs(prev=>prev.filter(item=>item.id!==job.id));setMessage(job.phase==="completed"?"Vídeo excluído.":"Divulgação excluída.");
+     setJobs(prev=>prev.filter(item=>item.id!==job.id));setMessage(processOnly?"Processo excluído.":job.phase==="completed"?"Vídeo excluído.":"Divulgação excluída.");
      setPage(0);setRefreshId(id=>id+1);
-   }catch{setMessage("Não foi possível confirmar a exclusão. Encerre o navegador de Produtos e aguarde a geração atual, se houver, antes de tentar novamente.");setRefreshId(id=>id+1);}
+   }catch{setMessage(processOnly?"Não foi possível excluir o processo. Atualize o histórico e tente novamente.":"Não foi possível confirmar a exclusão. Encerre o navegador de Produtos e aguarde a geração atual, se houver, antes de tentar novamente.");setRefreshId(id=>id+1);}
    finally{mutation.current++;pending.current=false;setBusy(false);}
  }
  async function resolve(job:Job){
@@ -245,7 +246,7 @@ export function AutomaticProductPromotion(){
        <div className="mt-2 flex flex-wrap items-center gap-2">
          {job.affiliateUrl&&<a className={button} href={job.affiliateUrl} target="_blank" rel="noopener noreferrer">Link de afiliado</a>}
          {job.videoReady&&<button className={button} disabled={busy} type="button" onClick={()=>void download(job)}>Baixar vídeo</button>}
-         {(job.videoReady||job.phase==="failed"||job.phase==="needs_review")&&<button className={`${button} text-red-600 dark:text-red-400`} disabled={busy||jobs.some(active)||(review&&job.phase!=="needs_review")} type="button" onClick={()=>void deleteVideo(job)}>{job.phase==="completed"?"Excluir vídeo":job.phase==="needs_review"?"Encerrar e excluir":"Excluir"}</button>}
+         {(job.videoReady||job.phase==="failed"||job.phase==="needs_review")&&<button className={`${button} text-red-600 dark:text-red-400`} disabled={busy||(!job.canDeleteProcess&&(jobs.some(active)||(review&&job.phase!=="needs_review")))} type="button" onClick={()=>void deleteVideo(job)}>{job.phase==="completed"?"Excluir vídeo":job.phase==="needs_review"?"Encerrar e excluir":"Excluir processo"}</button>}
          {job.phase==="needs_review"&&<button className={button} disabled={busy} type="button" onClick={()=>void resolve(job)}>Encerrar tarefa</button>}
        </div>
      </div>)}

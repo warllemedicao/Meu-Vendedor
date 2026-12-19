@@ -5,7 +5,7 @@ import { discoverCatalog } from "../_shared/shopee-storage/reader.ts";
 import { importSyncedProductImage } from "../video-generation/_shared/product-image.ts";
 import { analyzeFlowProduct } from "../campaign-content/_shared/flow-analysis.ts";
 import { normalizeProductFacts } from "../campaign-content/_shared/product-facts.ts";
-import { advance, terminal, type Job, type Services, type Store, type Selection } from "./_shared/orchestrator.ts";
+import { advance, terminal, canHideFailedProcess, type Job, type Services, type Store, type Selection } from "./_shared/orchestrator.ts";
 import { scanCatalog, randomPosition, type Position } from "./_shared/catalog-selection.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
@@ -20,7 +20,8 @@ class Failure extends Error { constructor(readonly code:string, readonly status=
 function ownerId(){return Deno.env.get("MV_PRIVATE_BROWSER_OWNER_USER_ID") ?? "";}
 function jobFrom(row:Row):Job { return {...row.state,id:row.id,userId:row.user_id,phase:row.phase,version:row.version,nextRunAt:Date.parse(row.next_run_at)}; }
 function checked<T>(result:{data:T;error:unknown}):T {if(result.error)throw new Failure("storage_unavailable");return result.data;}
-function summary(row:Row){const j=jobFrom(row);return {id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id&&!row.state.videoDeletedAt};}
+function activeLease(row:Row){return Boolean(row.lease_id&&row.lease_until&&Date.parse(row.lease_until)>Date.now());}
+function summary(row:Row){const j=jobFrom(row);return {canDeleteProcess:canHideFailedProcess(j,activeLease(row)),id:j.id,phase:j.phase,title:j.candidate?.title,affiliateUrl:j.affiliateUrl,failure:j.failure,createdAt:row.created_at,scheduled:Boolean(row.schedule_batch_id),sequence:row.schedule_sequence??null,videoReady:j.phase==="completed"&&j.outputId===j.id&&!row.state.videoDeletedAt};}
 function serviceBase(){
  const base=new URL(Deno.env.get("MV_PRIVATE_BROWSER_URL")??"");
  if(base.protocol!=="https:"||base.pathname!=="/"||base.search||base.hash||base.username||base.password)throw new Failure("flow_not_configured");
@@ -318,10 +319,20 @@ Deno.serve(async request=>{
      void launchWorker();
      return reply({job:summary(result.data as Row)},202);
    }
-   if((body.action==="download"||body.action==="resolve"||body.action==="delete_video")&&typeof body.jobId==="string"&&uuid.test(body.jobId)){
+   if((body.action==="download"||body.action==="resolve"||body.action==="delete_process"||body.action==="delete_video")&&typeof body.jobId==="string"&&uuid.test(body.jobId)){
      const row=checked(await db.from(table).select("*").eq("id",body.jobId).eq("user_id",user.id).maybeSingle()) as Row|null;
      if(!row)return reply({error:"job_not_found"},404);
      const job=jobFrom(row);
+     if(body.action==="delete_process"){
+       if(body.confirm!==true)return reply({error:"confirmation_required"},400);
+       if(!canHideFailedProcess(job,activeLease(row)))return reply({error:"job_not_deletable"},409);
+       if(row.state.videoDeletedAt)return reply({deleted:true});
+       // No confirmed MP4: only hide the process. Keep its reserved product
+       // and batch accounting; do not call or interrupt a different Chrome job.
+       const saved=checked(await db.from(table).update({state:{...row.state,videoDeletedAt:new Date().toISOString()},updated_at:new Date().toISOString()}).eq("id",row.id).eq("user_id",user.id).eq("phase","failed").eq("version",row.version).select("id").maybeSingle());
+       if(!saved)throw new Failure("process_delete_unconfirmed");
+       return reply({deleted:true});
+     }
      if(body.action==="delete_video"){
        if(body.confirm!==true)return reply({error:"confirmation_required"},400);
        if(!["completed","failed"].includes(job.phase)||job.phase==="completed"&&job.outputId!==job.id)return reply({error:"job_not_deletable"},409);

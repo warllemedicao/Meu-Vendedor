@@ -44,6 +44,11 @@ export function eligible(candidate: Candidate): boolean {
   return candidate.platform === "shopee" && /^\d{1,20}:\d{1,20}$/.test(candidate.externalId) &&
     candidate.active === true && candidate.available === true && candidate.imageValid === true;
 }
+// Failed process deletion is metadata-only. Never touch a confirmed video,
+// a pending recovery, an active lease or an in-progress generation.
+export function canHideFailedProcess(job: Pick<Job,"phase"|"outputId"|"recoveryPending">, activeLease: boolean): boolean {
+  return job.phase === "failed" && !job.outputId && !job.recoveryPending && !activeLease;
+}
 export function terminal(job: Job): boolean {
   return ["completed", "failed", "needs_review"].includes(job.phase);
 }
