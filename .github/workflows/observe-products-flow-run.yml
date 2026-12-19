@@ -1,42 +1,45 @@
-name: Inspect current media gallery and generation status (read-only)
+name: Read Products Flow preview selection events (read-only)
 on:
   push:
     branches: ['diagnostic/observe-products-flow-166fbf65']
 permissions:
   contents: read
 jobs:
-  observe:
+  read-generation-events:
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
     environment: production
+    timeout-minutes: 5
     steps:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
       - run: python -m pip install modal
-      - name: Read current reserved Flow state without clicks
+      - name: Read allowlisted events during current test
         env:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
           python - <<'PY'
-          import json,os,subprocess
+          import subprocess, json, re, os
+          from datetime import datetime, timezone
           if not os.environ.get("MODAL_TOKEN_ID") or not os.environ.get("MODAL_TOKEN_SECRET"):
               raise SystemExit("Modal credential unavailable")
-          listed=subprocess.run(["modal","container","list","--json"],capture_output=True,text=True,timeout=30)
-          if listed.returncode: raise SystemExit("Container list unavailable")
-          rows=json.loads(listed.stdout)
-          matched=[row for row in rows if row.get("app_name")=="meu-vendedor-private-browser"]
-          if len(matched)!=1:
-              print("Product browser container count:",len(matched)); raise SystemExit(0)
-          cid=matched[0].get("container_id") or matched[0].get("id")
-          if not cid: raise SystemExit("Missing container identifier")
-          probe="import asyncio, json, re\nfrom pathlib import Path\nfrom playwright.async_api import async_playwright\nJOB=\"166fbf65-d0c6-4d3a-b143-a603722dce86\"\nasync def main():\n    marker=Path(\"/data/browser/automatic-products/reservation\")\n    if not marker.is_file() or marker.read_text().strip()!=JOB:\n        print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"job_not_reserved\"}))\n        return\n    async with async_playwright() as pw:\n        try:\n            browser=await pw.chromium.connect_over_cdp(\"http://127.0.0.1:9222\",timeout=8000)\n        except Exception as exc:\n            print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"cdp_unavailable\",\"error\":type(exc).__name__}))\n            return\n        try:\n            result=[]\n            for ctx in browser.contexts:\n                for page in ctx.pages[:8]:\n                    if page.is_closed(): continue\n                    url=page.url\n                    kind=\"flow_project\" if url.startswith(\"https://flow.google.com/project/\") else \"flow_home\" if url.startswith(\"https://flow.google.com/\") else \"login\" if url.startswith(\"https://accounts.google.com/\") else \"other\"\n                    entry={\"pageKind\":kind}\n                    if kind in (\"flow_project\",\"flow_home\"):\n                        try:\n                            entry.update(await page.evaluate(r\"\"\"() => {\n                              const V=e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e);return r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none'};\n                              const t=e=>(e.innerText||e.getAttribute('aria-label')||'').trim();\n                              const controls=[...document.querySelectorAll('[role=textbox],[contenteditable=true],textarea')].filter(V);\n                              const projectButtons=[...document.querySelectorAll('button,[role=button],[role=tab]')].filter(e=>V(e)&&/^(?:projects|projetos|new project|novo projeto|create project|criar projeto)$/i.test(t(e)));\n                              const cards=[...document.querySelectorAll('flow-permission-message')].filter(V).map(e=>({tenCredits:/\\b10\\s+cr[eé]ditos?\\b|\\b10\\s+credits?\\b/i.test(t(e)),projectApprovalOptions:[...e.querySelectorAll('[role=radio]')].filter(x=>/^(sempre aprovar no projeto|always approve in (this|the) project)$/i.test(x.getAttribute('aria-label')||'')).map(x=>({disabled:!!x.closest('[disabled],[aria-disabled=true],[inert]'),visible:V(x),checked:x.getAttribute('aria-checked')==='true'}))}));\n                              const media=[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect(),s=getComputedStyle(e),tag=e.tagName.toLowerCase();return V(e)&&r.width>=100&&r.height>=85&&r.left>=Math.max(75,innerWidth*.12)&&r.left<=innerWidth*.75&&r.top>=70&&r.width<=innerWidth*.65&&r.height<=innerHeight*.78&&(tag==='video'||tag==='img'||e.getAttribute('role')==='video'||s.backgroundImage.includes('url('))}).slice(0,20).map(e=>{const r=e.getBoundingClientRect();let a=e;const ancestors=[];for(let k=0;k<7&&a;k++,a=a.parentElement){const href=a.getAttribute('href')||'';const raw=a.getAttribute('aria-label')||a.getAttribute('title')||'';ancestors.push({tag:a.tagName.toLowerCase(),role:a.getAttribute('role'),linkKind:href.includes('/edit/')?'editor':href.includes('/project/')?'project':href?'other':null,videoHint:/video|vídeo|play|reproduzir|mp4/i.test(raw),imageHint:/imagem|image|photo|foto/i.test(raw),downloadHint:/download|baixar/i.test(raw),cursor:getComputedStyle(a).cursor});}return {tag:e.tagName.toLowerCase(),left:Math.round(r.left),top:Math.round(r.top),width:Math.round(r.width),height:Math.round(r.height),ancestors}});const status=[...document.querySelectorAll('flow-chat-bubble')].filter(V).slice(-8).map(e=>{const txt=t(e);return {permission:!!e.querySelector('flow-permission-message'),generating:/generating|generation in progress|gerando|em geração|em andamento/i.test(txt),completed:/video (?:is ready|has been generated)|generated (?:your|the|1) video|vídeo (?:está pronto|foi gerado)|geração concluída/i.test(txt),explicitError:/generation failed|failed to generate|unable to generate|não foi possível gerar|falha na geração|try again|tente novamente/i.test(txt),noSpend:/no credits were spent|nenhum crédito foi gasto/i.test(txt),videoLinks:[...e.querySelectorAll('a[href]')].filter(a=>a.getAttribute('href').includes('/edit/')).length}});return {media,status,composerCount:controls.length,projectNavigationCount:projectButtons.length,permissions:cards,confirmationTimedOut:[...document.querySelectorAll('flow-chat-bubble')].filter(V).some(e=>/generation was cancelled because the confirmation timed out/i.test(t(e)))};\n                            }\"\"\"))\n                        except Exception as exc: entry[\"evaluationError\"]=type(exc).__name__\n                    result.append(entry)\n            print(\"MV_OBSERVATION \"+json.dumps({\"status\":\"observed\",\"pages\":result},ensure_ascii=False))\n        finally: await browser.close()\nasyncio.run(main())"
-          result=subprocess.run(["modal","container","exec","--no-pty","--",cid,"python","-c",probe],capture_output=True,text=True,timeout=55)
-          for line in result.stdout.splitlines():
-              if line.startswith("MV_OBSERVATION "):
-                  data=json.loads(line[len("MV_OBSERVATION "):])
-                  print("MV_OBSERVATION "+json.dumps(data,ensure_ascii=False))
-          if result.returncode: raise SystemExit("Read-only browser inspection unavailable")
+          events={"stage_started","stage_prompt_filled","stage_completed","click_generate","generate_authorized","flow_credit_project_approval_dispatched","flow_credit_approved","flow_credit_approval_unverified","flow_credit_account_rotated","flow_credit_confirmation_timed_out","flow_credit_recovery_failed","flow_credit_economy_selected","flow_credit_all_accounts_exhausted","flow_project_navigation_started","flow_project_navigation_failed","flow_project_composer_ready","settings_video_duration_prompt_fallback","settings_always_verified","settings_video_duration_verified"}
+          keys={"mv_browser_event":{"code","at"},"mv_credit_probe":{"freshCreditMessages","economyControls","approvalControls","projectApprovalControls","freshPermissionCards","recognizedQuotes","action"},"mv_credit_probe_error":{"attempt","errorType"},"mv_generation_ready":{"ready","reason","visible","errorType"},"mv_flow_project_preflight":{"code","errorType"},"mv_video_preview_diagnostic":{"candidates"},"mv_video_preview_selection":{"kind","left","top","candidates"},"mv_video_preview_target":{"x","y","region"}}
+          until=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          for prefix,allow in keys.items():
+              result=subprocess.run(["modal","app","logs","meu-vendedor-private-browser","--since","2026-12-19T04:23:43Z","--until",until,"--source","stdout","--search",prefix,"--timestamps"],capture_output=True,text=True,timeout=45)
+              count=0
+              for line in result.stdout.splitlines():
+                  if prefix+" " not in line: continue
+                  raw=line.split(prefix+" ",1)[1]
+                  try: item=json.JSONDecoder().raw_decode(raw.lstrip())[0]
+                  except Exception: continue
+                  if not isinstance(item,dict): continue
+                  if prefix=="mv_browser_event" and item.get("code") not in events: continue
+                  clean={k:v for k,v in item.items() if k in allow and (isinstance(v,(bool,int,float)) or isinstance(v,str) and re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,100}",v))}
+                  if clean:
+                      print("MV_MONITOR "+json.dumps({"type":prefix,**clean},sort_keys=True));count+=1
+              print("MV_LOG_COUNT "+json.dumps({"prefix":prefix,"count":count,"returnCode":result.returncode}))
           
           PY
